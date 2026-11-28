@@ -1,0 +1,48 @@
+{
+  "row": 37,
+  "state": "done",
+  "testedRuntimeSha": "ebdc812fb4731abff606d618e4064af1a3fc2586",
+  "deployment": {
+    "run": 46166948825,
+    "runNumber": 2010,
+    "conclusion": "success"
+  },
+  "acceptance": {
+    "run": 46201035633,
+    "job": 141153057465,
+    "operation": "5c8841d2-3f0f-4a91-9a34-5ae6ddd509f7",
+    "scenario": "ended-subscription-restart",
+    "environment": "authorized private Stripe sandbox fixture through the deployed service and SQL",
+    "amount": {
+      "currency": "USD",
+      "minor": 1000,
+      "managedDwellings": 2
+    },
+    "checks": [
+      "isolated_private_fixture",
+      "genuine_paid_capacity_reconciled",
+      "all_prior_dues_block_checkout_and_preserve_history",
+      "settled_dues_and_open_checkout_keep_paid_management_locked",
+      "new_period_paid_once_without_gap_charge_and_original_history_retained",
+      "protected_accounts_subscriptions_and_clocks_unchanged"
+    ],
+    "businessPass": true,
+    "historyRetained": true,
+    "restartPaid": true,
+    "gapOrReactivationFee": false
+  },
+  "cleanup": {
+    "fixtureInactive": true,
+    "subscriptionsCanceled": true,
+    "recordsRetained": true,
+    "protectedBillingUnchanged": true,
+    "configurationRestored": true,
+    "publicBuildAndSqlHealth": true
+  },
+  "workflowConclusion": {
+    "value": "failure",
+    "reason": "The business scenario, cleanup and health checks passed. A post-success jq validator expected ten checks instead of the six defined for ended-subscription-restart.",
+    "redispatched": false
+  },
+  "liveChargingEnabled": false
+}
