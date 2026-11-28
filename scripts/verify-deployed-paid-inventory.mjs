@@ -32,7 +32,19 @@ const hostedCheckout=scenario==='http-hosted-checkout';
 let checkoutSessionId=null,checkoutCommandId=null;
 const env={...process.env,MANAGEMENT_INVENTORY_SCHEMA_READY:'true',MANAGEMENT_CESSATION_SCHEMA_READY:'true',
   MANAGEMENT_RESTORATION_SCHEMA_READY:'true',MANAGEMENT_SPLIT_SCHEMA_READY:'true'};
-const store=createBillingStore({env}),stripe=createStripeClient(),service=createBillingService({store,stripe,env});
+// Keep the private fixture's failure actionable without logging provider payloads,
+// request values, customer details, keys or checkout URLs.
+const restartFetch=async(url, options)=>{
+  const response=await fetch(url,options);
+  if(!response.ok){
+    const error=(await response.clone().json().catch(()=>null))?.error;
+    const token=value=>typeof value==='string'&&/^[a-zA-Z0-9_.[\]-]{1,80}$/.test(value)?value:null;
+    console.error('PAID_RESTART_PROVIDER_ERROR='+JSON.stringify({stage,status:response.status,
+      type:token(error?.type),code:token(error?.code),parameter:token(error?.param)}));
+  }
+  return response;
+};
+const store=createBillingStore({env}),stripe=createStripeClient(endedRestart?{fetchImpl:restartFetch}:{}),service=createBillingService({store,stripe,env});
 const protectedIds=['80a4b392-13f8-484d-81fa-a110a6ef75f0','2383f4fc-e107-4ac7-9e13-39db501f40ec'];
 const proof={operation:tenantId,scenario,checks:[],scope:'genuine sandbox provider + deployed service/SQL',httpAccepted:false,uiAccepted:false};
 const httpTokens=[],httpActors=[];
@@ -174,11 +186,17 @@ async function verifyEndedRestart() {
   stage='ended_subscription_dues';
   const original=await provider(), initialInventory=await store.inventory(tenantId);
   assert.equal(original.metadata.acceptance_fixture,tenantId);
-  const bill=await write('/v1/invoices',{customer:customer.id,subscription:original.id,auto_advance:false,
-    pending_invoice_items_behavior:'exclude',metadata:{acceptance_fixture:tenantId}},'prior-dues-invoice');
+  // The restart gate covers all management dues on this dedicated workspace customer.
+  // Issue a standalone prior-period charge before ending the original subscription.
+  stage='create_prior_management_invoice';
+  const bill=await write('/v1/invoices',{customer:customer.id,collection_method:'charge_automatically',auto_advance:false,
+    metadata:{acceptance_fixture:tenantId,prior_subscription:original.id}},'prior-dues-invoice');
   restartDuesId=bill.id;
+  assert.equal(bill.status,'draft');assert.equal(bill.livemode,false);assert.equal(objectId(bill.customer),customer.id);
+  stage='add_prior_management_line';
   await write('/v1/invoiceitems',{customer:customer.id,invoice:bill.id,currency:'usd',amount:200,
     description:'Prior management dues for private sandbox restart acceptance'},'prior-dues-line');
+  stage='finalize_prior_management_invoice';
   const due=await write('/v1/invoices/'+bill.id+'/finalize',{auto_advance:false},'finalize-prior-dues');
   assert.equal(due.status,'open');assert.equal(due.amount_remaining,200);
   await stripe.request('DELETE','/v1/subscriptions/'+original.id,{prorate:false,invoice_now:false},'paid-stock:'+tenantId+':end-prior-period');
@@ -191,6 +209,7 @@ async function verifyEndedRestart() {
   const sessions=()=>read('/v1/checkout/sessions',{customer:customer.id,limit:100});
   const blocked=await sessions();assert.equal(blocked.has_more,false);assert.equal(blocked.data.length,0);
   check('all_prior_dues_block_checkout_and_preserve_history');
+  stage='settle_prior_management_invoice';
   const settled=await write('/v1/invoices/'+due.id+'/pay',{payment_method:objectId(customer.invoice_settings.default_payment_method)},'settle-prior-dues');
   assert.equal(settled.status,'paid');assert.equal(settled.amount_paid,200);assert.equal(settled.amount_remaining,0);
   assert.equal((await service.refresh(tenantId)).entitlement.management,false);
