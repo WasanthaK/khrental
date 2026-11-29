@@ -86,9 +86,11 @@ Two dwellings at LKR 25,075 would total USD 10.02 under the proposed per-dwellin
 
 ## 3. Merchant and Sri Lanka tax decision record
 
-### Merchant facts still needed — CM02.1
+<a id="merchant-facts-still-needed--cm021"></a>
 
-On 24 November 2026 the owner confirmed that Quixo Inc. (USA) will issue Quixo Homes invoices for the Sri Lanka launch. Live merchant account and payout approval remain unverified. Obtain a single approved merchant profile: confirmed invoice issuer, establishment/residence and operating presence, service/contact address, registration identifiers, intended live account, invoice issuer, authorized signatory, payout readiness and any account restrictions. Store sensitive supporting records in the appropriate restricted system; this document needs verified outcomes and references, not bank credentials or identity documents.
+### Merchant and payout decision — CM02.1
+
+On 24 November 2026 the owner confirmed that Quixo Inc. (USA) will issue Quixo Homes invoices for the Sri Lanka launch. For live LKR subscription collection and the approved payout route, see [row 40](R5-LK-COMMERCIAL-PACKET.md#40-merchant-and-payout-capability). Owner confirmed.
 
 ### Country billing configuration
 
@@ -105,7 +107,7 @@ The database supports effective-dated issuer assignments ([PR #720](https://gith
 
 | Collection route | Current evidence and decision |
 | --- | --- |
-| Direct Quixo SaaS sale with Stripe Billing | Existing sandbox integration is evidence of that bounded integration only. The actual merchant remains responsible for applicable tax obligations; live identity, registration, customer classification and payout evidence are open. |
+| Direct Quixo SaaS sale with Stripe Billing | The sandbox integration has been tested. The merchant account holder confirmed the live collection and payout route in row 40. Tax treatment and customer classification remain in row 34. |
 | Stripe Managed Payments | Still the preferred option to evaluate, not an approved account capability. Stripe lists US businesses among eligible locations and requires eligible direct digital sales; that is not Quixo-specific approval. [ST1] |
 | Managed Payments for LK customers | Sri Lanka is absent from the current covered cross-border indirect-tax list. For uncovered countries, Stripe says the seller retains indirect-tax responsibilities; invoices use the seller's tax details. Coverage must be resolved before this route is chosen. [ST2] |
 | BN or another customer country | Assess the actual subscriber's location separately from the property's market. A provider coverage entry does not complete regional launch or local legal review. |
@@ -130,7 +132,7 @@ IRD's 3 July notice confirms the enacted digital-service regime and says procedu
 | Registration not yet required / exemption claimed | Record the specific basis, turnover evidence, monitoring owner and next review trigger. “Below threshold” is a conclusion requiring facts, not a default from sandbox configuration. |
 | Invoice and accounting | Validate issuer identity, registration details, tax treatment, currency/conversion, required invoice fields and correction/credit process against the selected regime. Keep SaaS invoices separate from landlord rental invoices. |
 
-**Open facts:** relevant tax establishments, actual registration and turnover, first subscriber countries and tax status, provider capability and legally reviewed invoice treatment. Tax readiness remains YELLOW; merchant/payout remains RED. No tax registration, `automatic_tax` setting or live transaction was created by this research.
+**Open facts:** relevant tax establishments, actual registration and turnover, first subscriber countries and tax status, and legally reviewed invoice treatment. Tax readiness remains YELLOW. The merchant and payout decision is recorded in row 40. No tax registration, `automatic_tax` setting or live transaction was created by this research.
 
 ## 4. Privacy, transfers and retention — CM02.4–CM02.5
 
@@ -194,7 +196,7 @@ The owner approved the exact reactivation wording in §36 on 28 November. Custom
 | --- | --- | --- |
 | A — price | Rent basis including vacant stock, CBSL/version-lock choice, half-up per-dwelling rounding, customer notice/cohort policy and tax presentation | Recommendations above; owner approval pending, percentage/FX implementation and acceptance pending |
 | B — lifecycle terms | No separate reactivation fee, ended-subscription gap versus overdue-invoice treatment, no exceptional bulk rule, error/refund/support treatment | Reactivation terms approved on 28 November. The owner approved full-month removals, final-dwelling cancellation and billing corrections on 29 November. Verify the disclosure against the actual sandbox purchase in row 39. |
-| C — merchant/tax | Invoice issuer confirmed as Quixo Inc. (USA). Verify the live account, establishment/registration/turnover/customer facts, collection route, tax engine and invoice treatment | Facts and jurisdiction-specific review required; CM02.1 RED, CM02.2 YELLOW |
+| C — merchant/tax | Quixo Inc. (USA) issues the platform invoice. The owner confirmed the live collection and payout route. Verify the tax treatment against the applicable business and customer facts. | CM02.1 GREEN, CM02.2 YELLOW |
 | D — privacy | Approve actual roles/contact/entity, account-specific provider/transfer evidence, retention/backup schedule and controlled request proof | CM02.4/5 YELLOW |
 
 Documentation completion does not make the commercial decisions approved or LK launch-ready. After these decisions, separately scope the necessary percentage-pricing, customer treatment and request-handling engineering; recheck the current self-handoff and active branches before starting implementation. Keep live charging/full enforcement OFF and retain the owner's other R5 scope decisions.
