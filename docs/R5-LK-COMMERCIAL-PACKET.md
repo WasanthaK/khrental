@@ -2,7 +2,7 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-Rows 29 and 36 record the approved base fee and reactivation terms. Return the five remaining decisions together. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+Rows 29, 36 and 38 record the approved base fee, reactivation and monthly billing terms. Return each of the four outstanding decisions as its reference becomes available. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 
@@ -11,7 +11,7 @@ Rows 29 and 36 record the approved base fee and reactivation terms. Return the f
 | 29 | Product owner / country admin | The owner approved **Rs 1,500 per managed dwelling per month** on 27 November. The country admin sets the effective date at publication. |
 | 34 | Finance or tax adviser | Signed LK platform-fee tax instruction **ref ___**, **effective ___**, approved by **___**. The rule sheet below is completed in that record. |
 | 36 | Product owner | Wasantha Weerakoone approved §36 as written on 28 November 2026. |
-| 38 | Finance and product owner | **Approve §38**, including the correction authority and price notice, or give edits **___**. Approvers and date or decision reference **___**. |
+| 38 | Finance and product owner | The owner approved the [monthly billing, correction and renewal notice terms](#38-approved-monthly-billing-terms) on 29 November 2026. |
 | 40 | Merchant account holder | Provider approval **ref ___** covers Quixo Inc. (USA), live LKR collection and settlement to approved receiving route **redacted ref ___**. Account holder and verification date **___**. Alternatively, outstanding provider decision and holder **___**. |
 | 41 | Privacy owner | Approved LK processing facts, provider/transfer record and customer notice text **ref ___**, approved by **___**, date **___**. Required notice edits or approval of existing text **___**. |
 | 42 | Privacy owner | Approved retention, hold and backup schedule **ref ___**, approved by **___**, date **___**. Exceptions for the controlled test request or reference to those exceptions **___**. |
@@ -38,15 +38,19 @@ The adviser chooses the registrations, rates and accounting treatment. Engineeri
 >
 > After a subscription has ended, a new paid period can start once payment is confirmed. We charge nothing for the inactive gap. Valid invoices accrued before the subscription ended remain payable and can be disputed through support. If your subscription is overdue and can still be recovered, we show what you owe and restore paid management once the required payment is confirmed. Your authorized property history remains available.
 
-### 38. Proposed customer wording and support authority
+<a id="38-proposed-customer-wording-and-support-authority"></a>
 
-> An approved removal reduces your dwelling count at the next renewal. Your current paid period continues at the agreed price, without an automatic credit for the removal. When you stop managing your last dwelling, your subscription ends at the end of the paid period. Your tenancy agreements continue and you retain access to historical records according to your role.
+### 38. Approved monthly billing terms
+
+On 29 November 2026 the owner approved billing by the full month when a dwelling is removed, cancellation at period end for the last dwelling, Finance authorization of billing corrections and at least 30 calendar days’ notice for an existing owner’s renewal price change.
+
+> An approved removal reduces your dwelling count at the next renewal. The full monthly fee applies to the current paid period. Removing a dwelling gives no prorated refund or credit. If you have no managed dwellings left at renewal, your subscription ends automatically at the end of the paid month. Your tenancy agreements continue and you retain access to historical records according to your role.
 >
 > For a duplicate charge, incorrect amount or tax error, contact support@quixo.online with your organization and invoice reference. We check the invoice, explain the outcome and arrange any correction, credit or refund through the original payment provider. We review other requests individually under your applicable rights.
 
-Under the proposed correction process, support receives the case. Finance verifies the originating invoice, issuer and collector account and authorizes the correction or goodwill credit. Record the disposition, amount, currency, reason and provider correction reference against the original invoice. Support gives the customer the outcome.
+Support investigates duplicate charges, incorrect amounts and tax errors. Finance verifies the originating invoice, issuer and collector account and authorizes any correction, credit or refund through the original payment provider. Record the disposition, amount, currency, reason and provider correction reference against the original invoice. Support gives the customer the outcome.
 
-The proposed purchase notice reads “Price version [published LK version], effective [date and time]. Monthly fee [LKR amount] for [dwelling count]. Applicable tax [amount and treatment]. Total [LKR total]. Next renewal [date]. Issued by Quixo Inc. (USA).” Fill these fields from the dated country record and actual purchase. Under the proposal, a paid period keeps its price. Apply a new version to new subscriptions first. Before changing an existing customer's renewal, give the new price and renewal date at least 30 calendar days in advance, subject to the applicable notice and consent requirements.
+The proposed purchase notice reads “Price version [published LK version], effective [date and time]. Monthly fee [LKR amount] for [dwelling count]. Applicable tax [amount and treatment]. Total [LKR total]. Next renewal [date]. Issued by Quixo Inc. (USA).” Fill these fields from the dated country record and actual purchase. A paid period keeps its agreed price. A renewal before the 30-day notice period has elapsed also keeps its previous price. Apply a new version to new subscriptions first. Before changing an existing customer's renewal, give the new price and renewal date at least 30 calendar days in advance, subject to the applicable notice and consent requirements.
 
 ### 40. Merchant and payout capability
 
