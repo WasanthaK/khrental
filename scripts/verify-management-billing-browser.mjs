@@ -118,10 +118,19 @@ try{
    assert.match(feeText,/LKR\s*1,500.00 per managed dwelling per month/);
    assert.match(feeText,/before any rent adjustment or applicable tax/);
    assert.match(feeText,/monthly base for 2 dwellings is LKR\s*3,000.00/);
+   assert.match(feeText,/current month is billed in full, with no prorated refund or credit for the removal/);
+   assert.match(feeText,/If no dwellings remain at renewal, your subscription ends automatically/);
+   assert.match(feeText,/at least 30 calendar days’ notice before changing your renewal price/);
+   assert.match(feeText,/Any renewal before that notice period ends keeps the previous price/);
+   assert.match(feeText,/Support investigates and Finance authorizes any correction, credit or refund through the original payment provider/);
+   const support=await baseFee.waitForSelector('a[href="mailto:support@quixo.online"]');
    const checkout=await page.waitForSelector('button::-p-text(Open sandbox checkout)');
    assert.equal(await baseFee.evaluate((el,button)=>Boolean(el.compareDocumentPosition(button)&Node.DOCUMENT_POSITION_FOLLOWING),checkout),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-   await checkout.focus();await page.keyboard.press('Enter');
+   await support.focus();await page.keyboard.press('Tab');
+   assert.equal(await checkout.evaluate(el=>el===document.activeElement),true);
+   await page.screenshot({path:path.join(output,`subscription-lk-checkout-terms-${width}.png`),fullPage:true});
+   await page.keyboard.press('Enter');
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: checkout'));
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});

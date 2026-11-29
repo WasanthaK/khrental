@@ -83,6 +83,10 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
           <p>Sri Lanka price version {data.checkoutBaseFee.version}, effective <time dateTime={data.checkoutBaseFee.effectiveAt}>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeStyle:'short',timeZone:'UTC'}).format(new Date(data.checkoutBaseFee.effectiveAt))} UTC</time>.</p>
           <p>{formatMinor(data.checkoutBaseFee.perDwellingMinor,data.checkoutBaseFee.currency)} per managed dwelling per month, before any rent adjustment or applicable tax.</p>
           {data.proposedInventoryQuantity>0&&<p>The monthly base for {data.proposedInventoryQuantity} {data.proposedInventoryQuantity===1?'dwelling':'dwellings'} is <strong>{formatMinor(data.checkoutBaseFee.perDwellingMinor*data.proposedInventoryQuantity,data.checkoutBaseFee.currency)}</strong>.</p>}
+          <h3 className="pt-3 font-semibold">Renewals and billing corrections</h3>
+          <p>Removing a dwelling lowers your fee at the next renewal. The current month is billed in full, with no prorated refund or credit for the removal. If no dwellings remain at renewal, your subscription ends automatically.</p>
+          <p>We give at least 30 calendar days’ notice before changing your renewal price. Any renewal before that notice period ends keeps the previous price.</p>
+          <p>For a duplicate charge, wrong amount or tax error, contact <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a> with your invoice reference. Support investigates and Finance authorizes any correction, credit or refund through the original payment provider.</p>
         </section>}
         <div className="flex flex-wrap gap-3">
           {data.status==='pending'&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
