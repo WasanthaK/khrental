@@ -66,6 +66,8 @@ Copilot prepares the actual wording, options and facts from the [country decisio
 | 41 | LK privacy facts and notice approved by **role/reference ___**, corrections **___**. | Prepare a facts sheet and any notice diff covering controller, purposes, contact, providers, locations and transfers. |
 | 42 | Retention/holds/backup schedule approved by **role/reference ___**, exceptions **___**. | Prepare the data-category table and proposed controlled request for 43. Use approved periods; leave unsupported periods visibly unresolved. |
 
+For prelaunch KH Rentals testing, QA has standing approval to select any existing owner-controlled numbered email alias (`+nnn`) with the role the scenario requires. QA can reuse these accounts across runs. The actual addresses and sign-in details belong in the private QA channel.
+
 **Access exceptions, only if actually missing.** In the same packet include the exact sandbox workflow/environment requiring its authorized operator (row 01), the authorized sandbox platform admin (02/31/32/33), a controlled mailbox holder for one redacted receipt (25), or an existing test account and permitted sign-in method (26). Prefer a delegate or a pre-existing authorized QA account. Ask for a reference or a named holder, never a password, token or MFA code in the tracker. An owner can nominate a delegate for the receipt and routine run approvals. A later external provider refusal or mandatory access approval may require follow-up. Track it once rather than repeatedly requesting the same action.
 
 ## Final release reply — after rows 01–43
