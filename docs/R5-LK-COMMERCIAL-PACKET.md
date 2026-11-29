@@ -2,7 +2,7 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-Rows 29, 36 and 38 record the approved base fee, reactivation and monthly billing terms. Return each of the four outstanding decisions as its reference becomes available. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+Rows 29, 36, 38 and 40 record the base fee, reactivation, monthly billing terms and merchant confirmation. Return each of the three outstanding decisions as its reference becomes available. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 
@@ -12,7 +12,7 @@ Rows 29, 36 and 38 record the approved base fee, reactivation and monthly billin
 | 34 | Finance or tax adviser | Signed LK platform-fee tax instruction **ref ___**, **effective ___**, approved by **___**. The rule sheet below is completed in that record. |
 | 36 | Product owner | Wasantha Weerakoone approved §36 as written on 28 November 2026. |
 | 38 | Finance and product owner | The owner approved the [monthly billing, correction and renewal notice terms](#38-approved-monthly-billing-terms) on 29 November 2026. |
-| 40 | Merchant account holder | Provider approval **ref ___** covers Quixo Inc. (USA), live LKR collection and settlement to approved receiving route **redacted ref ___**. Account holder and verification date **___**. Alternatively, outstanding provider decision and holder **___**. |
+| 40 | Merchant account holder | [Owner confirmed.](#40-merchant-and-payout-capability) |
 | 41 | Privacy owner | Approved LK processing facts, provider/transfer record and customer notice text **ref ___**, approved by **___**, date **___**. Required notice edits or approval of existing text **___**. |
 | 42 | Privacy owner | Approved retention, hold and backup schedule **ref ___**, approved by **___**, date **___**. Exceptions for the controlled test request or reference to those exceptions **___**. |
 
@@ -54,7 +54,7 @@ The proposed purchase notice reads “Price version [published LK version], effe
 
 ### 40. Merchant and payout capability
 
-Stripe sandbox is the current collection route. The requested live capability is LKR collection for Quixo Inc. (USA) and payout to the receiving account approved for that live account. The account holder should verify settlement currency, effective date, route and relevant restrictions against the provider record. A redacted attestation can reference more than one provider record if collection and payout were approved separately.
+Quixo Inc. (USA) — live LKR subscription collection and payout to the approved receiving account. **Owner confirmed.**
 
 ### 41. Privacy facts and proposed notice edits
 
