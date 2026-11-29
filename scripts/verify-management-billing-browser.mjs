@@ -107,9 +107,22 @@ try{
    await page.waitForFunction(()=>document.body.innerText.includes('Included monthly rent (BND)'));
    assert.equal(await page.evaluate(()=>document.body.innerText.includes('$60.00')),true,'The isolated view displays supplied preview state; controller resets it in the application.');
   }else if(screen==='subscription'){
+   assert.equal(await page.$('#checkout-base-fee'),null);
    assert.equal(await page.$('#scheduled-quantity-title'),null,'No scheduled reduction without a pending quantity');
    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='End subscription at renewal').click());
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: cancellation'));
+   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-checkout-price',{waitUntil:'networkidle2'});
+   const baseFee=await page.waitForSelector('section[aria-labelledby="checkout-base-fee"]');
+   const feeText=(await baseFee.evaluate(el=>el.innerText)).replace(/\s+/g,' ');
+   assert.match(feeText,/Sri Lanka price version 2, effective 27 November 2026,? (?:at )?04:30 UTC/);
+   assert.match(feeText,/LKR\s*1,500.00 per managed dwelling per month/);
+   assert.match(feeText,/before any rent adjustment or applicable tax/);
+   assert.match(feeText,/monthly base for 2 dwellings is LKR\s*3,000.00/);
+   const checkout=await page.waitForSelector('button::-p-text(Open sandbox checkout)');
+   assert.equal(await baseFee.evaluate((el,button)=>Boolean(el.compareDocumentPosition(button)&Node.DOCUMENT_POSITION_FOLLOWING),checkout),true);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   await checkout.focus();await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: checkout'));
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
     const scheduled=await page.$('section[aria-labelledby="scheduled-quantity-title"]');

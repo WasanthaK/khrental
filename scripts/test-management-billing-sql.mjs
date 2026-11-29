@@ -125,7 +125,7 @@ async function verifyLocalWorkspaceFee(store,actorId) {
     }
   });
   const rules={market:'LK',billingCurrency:'LKR',rentCurrency:'LKR',baseFeeMinor:10000,includedRentMinor:2500000,
-    excessPolicy:'agreed_rent_excess',excessRateBasisPoints:200,effectiveAt:null,reason:'Synthetic Rs 100 acceptance fee only.'};
+    excessPolicy:'agreed_rent_excess',excessRateBasisPoints:200,effectiveAt:'2026-11-27T00:00:00Z',reason:'Synthetic Rs 100 acceptance fee only.'};
   const app=express();
   app.use(express.json());
   let allowed=true;

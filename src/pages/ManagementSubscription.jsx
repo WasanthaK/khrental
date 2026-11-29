@@ -78,6 +78,12 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-xl font-semibold">Billing actions</h2>
       {!data.enrolled?<p className="text-slate-600">A platform administrator must enroll this development workspace before sandbox checkout is available.</p>:!data.configured?<p className="text-slate-600">The sandbox connection is being configured. Your existing records remain available.</p>:<>
         <p className="text-sm text-slate-600">{data.status==='trialing'?'This existing trial does not grant management access. You can end management without a new charge or credit.':'Monthly, no trial. Additions are prorated onto the next regular invoice. Reductions apply at renewal. A failed renewal has a seven-day grace period.'}</p>
+        {data.status==='pending'&&data.checkoutBaseFee&&<section aria-labelledby="checkout-base-fee" className="space-y-1 text-sm">
+          <h3 id="checkout-base-fee" className="font-semibold">Monthly base fee</h3>
+          <p>Sri Lanka price version {data.checkoutBaseFee.version}, effective <time dateTime={data.checkoutBaseFee.effectiveAt}>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeStyle:'short',timeZone:'UTC'}).format(new Date(data.checkoutBaseFee.effectiveAt))} UTC</time>.</p>
+          <p>{formatMinor(data.checkoutBaseFee.perDwellingMinor,data.checkoutBaseFee.currency)} per managed dwelling per month, before any rent adjustment or applicable tax.</p>
+          {data.proposedInventoryQuantity>0&&<p>The monthly base for {data.proposedInventoryQuantity} {data.proposedInventoryQuantity===1?'dwelling':'dwellings'} is <strong>{formatMinor(data.checkoutBaseFee.perDwellingMinor*data.proposedInventoryQuantity,data.checkoutBaseFee.currency)}</strong>.</p>}
+        </section>}
         <div className="flex flex-wrap gap-3">
           {data.status==='pending'&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
           {data.reactivationAvailable&&data.proposedInventoryQuantity>0&&<button className={button} disabled={busy} onClick={()=>onAction('reactivation-review',{controlId:null})}>Review new paid period</button>}

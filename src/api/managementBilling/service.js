@@ -157,11 +157,15 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       {throw problem(409,'BILLING_PRICE_MISMATCH','The selected sandbox price does not match the approved monthly contract.');}
     return result;
   };
-  const checkoutPrice=async (account,q=store.read)=>{
-    if(!account.pricing_version_id){return price(account.stripe_price_id);}
-    const [version]=await q(`SELECT rules_json FROM dbo.management_pricing_versions
+  const publishedWorkspacePrice=async (account,q=store.read)=>{
+    const [version]=await q(`SELECT rules_json,version FROM dbo.management_pricing_versions
       WHERE id=@id AND market=@market AND stripe_price_id=@price AND status='sandbox_published'`,
       {id:account.pricing_version_id,market:account.market,price:account.stripe_price_id});
+    return version;
+  };
+  const checkoutPrice=async (account,q=store.read)=>{
+    if(!account.pricing_version_id){return price(account.stripe_price_id);}
+    const version=await publishedWorkspacePrice(account,q);
     if(!version){throw problem(409,'BILLING_PRICE_MISMATCH','The workspace price version could not be verified.');}
     const rules=parsePricing(JSON.parse(version.rules_json));
     if(rules.billingCurrency==='LKR' && account.tenant_id.toLowerCase()!==env.MANAGEMENT_LK_SANDBOX_INVOICE_TENANT?.toLowerCase()){
@@ -263,7 +267,17 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       WHERE tenant_id=@tenantId AND status='pending'`,{tenantId}))[0]||null:null;
     const pendingPayload=pending?JSON.parse(pending.payload_json):null;
     if(pendingPayload) {delete pendingPayload._subscriptionId;}
+    let checkoutBaseFee=null;
+    if(account?.market==='LK' && account.subscription_status==='pending' && account.pricing_version_id){
+      const version=await publishedWorkspacePrice(account);
+      const rules=version && JSON.parse(version.rules_json);
+      if(rules?.billingCurrency==='LKR' && rules.effectiveAt){
+        const {billingCurrency,baseFeeMinor,effectiveAt}=parsePricing(rules);
+        checkoutBaseFee={version:version.version,effectiveAt,currency:billingCurrency,perDwellingMinor:baseFeeMinor};
+      }
+    }
     return {mode:'sandbox',configured:stripe.configured(),enrolled:Boolean(account),inventory,
+      checkoutBaseFee,
       inventoryHash:hash(proposedInventory),inventoryQuantity:inventory.length,proposedInventoryQuantity:proposedInventory.length,
       stagingEnabled:Boolean(store.stagingEnabled?.()),pendingStock:staged.map(row=>({id:row.id,kind:row.kind,
         label:JSON.parse(row.payload_json)[row.kind==='property'?'name':'unitnumber']})),
