@@ -59,6 +59,22 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
   try {
     await once(server, 'listening');
     const origin = 'http://127.0.0.1:' + server.address().port;
+    if (!provider) {
+      const [bound] = await q('SELECT version FROM dbo.management_pricing_versions WHERE id=@versionId', {versionId});
+      await q(`INSERT dbo.management_pricing_versions
+        (id,market,version,rules_json,status,stripe_price_id,created_by,published_at)
+        SELECT NEWID(),market,version+1,JSON_MODIFY(rules_json,'$.baseFeeMinor',20000),
+          status,'price_newer_fixture',created_by,SYSUTCDATETIME()
+        FROM dbo.management_pricing_versions WHERE id=@versionId`, {versionId});
+      const status = await fetch(origin + '/billing/status');
+      assert.equal(status.status, 200);
+      const summary = (await status.json()).data;
+      assert.deepEqual(summary.checkoutBaseFee, {
+        version: bound.version, effectiveAt: '2026-11-27T00:00:00.000Z', currency: 'LKR', perDwellingMinor: 10000
+      });
+      assert.equal(summary.proposedInventoryQuantity, 6);
+      console.log('PASS: owner billing status kept the assigned LK base fee and effective date after a newer price was published');
+    }
     const body = JSON.stringify(event);
     const time = Math.floor(Date.now() / 1000);
     const signature = createHmac('sha256', env.STRIPE_SANDBOX_WEBHOOK_SECRET).update(time + '.' + body).digest('hex');
