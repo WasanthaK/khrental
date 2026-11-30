@@ -70,6 +70,17 @@ const findSubmit = async page => {
   throw new Error('Stripe Checkout action was not available');
 };
 
+const checkoutErrors = async page => {
+  const errors = [];
+  for (const frame of page.frames()) {
+    const found = await frame.$$eval('[role="alert"], .FieldError, [data-testid*="error"], [aria-invalid="true"]',
+      elements => elements.map(element => element.textContent?.trim() || element.getAttribute('aria-label') ||
+        element.getAttribute('aria-errormessage')).filter(Boolean));
+    errors.push(...found);
+  }
+  return [...new Set(errors)].slice(0, 5);
+};
+
 export async function completeStripeTestCheckout(checkoutUrl) {
   const url = new URL(checkoutUrl);
   assert.equal(url.protocol, 'https:');
@@ -109,10 +120,13 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await submit.click();
     await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 15000}).catch(() => null);
     if (new URL(page.url()).hostname === 'checkout.stripe.com') {
-      const errors = await page.$$eval('[role="alert"], .FieldError, [data-testid*="error"]', elements =>
-        [...new Set(elements.map(element => element.textContent?.trim()).filter(Boolean))].slice(0, 5));
+      const errors = await checkoutErrors(page);
       assert.deepEqual(errors, [], `Stripe Checkout validation failed: ${errors.join(' | ')}`);
-      await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 75000});
+      // Checkout can complete before its hosted page redirects. The caller
+      // immediately polls the authoritative session and requires `complete`
+      // plus `paid`; do not issue a second click while waiting for that state.
+      console.log('R5_ROW39_HOSTED_CHECKOUT=SUBMITTED_PROVIDER_READBACK_REQUIRED');
+      return;
     }
     assert.notEqual(new URL(page.url()).hostname, 'checkout.stripe.com', 'Stripe Checkout did not return after payment');
     console.log('R5_ROW39_HOSTED_CHECKOUT=PASS');
