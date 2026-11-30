@@ -131,6 +131,8 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
   await store.locked(tenantId,async q=>{
     await q("INSERT dbo.tenants(id,slug,status,[plan]) VALUES(@tenantId,@slug,'active','development-testing')",
       {tenantId,slug:'fee-'+tenantId});
+    await q(`INSERT dbo.tenant_memberships(id,tenant_id,app_user_id,status,role)
+      VALUES(@id,@tenantId,@actorId,'active','admin')`,{id:crypto.randomUUID(),tenantId,actorId});
     for(const [index,propertyId] of homes.entries()){
       await q("INSERT dbo.properties(id,tenant_id,name,propertytype,country_code) VALUES(@propertyId,@tenantId,@name,'house','LK')",
         {tenantId,propertyId,name:'Fee fixture '+index});
