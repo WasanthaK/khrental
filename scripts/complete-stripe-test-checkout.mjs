@@ -111,9 +111,19 @@ const findSubmit = async page => {
 const checkoutErrors = async page => {
   const errors = [];
   for (const frame of page.frames()) {
-    const found = await frame.$$eval('[role="alert"], .FieldError, [data-testid*="error"], [aria-invalid="true"]',
+    const found = await frame.$eval('[role="alert"], .FieldError, [data-testid*="error"], [aria-invalid="true"]',
       elements => elements.map(element => element.textContent?.trim() || element.getAttribute('aria-label') ||
-        element.getAttribute('aria-errormessage')).filter(Boolean));
+        element.getAttribute('aria-errormessage')).filter(Boolean))
+      .catch(error => {
+        // A successful provider submission can redirect while the fallback
+        // validation scan is reading an iframe. That navigation is success
+        // progress, not a hosted validation error; the caller still verifies
+        // the authoritative Checkout session before accepting payment.
+        if (/Execution context was destroyed|Cannot find context|detached Frame|Target closed/i.test(error.message)) {
+          return [];
+        }
+        throw error;
+      });
     errors.push(...found);
   }
   return [...new Set(errors)].slice(0, 5);
