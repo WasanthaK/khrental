@@ -33,16 +33,6 @@ const fillAllAnywhere = async (page, selectors, value) => {
   return filled;
 };
 
-const waitForFillAllAnywhere = async (page, selectors, value) => {
-  const deadline = Date.now() + 30000;
-  do {
-    const filled = await fillAllAnywhere(page, selectors, value);
-    if (filled) {return filled;}
-    await delay(100);
-  } while (Date.now() < deadline);
-  return 0;
-};
-
 const waitForFillAnywhere = async (page, selectors, value) => {
   const deadline = Date.now() + 30000;
   do {
@@ -140,11 +130,11 @@ export async function completeStripeTestCheckout(checkoutUrl) {
       'input[name="billingAddressPostalCode"]', 'input[name="postalCode"]',
       'input[name="addressPostalCode"]', 'input[autocomplete="postal-code"]',
       'input[autocomplete="billing postal-code"]'], '42424'));
-    assert.ok(await waitForFillAllAnywhere(page,
+    assert.equal(await waitForFillAnywhere(page,
       ['input[name="phone"]', 'input[name*="phone" i]', 'input[type="tel"]',
         'input[autocomplete^="tel"]', 'input[inputmode="tel"]', 'input[aria-label*="phone" i]',
         'input[aria-label*="mobile" i]', 'input[placeholder*="phone" i]',
-        'input[placeholder*="mobile" i]'], '+14155552671'));
+        'input[placeholder*="mobile" i]'], '+14155552671'), true);
 
     // Stripe's hosted Checkout does not promise a stable `type=submit`
     // attribute. Prefer its test id, then the visible localized action text.
