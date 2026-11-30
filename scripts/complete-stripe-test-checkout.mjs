@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
+import {setTimeout as delay} from 'node:timers/promises';
 
 const visible = async (page, selector) => page.$eval(selector, element => {
   const style = getComputedStyle(element);
@@ -13,10 +14,37 @@ const fill = async (page, selector, value) => {
   return true;
 };
 
+const fillAnywhere = async (page, selectors, value) => {
+  for (const frame of page.frames()) {
+    for (const selector of selectors) {
+      if (await fill(frame, selector, value)) {return true;}
+    }
+  }
+  return false;
+};
+
+const waitForFillAnywhere = async (page, selectors, value) => {
+  const deadline = Date.now() + 30000;
+  do {
+    if (await fillAnywhere(page, selectors, value)) {return true;}
+    await delay(100);
+  } while (Date.now() < deadline);
+  return false;
+};
+
 const selectIfVisible = async (page, selector, value) => {
   if (!await visible(page, selector)) {return false;}
   await page.select(selector, value);
   return true;
+};
+
+const selectAnywhere = async (page, selectors, value) => {
+  for (const frame of page.frames()) {
+    for (const selector of selectors) {
+      if (await selectIfVisible(frame, selector, value)) {return true;}
+    }
+  }
+  return false;
 };
 
 const findSubmit = async page => {
@@ -57,17 +85,21 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await page.setViewport({width: 1280, height: 960});
     await page.goto(url.href, {waitUntil: 'networkidle2', timeout: 60000});
 
-    await fill(page, 'input[name="email"]', 'r5-row39-checkout@example.invalid');
-    assert.equal(await fill(page, 'input[name="cardNumber"]', '4242424242424242'), true);
-    assert.equal(await fill(page, 'input[name="cardExpiry"]', '1234'), true);
-    assert.equal(await fill(page, 'input[name="cardCvc"]', '123'), true);
-    await fill(page, 'input[name="billingName"]', 'R5 Row 39 Sandbox');
-    for (const selector of ['select[name="billingCountry"]', 'select[autocomplete="country"]']) {
-      if (await selectIfVisible(page, selector, 'US')) {break;}
-    }
+    await fillAnywhere(page, ['input[name="email"]', 'input[autocomplete="email"]'],
+      'r5-row39-checkout@example.invalid');
+    assert.equal(await waitForFillAnywhere(page,
+      ['input[name="cardNumber"]', 'input[name="cardnumber"]', 'input[autocomplete="cc-number"]'],
+      '4242424242424242'), true);
+    assert.equal(await waitForFillAnywhere(page,
+      ['input[name="cardExpiry"]', 'input[name="exp-date"]', 'input[autocomplete="cc-exp"]'], '1234'), true);
+    assert.equal(await waitForFillAnywhere(page,
+      ['input[name="cardCvc"]', 'input[name="cvc"]', 'input[autocomplete="cc-csc"]'], '123'), true);
+    await fillAnywhere(page, ['input[name="billingName"]', 'input[autocomplete="cc-name"]'],
+      'R5 Row 39 Sandbox');
+    await selectAnywhere(page, ['select[name="billingCountry"]', 'select[autocomplete="country"]'], 'US');
     for (const selector of ['input[name="billingPostalCode"]', 'input[name="billingAddressPostalCode"]',
       'input[autocomplete="postal-code"]']) {
-      if (await fill(page, selector, '42424')) {break;}
+      if (await fillAnywhere(page, [selector], '42424')) {break;}
     }
 
     // Stripe's hosted Checkout does not promise a stable `type=submit`
