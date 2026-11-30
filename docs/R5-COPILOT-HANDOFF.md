@@ -4,7 +4,9 @@
 
 Work in `WasanthaK/khrental` from current `main`. The [45-row checklist](R5-LK-CLOSURE.md) owns scope, pass conditions and status. This handoff supplies the execution order. Read the [engineering rules](../PROJECT_RULES.md) and [fixture boundaries](R5-SELF-HANDOFF-20261115.md#execution-and-safety-boundaries). Keep accepted evidence and existing deferrals. Use existing credentials only through their authorized environment.
 
-**Start row 01 now. At the same time, assemble the single commercial decision packet below.** Use one review for seven commercial inputs, then one final release decision after the evidence exists. The row numbers stay stable. Implementation can proceed using labeled sandbox examples while final commercial values are pending.
+**1 December execution checkpoint: 40 done, 5 remaining.** Rows 01–40 are closed and indexed in the checklist. Open IDs are exactly 41–45. Rows 41 and 42 require specific signed privacy decisions or supporting references; row 43 follows 42; row 44 follows completion of 01–43; row 45 requires the owner’s explicit scoped go and separate activation authorization. Live charging is off.
+
+**Continue only the next ready checklist row.** The consolidated commercial packet has already been sent once; do not repeat it or infer a decision from an acknowledgment. Apply only specific signed answers, keep independent engineering work moving, and present the single final release decision only after rows 01–43 are passed and indexed.
 
 ## Bootstrap and continuity
 
