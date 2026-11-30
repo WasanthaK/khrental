@@ -33,12 +33,25 @@ export async function completeStripeTestCheckout(checkoutUrl) {
       await fill(page, 'input[name="billingName"]', 'R5 Row 39 Sandbox');
     }
 
-    const submit = await page.waitForSelector('button[type="submit"]', {visible: true, timeout: 30000});
-    assert.equal(await submit.evaluate(button => button.disabled), false);
-    await Promise.all([
-      page.waitForNavigation({waitUntil: 'domcontentloaded', timeout: 90000}),
-      submit.click()
-    ]);
+    // Stripe's hosted Checkout does not promise a stable `type=submit`
+    // attribute. Prefer its test id, then the visible localized action text.
+    // The function clicks once and returns immediately, so it cannot replay a
+    // payment while waiting for the success redirect.
+    await page.waitForFunction(() => {
+      const candidate = [...document.querySelectorAll('button')].find(button => {
+        const style = getComputedStyle(button);
+        const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
+          button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0;
+        const label = `${button.dataset.testid || ''} ${button.getAttribute('aria-label') || ''} ${button.textContent || ''}`.trim();
+        return visibleButton && !button.disabled &&
+          (button.dataset.testid === 'hosted-payment-submit-button' ||
+            /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
+      });
+      if (!candidate) {return false;}
+      candidate.click();
+      return true;
+    }, {timeout: 30000, polling: 100});
+    await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 90000});
     assert.notEqual(new URL(page.url()).hostname, 'checkout.stripe.com', 'Stripe Checkout did not return after payment');
     console.log('R5_ROW39_HOSTED_CHECKOUT=PASS');
   } finally {
