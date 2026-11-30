@@ -23,6 +23,16 @@ const fillAnywhere = async (page, selectors, value) => {
   return false;
 };
 
+const fillAllAnywhere = async (page, selectors, value) => {
+  let filled = 0;
+  for (const frame of page.frames()) {
+    for (const selector of selectors) {
+      if (await fill(frame, selector, value)) {filled += 1;}
+    }
+  }
+  return filled;
+};
+
 const waitForFillAnywhere = async (page, selectors, value) => {
   const deadline = Date.now() + 30000;
   do {
@@ -116,10 +126,12 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await fillAnywhere(page, ['input[name="billingName"]', 'input[autocomplete="cc-name"]'],
       'R5 Row 39 Sandbox');
     await selectAnywhere(page, ['select[name="billingCountry"]', 'select[autocomplete="country"]'], 'US');
-    for (const selector of ['input[name="billingPostalCode"]', 'input[name="billingAddressPostalCode"]',
-      'input[autocomplete="postal-code"]']) {
-      if (await fillAnywhere(page, [selector], '42424')) {break;}
-    }
+    assert.ok(await fillAllAnywhere(page, ['input[name="billingPostalCode"]',
+      'input[name="billingAddressPostalCode"]', 'input[name="postalCode"]',
+      'input[name="addressPostalCode"]', 'input[autocomplete="postal-code"]',
+      'input[autocomplete="billing postal-code"]'], '42424'));
+    assert.ok(await fillAllAnywhere(page,
+      ['input[name="phone"]', 'input[type="tel"]', 'input[autocomplete="tel"]'], '+14155552671'));
 
     // Stripe's hosted Checkout does not promise a stable `type=submit`
     // attribute. Prefer its test id, then the visible localized action text.
