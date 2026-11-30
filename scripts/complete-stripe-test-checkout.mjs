@@ -114,8 +114,9 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await page.setViewport({width: 1280, height: 960});
     await page.goto(url.href, {waitUntil: 'networkidle2', timeout: 60000});
 
-    await fillAnywhere(page, ['input[name="email"]', 'input[autocomplete="email"]'],
-      'r5-row39-checkout@example.com');
+    // The isolated customer already supplies a unique RFC-valid reserved email.
+    // Re-typing it here starts Stripe Link identity lookup and can replace the
+    // required hosted telephone control while Puppeteer is targeting it.
     assert.equal(await waitForFillAnywhere(page,
       ['input[name="cardNumber"]', 'input[name="cardnumber"]', 'input[autocomplete="cc-number"]'],
       '4242424242424242'), true);
