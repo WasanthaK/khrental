@@ -14,6 +14,7 @@ on:
         options:
           - mixed-rents
           - one-vacant-dwelling
+          - one-dwelling-checkout
       rule_date:
         description: Sri Lanka effective date for the disposable invoice rule (optional, YYYY-MM-DD)
         type: string
@@ -64,4 +65,29 @@ jobs:
           R5_LKR_RULE_DATE: ${{ inputs.rule_date }}
           R5_LKR_SANDBOX_OPERATION: ${{ inputs.operation_id }}
           STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_SANDBOX_SECRET_KEY }}
-        run: node scripts/test-production-migrations-sqlserver.mjs
+        run: |
+          set -euo pipefail
+          node scripts/test-production-migrations-sqlserver.mjs | tee r5-lkr-renewal.txt
+          if [ "${{ inputs.invoice_case }}" = one-dwelling-checkout ]; then
+            grep -Eo 'R5_ROW39_CHECKOUT_RESULT=\{.*\}' r5-lkr-renewal.txt | tail -n 1 |
+              sed 's/^R5_ROW39_CHECKOUT_RESULT=//' > r5-row39-checkout-summary.json
+            grep -Eo 'R5_LKR_CHECKOUT_PROVIDER_CLEANUP=\{.*\}' r5-lkr-renewal.txt | tail -n 1 |
+              sed 's/^R5_LKR_CHECKOUT_PROVIDER_CLEANUP=//' > r5-row39-cleanup-summary.json
+            jq -e '.passed and .displayedMinor==150000 and .checkoutMinor==150000 and
+              .initialPaidMinor==150000 and .renewalInvoiceMinor==150000 and .currency=="LKR" and
+              .quantity==1 and .issuer.legalName=="Quixo Inc." and .issuer.country=="US" and
+              .vatMinor==0 and .withholdingMinor==0 and .netCashMinor==150000 and
+              .effectiveAt=="2026-11-27T00:00:00.000Z" and .disclosureChecks==5 and .historicalReadback' \
+              r5-row39-checkout-summary.json
+            jq -e '.providerCleanup and .priceCleanup' r5-row39-cleanup-summary.json
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r5-genuine-lkr-${{ inputs.invoice_case }}
+          path: |
+            r5-lkr-renewal.txt
+            r5-row39-checkout-summary.json
+            r5-row39-cleanup-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
