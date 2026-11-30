@@ -5,7 +5,9 @@ import express from 'express';
 import {BILLING_ACCOUNT} from '../src/api/managementBilling/contract.js';
 import {createManagementBillingRouter, createManagementBillingWebhook} from '../src/api/managementBilling/router.js';
 
-export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIssuer, provider, issuerMarket='LK'}) {
+export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIssuer, provider, fixture, ruleId}) {
+  const quantity = fixture.rents.length;
+  const baseTotal = fixture.baseMinor * quantity;
   const customer = provider?.customer ?? 'cus_fixtureLK';
   const subscription = provider?.subscription ?? 'sub_fixtureLK';
   const item = provider?.item ?? 'si_fixtureLK';
@@ -19,7 +21,7 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
   const invoice = provider?.invoice ?? {
     object: 'invoice', id: 'in_fixtureLK', livemode: false, billing_reason: 'subscription_cycle',
     subscription, customer, currency: 'lkr', status: 'draft', created: Math.floor(Date.now() / 1000),
-    lines: {has_more: false, data: [{currency: 'lkr', quantity: 6, amount: 60000,
+    lines: {has_more: false, data: [{currency: 'lkr', quantity, amount: baseTotal,
       parent: {subscription_item_details: {subscription_item: item, proration: false}},
       pricing: {price_details: {price}}}]}
   };
@@ -34,7 +36,7 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
       assert.equal(method, 'POST');
       assert.equal(path, '/v1/invoiceitems');
       assert.equal(key, 'quixo-lk-renewal-' + invoice.id);
-      assert.deepEqual([body.customer, body.invoice, body.currency, body.amount], [customer, invoice.id, 'lkr', 150002]);
+      assert.deepEqual([body.customer, body.invoice, body.currency, body.amount], [customer, invoice.id, 'lkr', fixture.totalMinor - baseTotal]);
       writes++;
       invoice.lines.data.push({...body, parent: {type: 'invoice_item_details'}});
       throw Object.assign(new Error('Synthetic lost response'), {status: 503, code: 'FIXTURE_RESPONSE_LOST'});
@@ -43,7 +45,7 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
   // The outer SQL fixture owns the transaction and rolls back account, issuer and journal changes.
   const fixtureStore = {...store, read: q, account: id => store.account(id, q), locked: (_id, action) => action(q)};
   const env = {MANAGEMENT_BILLING_SCHEMA_READY: 'true', MANAGEMENT_LK_SANDBOX_INVOICE_TENANT: tenantId,
-    MANAGEMENT_LK_SANDBOX_ISSUER_MARKET: issuerMarket,
+    MANAGEMENT_LK_SANDBOX_ISSUER_MARKET: 'LK',
     STRIPE_SANDBOX_WEBHOOK_SECRET: randomUUID()};
   const app = express();
   app.use('/events', createManagementBillingWebhook({env, store: fixtureStore, stripe}));
@@ -70,9 +72,9 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
       assert.equal(status.status, 200);
       const summary = (await status.json()).data;
       assert.deepEqual(summary.checkoutBaseFee, {
-        version: bound.version, effectiveAt: '2026-11-27T00:00:00.000Z', currency: 'LKR', perDwellingMinor: 10000
+        version: bound.version, effectiveAt: '2026-11-27T00:00:00.000Z', currency: 'LKR', perDwellingMinor: fixture.baseMinor
       });
-      assert.equal(summary.proposedInventoryQuantity, 6);
+      assert.equal(summary.proposedInventoryQuantity, quantity);
       console.log('PASS: owner billing status kept the assigned LK base fee and effective date after a newer price was published');
     }
     const body = JSON.stringify(event);
@@ -89,7 +91,7 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
     if (provider) {
       const issued = await provider.finalize();
       assert.deepEqual([issued.id, issued.livemode, issued.currency, issued.status, issued.total],
-        [invoice.id, false, 'lkr', 'open', 210002]);
+        [invoice.id, false, 'lkr', 'open', fixture.totalMinor]);
       assert.equal(issued.lines.has_more, false);
       assert.equal(issued.lines.data.filter(line => line.metadata?.quixo_fee === 'lk_recurring_fee_v1').length, 1);
       assert.ok(issued.hosted_invoice_url && issued.invoice_pdf);
@@ -100,15 +102,18 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
     const before = (await (await receipt()).json()).data;
     assert.equal(before.issuer.legalName, 'Quixo Inc.');
     assert.equal(before.issuer.country, 'US');
-    assert.equal(before.monthlyFeeMinor, 210002);
-    assert.equal(before.invoiceTotalMinor, 210002);
+    assert.equal(before.monthlyFeeMinor, fixture.totalMinor);
+    assert.equal(before.invoiceTotalMinor, fixture.totalMinor);
+    assert.equal(before.tax.ruleId,ruleId);
     assert.deepEqual([before.tax.vat.status,before.tax.withholding.status],['disabled','disabled']);
+    assert.deepEqual([before.tax.vat.amountMinor,before.tax.withholding.amountMinor,
+      before.tax.grossInvoiceMinor,before.tax.netCashMinor],[0,0,fixture.totalMinor,fixture.totalMinor]);
     await laterIssuer(new Date((invoice.created + 1) * 1000));
     assert.deepEqual((await (await receipt()).json()).data, before);
     role = 'viewer';
     assert.equal((await receipt()).status, 403);
     if (provider) {
-      console.log('R5_LKR_REAL_PROVIDER_INVOICE=PASS sandbox LKR 210002 minor units, one adjustment on replay, finalized invoice links, historical owner route after issuer cutover and viewer denial');
+      console.log('R5_LKR_REAL_PROVIDER_INVOICE=PASS',fixture.name,'finalized amount and tax snapshot reconciled after rule and issuer cutover, viewer denied');
     } else {
       role = 'admin';
       invoice.customer = 'cus_other';
