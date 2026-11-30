@@ -54,11 +54,7 @@ export const verifyManagementBilling=async pool=>{
   // Use the existing disposable migration proof actors, never production records.
   const actor=(await pool.request().query('SELECT TOP 1 id FROM dbo.app_users')).recordset[0];
   assert.ok(actor,'The migration proof must provide an actor fixture.');
-  // The disposable SQL database has already applied the recovery migration.
-  // Keep the store gate aligned with the service gate used by the genuine
-  // Checkout scenario; otherwise the reviewed checkout intent fails closed
-  // before Stripe receives any request.
-  const store=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
+  const store=createBillingStore({getPool:async()=>pool});
   // Same tenant from SQL (uppercase) and HTTP (lowercase) must share one
   // transaction-owned application lock; unrelated tenants must remain independent.
   const lockTenant='abcdefab-abcd-4abc-8abc-abcdefabcdef';
@@ -118,8 +114,12 @@ export const verifyManagementBilling=async pool=>{
     {name:'one-vacant-dwelling',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000},
     {name:'one-dwelling-checkout',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000}
   ];
+  // Only the row 39 scenario exercises the reviewed recovery-backed Checkout.
+  // Keep earlier legacy-path migration assertions on their original default-off store.
+  const recoveryStore=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
   for(const fixture of cases){
-    await verifyLocalWorkspaceFee(store,actor.id,fixture,scenario===fixture.name ? operation : undefined);
+    await verifyLocalWorkspaceFee(fixture.name==='one-dwelling-checkout'?recoveryStore:store,
+      actor.id,fixture,scenario===fixture.name ? operation : undefined);
   }
   await verifyPricePublicationRecovery(store,actor.id);
 };
