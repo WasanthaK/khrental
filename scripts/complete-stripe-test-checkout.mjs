@@ -50,19 +50,25 @@ const selectAnywhere = async (page, selectors, value) => {
 const findSubmit = async page => {
   const deadline = Date.now() + 30000;
   do {
-    for (const frame of page.frames()) {
-      const buttons = await frame.$$('button');
-      for (const button of buttons) {
-        const matches = await button.evaluate(candidate => {
-          const style = getComputedStyle(candidate);
-          const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
-            candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
-          const label = `${candidate.dataset.testid || ''} ${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
-          return visibleButton && !candidate.disabled &&
-            (candidate.dataset.testid === 'hosted-payment-submit-button' ||
-              /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
-        });
-        if (matches) {return button;}
+    // Prefer Stripe's specific hosted submit control across every frame. Only
+    // use semantic text as a fallback, and never mistake a wallet launcher
+    // such as "Pay with Link" for the final card-payment action.
+    for (const preferred of [true, false]) {
+      for (const frame of page.frames()) {
+        const buttons = await frame.$$('button');
+        for (const button of buttons) {
+          const matches = await button.evaluate((candidate, preferTestId) => {
+            const style = getComputedStyle(candidate);
+            const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
+              candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
+            const label = `${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
+            if (!visibleButton || candidate.disabled) {return false;}
+            if (preferTestId) {return candidate.dataset.testid === 'hosted-payment-submit-button';}
+            return !/^pay with\b/i.test(label) &&
+              /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label);
+          }, preferred);
+          if (matches) {return button;}
+        }
       }
     }
     await delay(100);
@@ -117,6 +123,9 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     // Use Puppeteer's trusted mouse input. Calling DOM `click()` can leave the
     // hosted payment form on-page without submitting it.
     const submit = await findSubmit(page);
+    const submitContract = await submit.evaluate(button => ({testId: button.dataset.testid || null,
+      label: `${button.getAttribute('aria-label') || ''} ${button.textContent || ''}`.trim()}));
+    console.log('R5_ROW39_CHECKOUT_ACTION=' + JSON.stringify(submitContract));
     await submit.click();
     await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 15000}).catch(() => null);
     if (new URL(page.url()).hostname === 'checkout.stripe.com') {
