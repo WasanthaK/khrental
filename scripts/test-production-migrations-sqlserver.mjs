@@ -1086,7 +1086,7 @@ const main = async () => {
     const issuers = await testPool.request().query(`
       SELECT i.legal_name, i.country_code FROM dbo.management_invoice_issuers i
       JOIN dbo.management_market_issuer_assignments a ON a.issuer_id=i.id WHERE a.market='LK' AND a.effective_at_utc IS NULL;
-      SELECT * FROM dbo.management_invoice_issuer_at('LK','2030-01-01');
+      SELECT * FROM dbo.management_invoice_issuer_at('LK','1900-01-01');
       DECLARE @first UNIQUEIDENTIFIER=NEWID(), @next UNIQUEIDENTIFIER=NEWID();
       INSERT dbo.management_invoice_issuers(id,legal_name,country_code)
         VALUES(@first,'Fixture issuer A','US'),(@next,'Fixture issuer B','CA');
