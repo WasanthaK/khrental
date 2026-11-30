@@ -15,7 +15,7 @@ on:
           - mixed-rents
           - one-vacant-dwelling
       rule_date:
-        description: Optional effective date for the disposable invoice rule (YYYY-MM-DD)
+        description: Sri Lanka effective date for the disposable invoice rule (optional, YYYY-MM-DD)
         type: string
         required: false
       confirmation:
@@ -47,7 +47,7 @@ jobs:
           if [[ -n "$RULE_DATE" ]]; then
             [[ "$RULE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
             test "$(date -ud "$RULE_DATE" +%F)" = "$RULE_DATE"
-            [[ "$RULE_DATE" < "$(date -ud tomorrow +%F)" ]]
+            [[ "$RULE_DATE" < "$(TZ=Asia/Colombo date -d tomorrow +%F)" ]]
           fi
           test "$CONFIRMATION" = VERIFY-R5-SANDBOX-LKR
           [[ "$OPERATION_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]]

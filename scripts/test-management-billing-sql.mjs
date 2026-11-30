@@ -177,7 +177,7 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
           withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
         VALUES(@id,'LK',COALESCE(@ruleDate,DATEADD(day,-1,SYSUTCDATETIME())),'Disposable invoice fixture',
           'disabled',0,'none','disabled',0,'none','none',@actor)`,
-      {id:ruleId,actor:actorId,ruleDate:process.env.R5_LKR_RULE_DATE ? new Date(process.env.R5_LKR_RULE_DATE) : null});
+      {id:ruleId,actor:actorId,ruleDate:process.env.R5_LKR_RULE_DATE ? new Date(process.env.R5_LKR_RULE_DATE+'T00:00:00+05:30') : null});
       const laterIssuer=async effectiveAt=>{
         await q(`DECLARE @issuer UNIQUEIDENTIFIER=NEWID();
           INSERT dbo.management_invoice_issuers(id,country_code,legal_name) VALUES(@issuer,'LK','Later synthetic issuer');

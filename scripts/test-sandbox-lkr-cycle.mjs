@@ -73,7 +73,8 @@ export async function withSandboxLkrCycle(operation, verify, fixture) {
     phase = 'verify_mounted_invoice';
     await verify({
       stripe, event, invoice, price: price.id, customer: customer.id, subscription: subscription.id, item: item.id,
-      finalize: () => write('invoices/' + invoice.id + '/finalize', {auto_advance: false}, 'finalize')
+      finalize: () => write('invoices/' + invoice.id + '/finalize', {auto_advance: false}, 'finalize'),
+      pay: () => write('invoices/' + invoice.id + '/pay', {}, 'pay')
     });
   } catch (error) {
     console.log('R5_LKR_PROVIDER_FAILURE='+JSON.stringify({operation, phase, code:error.code ?? 'ASSERTION'}));

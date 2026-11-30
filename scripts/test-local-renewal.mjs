@@ -95,6 +95,11 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
       assert.equal(issued.lines.has_more, false);
       assert.equal(issued.lines.data.filter(line => line.metadata?.quixo_fee === 'lk_recurring_fee_v1').length, 1);
       assert.ok(issued.hosted_invoice_url && issued.invoice_pdf);
+      if (fixture.name === 'one-vacant-dwelling') {
+        const paid = await provider.pay();
+        assert.deepEqual([paid.id, paid.livemode, paid.status, paid.amount_paid, paid.amount_remaining],
+          [invoice.id, false, 'paid', fixture.totalMinor, 0]);
+      }
     } else {
       invoice.status = 'open';
       invoice.status_transitions = {finalized_at: invoice.created + 1};
