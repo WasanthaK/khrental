@@ -48,7 +48,7 @@ const optOutOfLinkSave = async page => {
       const state = await checkbox.evaluate(candidate => ({
         checked: candidate.checked,
         label: [candidate.getAttribute('aria-label'),
-          ...[...(candidate.labels || [])].map(label => label.textContent)]
+          ...Array.from(candidate.labels || [], label => label.textContent)]
           .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
       }));
       if (!/(save|securely|one.?click|link)/i.test(state.label)) {continue;}
