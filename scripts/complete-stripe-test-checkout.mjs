@@ -48,28 +48,25 @@ const selectAnywhere = async (page, selectors, value) => {
 };
 
 const findSubmit = async page => {
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => {
-    const style = getComputedStyle(button);
-    const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
-      button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0;
-    const label = `${button.dataset.testid || ''} ${button.getAttribute('aria-label') || ''} ${button.textContent || ''}`.trim();
-    return visibleButton && !button.disabled &&
-      (button.dataset.testid === 'hosted-payment-submit-button' ||
-        /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
-  }), {timeout: 30000, polling: 100});
-  const buttons = await page.$$('button');
-  for (const button of buttons) {
-    const matches = await button.evaluate(candidate => {
-      const style = getComputedStyle(candidate);
-      const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
-        candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
-      const label = `${candidate.dataset.testid || ''} ${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
-      return visibleButton && !candidate.disabled &&
-        (candidate.dataset.testid === 'hosted-payment-submit-button' ||
-          /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
-    });
-    if (matches) {return button;}
-  }
+  const deadline = Date.now() + 30000;
+  do {
+    for (const frame of page.frames()) {
+      const buttons = await frame.$$('button');
+      for (const button of buttons) {
+        const matches = await button.evaluate(candidate => {
+          const style = getComputedStyle(candidate);
+          const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
+            candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
+          const label = `${candidate.dataset.testid || ''} ${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
+          return visibleButton && !candidate.disabled &&
+            (candidate.dataset.testid === 'hosted-payment-submit-button' ||
+              /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
+        });
+        if (matches) {return button;}
+      }
+    }
+    await delay(100);
+  } while (Date.now() < deadline);
   throw new Error('Stripe Checkout action was not available');
 };
 
