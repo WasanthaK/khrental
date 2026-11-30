@@ -125,7 +125,7 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await page.goto(url.href, {waitUntil: 'networkidle2', timeout: 60000});
 
     await fillAnywhere(page, ['input[name="email"]', 'input[autocomplete="email"]'],
-      'r5-row39-checkout@example.invalid');
+      'r5-row39-checkout@example.com');
     assert.equal(await waitForFillAnywhere(page,
       ['input[name="cardNumber"]', 'input[name="cardnumber"]', 'input[autocomplete="cc-number"]'],
       '4242424242424242'), true);
