@@ -13,6 +13,38 @@ const fill = async (page, selector, value) => {
   return true;
 };
 
+const selectIfVisible = async (page, selector, value) => {
+  if (!await visible(page, selector)) {return false;}
+  await page.select(selector, value);
+  return true;
+};
+
+const findSubmit = async page => {
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => {
+    const style = getComputedStyle(button);
+    const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
+      button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0;
+    const label = `${button.dataset.testid || ''} ${button.getAttribute('aria-label') || ''} ${button.textContent || ''}`.trim();
+    return visibleButton && !button.disabled &&
+      (button.dataset.testid === 'hosted-payment-submit-button' ||
+        /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
+  }), {timeout: 30000, polling: 100});
+  const buttons = await page.$$('button');
+  for (const button of buttons) {
+    const matches = await button.evaluate(candidate => {
+      const style = getComputedStyle(candidate);
+      const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
+        candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
+      const label = `${candidate.dataset.testid || ''} ${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
+      return visibleButton && !candidate.disabled &&
+        (candidate.dataset.testid === 'hosted-payment-submit-button' ||
+          /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
+    });
+    if (matches) {return button;}
+  }
+  throw new Error('Stripe Checkout action was not available');
+};
+
 export async function completeStripeTestCheckout(checkoutUrl) {
   const url = new URL(checkoutUrl);
   assert.equal(url.protocol, 'https:');
@@ -26,32 +58,33 @@ export async function completeStripeTestCheckout(checkoutUrl) {
     await page.goto(url.href, {waitUntil: 'networkidle2', timeout: 60000});
 
     await fill(page, 'input[name="email"]', 'r5-row39-checkout@example.invalid');
-    const enteredCard = await fill(page, 'input[name="cardNumber"]', '4242424242424242');
-    if (enteredCard) {
-      assert.equal(await fill(page, 'input[name="cardExpiry"]', '1234'), true);
-      assert.equal(await fill(page, 'input[name="cardCvc"]', '123'), true);
-      await fill(page, 'input[name="billingName"]', 'R5 Row 39 Sandbox');
+    assert.equal(await fill(page, 'input[name="cardNumber"]', '4242424242424242'), true);
+    assert.equal(await fill(page, 'input[name="cardExpiry"]', '1234'), true);
+    assert.equal(await fill(page, 'input[name="cardCvc"]', '123'), true);
+    await fill(page, 'input[name="billingName"]', 'R5 Row 39 Sandbox');
+    for (const selector of ['select[name="billingCountry"]', 'select[autocomplete="country"]']) {
+      if (await selectIfVisible(page, selector, 'US')) {break;}
+    }
+    for (const selector of ['input[name="billingPostalCode"]', 'input[name="billingAddressPostalCode"]',
+      'input[autocomplete="postal-code"]']) {
+      if (await fill(page, selector, '42424')) {break;}
     }
 
     // Stripe's hosted Checkout does not promise a stable `type=submit`
     // attribute. Prefer its test id, then the visible localized action text.
-    // The function clicks once and returns immediately, so it cannot replay a
-    // payment while waiting for the success redirect.
-    await page.waitForFunction(() => {
-      const candidate = [...document.querySelectorAll('button')].find(button => {
-        const style = getComputedStyle(button);
-        const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
-          button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0;
-        const label = `${button.dataset.testid || ''} ${button.getAttribute('aria-label') || ''} ${button.textContent || ''}`.trim();
-        return visibleButton && !button.disabled &&
-          (button.dataset.testid === 'hosted-payment-submit-button' ||
-            /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label));
-      });
-      if (!candidate) {return false;}
-      candidate.click();
-      return true;
-    }, {timeout: 30000, polling: 100});
-    await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 90000});
+    // The function clicks once, so waiting for the success redirect cannot
+    // replay a payment.
+    // Use Puppeteer's trusted mouse input. Calling DOM `click()` can leave the
+    // hosted payment form on-page without submitting it.
+    const submit = await findSubmit(page);
+    await submit.click();
+    await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 15000}).catch(() => null);
+    if (new URL(page.url()).hostname === 'checkout.stripe.com') {
+      const errors = await page.$$eval('[role="alert"], .FieldError, [data-testid*="error"]', elements =>
+        [...new Set(elements.map(element => element.textContent?.trim()).filter(Boolean))].slice(0, 5));
+      assert.deepEqual(errors, [], `Stripe Checkout validation failed: ${errors.join(' | ')}`);
+      await page.waitForFunction(() => location.hostname !== 'checkout.stripe.com', {timeout: 75000});
+    }
     assert.notEqual(new URL(page.url()).hostname, 'checkout.stripe.com', 'Stripe Checkout did not return after payment');
     console.log('R5_ROW39_HOSTED_CHECKOUT=PASS');
   } finally {
