@@ -42,6 +42,23 @@ const waitForFillAnywhere = async (page, selectors, value) => {
   return false;
 };
 
+const optOutOfLinkSave = async page => {
+  for (const frame of page.frames()) {
+    for (const checkbox of await frame.$('input[type="checkbox"]')) {
+      const state = await checkbox.evaluate(candidate => ({
+        checked: candidate.checked,
+        label: [candidate.getAttribute('aria-label'),
+          ...[...(candidate.labels || [])].map(label => label.textContent)]
+          .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
+      }));
+      if (!/(save|securely|one.?click|link)/i.test(state.label)) {continue;}
+      if (state.checked) {await checkbox.click();}
+      return {present: true, disabled: state.checked, label: state.label};
+    }
+  }
+  return {present: false, disabled: false, label: null};
+};
+
 const selectIfVisible = async (page, selector, value) => {
   if (!await visible(page, selector)) {return false;}
   await page.select(selector, value);
@@ -131,11 +148,15 @@ export async function completeStripeTestCheckout(checkoutUrl) {
       'input[name="billingAddressPostalCode"]', 'input[name="postalCode"]',
       'input[name="addressPostalCode"]', 'input[autocomplete="postal-code"]',
       'input[autocomplete="billing postal-code"]'], '42424'));
-    assert.equal(await waitForFillAnywhere(page,
-      ['input[name="phone"]', 'input[name*="phone" i]', 'input[type="tel"]',
-        'input[autocomplete^="tel"]', 'input[inputmode="tel"]', 'input[aria-label*="phone" i]',
-        'input[aria-label*="mobile" i]', 'input[placeholder*="phone" i]',
-        'input[placeholder*="mobile" i]'], '+14155552671'), true);
+    const linkSave = await optOutOfLinkSave(page);
+    console.log('R5_ROW39_LINK_SAVE=' + JSON.stringify(linkSave));
+    if (!linkSave.present) {
+      assert.equal(await waitForFillAnywhere(page,
+        ['input[name="phone"]', 'input[name*="phone" i]', 'input[type="tel"]',
+          'input[autocomplete^="tel"]', 'input[inputmode="tel"]', 'input[aria-label*="phone" i]',
+          'input[aria-label*="mobile" i]', 'input[placeholder*="phone" i]',
+          'input[placeholder*="mobile" i]'], '+14155552671'), true);
+    }
 
     // Stripe's hosted Checkout does not promise a stable `type=submit`
     // attribute. Prefer its test id, then the visible localized action text.
