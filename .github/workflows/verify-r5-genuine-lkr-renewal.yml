@@ -7,6 +7,17 @@ on:
         description: New UUID for an isolated Stripe sandbox fixture
         type: string
         required: true
+      invoice_case:
+        description: Disposable invoice scenario
+        type: choice
+        default: mixed-rents
+        options:
+          - mixed-rents
+          - one-vacant-dwelling
+      rule_date:
+        description: Sri Lanka effective date for the disposable invoice rule (optional, YYYY-MM-DD)
+        type: string
+        required: false
       confirmation:
         description: VERIFY-R5-SANDBOX-LKR
         type: string
@@ -29,9 +40,15 @@ jobs:
       - name: Validate one authorized sandbox attempt
         env:
           OPERATION_ID: ${{ inputs.operation_id }}
+          RULE_DATE: ${{ inputs.rule_date }}
           CONFIRMATION: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
+          if [[ -n "$RULE_DATE" ]]; then
+            [[ "$RULE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+            test "$(date -ud "$RULE_DATE" +%F)" = "$RULE_DATE"
+            [[ "$RULE_DATE" < "$(TZ=Asia/Colombo date -d tomorrow +%F)" ]]
+          fi
           test "$CONFIRMATION" = VERIFY-R5-SANDBOX-LKR
           [[ "$OPERATION_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -43,6 +60,8 @@ jobs:
       - name: Verify genuine renewal, issuer history and sandbox fixture cleanup
         env:
           MSSQL_TEST_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
+          R5_LKR_INVOICE_CASE: ${{ inputs.invoice_case }}
+          R5_LKR_RULE_DATE: ${{ inputs.rule_date }}
           R5_LKR_SANDBOX_OPERATION: ${{ inputs.operation_id }}
           STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_SANDBOX_SECRET_KEY }}
         run: node scripts/test-production-migrations-sqlserver.mjs

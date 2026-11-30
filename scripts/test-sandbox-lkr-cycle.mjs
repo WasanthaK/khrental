@@ -3,7 +3,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {BILLING_ACCOUNT, BILLING_PRODUCT} from '../src/api/managementBilling/contract.js';
 import {createStripeClient, invoiceSubscription, objectId} from '../src/api/managementBilling/stripe.js';
 
-export async function withSandboxLkrCycle(operation, verify) {
+export async function withSandboxLkrCycle(operation, verify, fixture) {
   assert.match(operation, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
   const stripe = createStripeClient({env: {
     MANAGEMENT_BILLING_SANDBOX_ENABLED: 'true',
@@ -11,6 +11,8 @@ export async function withSandboxLkrCycle(operation, verify) {
     STRIPE_SANDBOX_SECRET_KEY: process.env.STRIPE_SANDBOX_SECRET_KEY
   }});
   await stripe.assertAccount();
+  const quantity = fixture.rents.length;
+  const baseTotal = quantity * fixture.baseMinor;
   const label = 'R5 synthetic LKR renewal ' + operation;
   const read = (path, body) => stripe.request('GET', '/v1/' + path, body);
   const write = (path, body, step, method = 'POST') =>
@@ -26,7 +28,7 @@ export async function withSandboxLkrCycle(operation, verify) {
     assert.equal(clock.status, 'ready');
     phase = 'price';
     attempt.price = true;
-    price = await write('prices', {product: BILLING_PRODUCT, unit_amount: 10000, currency: 'lkr',
+    price = await write('prices', {product: BILLING_PRODUCT, unit_amount: fixture.baseMinor, currency: 'lkr',
       recurring: {interval: 'month'}, nickname: label, metadata: {acceptance_fixture: operation}}, 'price');
     assert.equal(price.livemode, false);
     assert.equal(price.metadata.acceptance_fixture, operation);
@@ -36,7 +38,7 @@ export async function withSandboxLkrCycle(operation, verify) {
       metadata: {acceptance_fixture: operation}}, 'customer');
     assert.equal(customer.metadata.acceptance_fixture, operation);
     assert.equal(objectId(customer.test_clock), clock.id);
-    subscription = await write('subscriptions', {customer: customer.id, items: [{price: price.id, quantity: 6}],
+    subscription = await write('subscriptions', {customer: customer.id, items: [{price: price.id, quantity}],
       default_payment_method: objectId(customer.invoice_settings.default_payment_method),
       payment_behavior: 'error_if_incomplete', metadata: {acceptance_fixture: operation}}, 'subscription');
     assert.equal(subscription.metadata.acceptance_fixture, operation);
@@ -44,7 +46,7 @@ export async function withSandboxLkrCycle(operation, verify) {
     assert.equal(subscription.status, 'active');
     const initial = await read('invoices/' + objectId(subscription.latest_invoice));
     assert.deepEqual([initial.billing_reason, initial.status, initial.currency, initial.amount_paid],
-      ['subscription_create', 'paid', 'lkr', 60000]);
+      ['subscription_create', 'paid', 'lkr', baseTotal]);
     const [item] = subscription.items.data;
     assert.equal(objectId(item.price), price.id);
     phase = 'advance_clock';
@@ -65,13 +67,14 @@ export async function withSandboxLkrCycle(operation, verify) {
     const renewal = invoices.data.filter(invoice => invoice.billing_reason === 'subscription_cycle');
     assert.equal(renewal.length, 1);
     const [invoice] = renewal;
-    assert.deepEqual([invoice.currency, invoice.status, invoice.total], ['lkr', 'draft', 60000]);
+    assert.deepEqual([invoice.currency, invoice.status, invoice.total], ['lkr', 'draft', baseTotal]);
     assert.equal(invoiceSubscription(invoice), subscription.id);
     const event = await findInvoiceCreated(read, invoice.id, startedAt);
     phase = 'verify_mounted_invoice';
     await verify({
       stripe, event, invoice, price: price.id, customer: customer.id, subscription: subscription.id, item: item.id,
-      finalize: () => write('invoices/' + invoice.id + '/finalize', {auto_advance: false}, 'finalize')
+      finalize: () => write('invoices/' + invoice.id + '/finalize', {auto_advance: false}, 'finalize'),
+      pay: () => write('invoices/' + invoice.id + '/pay', {}, 'pay')
     });
   } catch (error) {
     console.log('R5_LKR_PROVIDER_FAILURE='+JSON.stringify({operation, phase, code:error.code ?? 'ASSERTION'}));

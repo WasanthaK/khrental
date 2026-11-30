@@ -104,13 +104,23 @@ export const verifyManagementBilling=async pool=>{
   await assert.rejects(store.read('DELETE dbo.management_market_tax_rules WHERE id=@id',{id:firstTax}),
     /Approved tax-rule history is immutable/);
   console.log('PASS: effective-dated disabled/enabled tax switches and immutable approved history');
-  await verifyLocalWorkspaceFee(store,actor.id);
+  const operation=process.env.R5_LKR_SANDBOX_OPERATION;
+  const scenario=process.env.R5_LKR_INVOICE_CASE || 'mixed-rents';
+  assert.ok(['mixed-rents','one-vacant-dwelling'].includes(scenario));
+  const cases=[
+    {name:'mixed-rents',rents:[null,25000,100000,25000.25,25000.25,25000.24],baseMinor:10000,
+      lineAmounts:[10000,10000,160000,10001,10001,10000],totalMinor:210002},
+    {name:'one-vacant-dwelling',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000}
+  ];
+  for(const fixture of cases){
+    await verifyLocalWorkspaceFee(store,actor.id,fixture,scenario===fixture.name ? operation : undefined);
+  }
   await verifyPricePublicationRecovery(store,actor.id);
 };
 
-async function verifyLocalWorkspaceFee(store,actorId) {
+async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
   const tenantId=crypto.randomUUID();
-  const fixtureRents=[null,25000,100000,25000.25,25000.25,25000.24];
+  const fixtureRents=fixture.rents;
   const homes=fixtureRents.map(()=>crypto.randomUUID());
   await store.locked(tenantId,async q=>{
     await q("INSERT dbo.tenants(id,slug,status,[plan]) VALUES(@tenantId,@slug,'active','development-testing')",
@@ -124,8 +134,8 @@ async function verifyLocalWorkspaceFee(store,actorId) {
       }
     }
   });
-  const rules={market:'LK',billingCurrency:'LKR',rentCurrency:'LKR',baseFeeMinor:10000,includedRentMinor:2500000,
-    excessPolicy:'agreed_rent_excess',excessRateBasisPoints:200,effectiveAt:'2026-11-27T00:00:00Z',reason:'Synthetic Rs 100 acceptance fee only.'};
+  const rules={market:'LK',billingCurrency:'LKR',rentCurrency:'LKR',baseFeeMinor:fixture.baseMinor,includedRentMinor:2500000,
+    excessPolicy:'agreed_rent_excess',excessRateBasisPoints:200,effectiveAt:'2026-11-27T00:00:00Z',reason:'Disposable invoice fixture '+fixture.name};
   const app=express();
   app.use(express.json());
   let allowed=true;
@@ -152,47 +162,47 @@ async function verifyLocalWorkspaceFee(store,actorId) {
     assert.equal(currency,'LKR');assert.equal(lines.length,homes.length);
     const ordered=homes.map(id=>lines.find(line=>line.key==='property:'+id));
     assert.equal(ordered[0].rentBasis,'vacant');
-    assert.deepEqual(ordered.map(line=>line.monthlyFeeMinor),[10000,10000,160000,10001,10001,10000]);
-    assert.equal(monthlyTotalMinor,210002);
+    assert.deepEqual(ordered.map(line=>line.monthlyFeeMinor),fixture.lineAmounts);
+    assert.equal(monthlyTotalMinor,fixture.totalMinor);
     const rollback=new Error('Discard isolated issuer and price bindings');
     const verifyInvoice=provider=>assert.rejects(store.locked(tenantId,async q=>{
       await q(`UPDATE dbo.management_pricing_versions SET status='sandbox_published',stripe_price_id=@price,
         published_at=SYSUTCDATETIME() WHERE id=@versionId`,{versionId,price:provider?.price ?? 'price_fixtureLK'});
       await q(`INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
-        SELECT 'XZ',id,DATEADD(day,-1,SYSUTCDATETIME()),'Synthetic only' FROM dbo.management_invoice_issuers
+        SELECT 'LK',id,DATEADD(day,-1,SYSUTCDATETIME()),'Disposable invoice fixture' FROM dbo.management_invoice_issuers
         WHERE country_code='US' AND legal_name='Quixo Inc.'`);
+      const ruleId=crypto.randomUUID();
       await q(`INSERT dbo.management_market_tax_rules(id,market,effective_at_utc,approval_reference,
           vat_status,vat_rate_basis_points,vat_invoice_treatment,withholding_status,
           withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
-        VALUES(@id,'XZ',DATEADD(day,-1,SYSUTCDATETIME()),'Synthetic disabled treatment only',
+        VALUES(@id,'LK',COALESCE(@ruleDate,DATEADD(day,-1,SYSUTCDATETIME())),'Disposable invoice fixture',
           'disabled',0,'none','disabled',0,'none','none',@actor)`,
-      {id:crypto.randomUUID(),actor:actorId});
+      {id:ruleId,actor:actorId,ruleDate:process.env.R5_LKR_RULE_DATE ? new Date(process.env.R5_LKR_RULE_DATE+'T00:00:00+05:30') : null});
       const laterIssuer=async effectiveAt=>{
         await q(`DECLARE @issuer UNIQUEIDENTIFIER=NEWID();
           INSERT dbo.management_invoice_issuers(id,country_code,legal_name) VALUES(@issuer,'LK','Later synthetic issuer');
           INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
-          VALUES('XZ',@issuer,@effectiveAt,'Synthetic cutover')`,{effectiveAt});
+          VALUES('LK',@issuer,@effectiveAt,'Synthetic cutover')`,{effectiveAt});
         await q(`INSERT dbo.management_market_tax_rules(id,market,effective_at_utc,approval_reference,
             vat_status,vat_rate_basis_points,vat_invoice_treatment,withholding_status,
             withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
-          VALUES(@id,'XZ',@effectiveAt,'Synthetic later enabled treatment',
+          VALUES(@id,'LK',@effectiveAt,'Synthetic later enabled treatment',
             'enabled',1800,'exclusive','enabled',500,'gross_invoice','deducted_from_settlement',@actor)`,
         {id:crypto.randomUUID(),effectiveAt,actor:actorId});
-        const [now]=await q("SELECT legal_name FROM dbo.management_invoice_issuer_at('XZ',@effectiveAt)",{effectiveAt});
+        const [now]=await q("SELECT legal_name FROM dbo.management_invoice_issuer_at('LK',@effectiveAt)",{effectiveAt});
         assert.equal(now.legal_name,'Later synthetic issuer');
-        const [tax]=await q("SELECT vat_status FROM dbo.management_market_tax_rule_at('XZ',@effectiveAt)",{effectiveAt});
+        const [tax]=await q("SELECT vat_status FROM dbo.management_market_tax_rule_at('LK',@effectiveAt)",{effectiveAt});
         assert.equal(tax.vat_status,'enabled');
       };
-      await verifyLocalRenewal({store,q,tenantId,versionId,laterIssuer,provider,issuerMarket:'XZ'});
+      await verifyLocalRenewal({store,q,tenantId,versionId,laterIssuer,provider,fixture,ruleId});
       throw rollback;
     }),error=>error===rollback);
     await verifyInvoice();
-    const operation=process.env.R5_LKR_SANDBOX_OPERATION;
-    if(operation){await withSandboxLkrCycle(operation,verifyInvoice);}
+    if(operation){await withSandboxLkrCycle(operation,verifyInvoice,fixture);}
     allowed=false;
     assert.equal((await post('/preview',{versionId,workspaceId:tenantId})).status,403);
     assert.equal(await store.account(tenantId),null);
-    console.log('R5_30_LOCAL_FEE_PREVIEW=PASS stored_LKR_version active_agreed_rent vacant threshold 1500_excess half_cent_per_dwelling authorized_preview_no_charge');
+    console.log('R5_30_LOCAL_FEE_PREVIEW=PASS',fixture.name);
   } finally {await new Promise(resolve=>server.close(resolve));}
 }
 
