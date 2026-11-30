@@ -119,7 +119,7 @@ const checkoutErrors = async page => {
         // validation scan is reading an iframe. That navigation is success
         // progress, not a hosted validation error; the caller still verifies
         // the authoritative Checkout session before accepting payment.
-        if (/Execution context was destroyed|Cannot find context|detached Frame|Target closed/i.test(error.message)) {
+        if (/Execution context was destroyed|Cannot find context|detached Frame|Target closed|failed to find element matching selector/i.test(error.message)) {
           return [];
         }
         throw error;
