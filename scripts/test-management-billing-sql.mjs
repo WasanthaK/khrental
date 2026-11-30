@@ -54,7 +54,11 @@ export const verifyManagementBilling=async pool=>{
   // Use the existing disposable migration proof actors, never production records.
   const actor=(await pool.request().query('SELECT TOP 1 id FROM dbo.app_users')).recordset[0];
   assert.ok(actor,'The migration proof must provide an actor fixture.');
-  const store=createBillingStore({getPool:async()=>pool});
+  // The disposable SQL database has already applied the recovery migration.
+  // Keep the store gate aligned with the service gate used by the genuine
+  // Checkout scenario; otherwise the reviewed checkout intent fails closed
+  // before Stripe receives any request.
+  const store=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
   // Same tenant from SQL (uppercase) and HTTP (lowercase) must share one
   // transaction-owned application lock; unrelated tenants must remain independent.
   const lockTenant='abcdefab-abcd-4abc-8abc-abcdefabcdef';
