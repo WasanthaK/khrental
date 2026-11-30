@@ -114,8 +114,12 @@ export const verifyManagementBilling=async pool=>{
     {name:'one-vacant-dwelling',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000},
     {name:'one-dwelling-checkout',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000}
   ];
+  // Only the row 39 scenario exercises the reviewed recovery-backed Checkout.
+  // Keep earlier legacy-path migration assertions on their original default-off store.
+  const recoveryStore=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
   for(const fixture of cases){
-    await verifyLocalWorkspaceFee(store,actor.id,fixture,scenario===fixture.name ? operation : undefined);
+    await verifyLocalWorkspaceFee(fixture.name==='one-dwelling-checkout'?recoveryStore:store,
+      actor.id,fixture,scenario===fixture.name ? operation : undefined);
   }
   await verifyPricePublicationRecovery(store,actor.id);
 };
