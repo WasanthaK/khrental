@@ -134,8 +134,7 @@ export async function withSandboxLkrCheckout(operation, verify, fixture) {
     assert.deepEqual([clock.name, clock.status], [label, 'ready']);
     phase = 'customer';
     customer = await write('customers', {description: label, email: `r5-row39-${operation}@example.com`,
-      test_clock: clock.id, payment_method: 'pm_card_visa', invoice_settings: {default_payment_method: 'pm_card_visa'},
-      metadata: {acceptance_fixture: operation}}, 'customer');
+      test_clock: clock.id, metadata: {acceptance_fixture: operation}}, 'customer');
     assert.equal(objectId(customer.test_clock), clock.id);
     assert.equal(customer.metadata.acceptance_fixture, operation);
     phase = 'checkout';
