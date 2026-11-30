@@ -61,11 +61,16 @@ const findSubmit = async page => {
             const style = getComputedStyle(candidate);
             const visibleButton = style.visibility !== 'hidden' && style.display !== 'none' &&
               candidate.getBoundingClientRect().width > 0 && candidate.getBoundingClientRect().height > 0;
-            const label = `${candidate.getAttribute('aria-label') || ''} ${candidate.textContent || ''}`.trim();
+            const label = `${candidate.getAttribute('aria-label') || ''} ${candidate.innerText || ''}`
+              .replace(/\s+/g, ' ').trim();
             if (!visibleButton || candidate.disabled) {return false;}
             if (preferTestId) {return candidate.dataset.testid === 'hosted-payment-submit-button';}
-            return !/^pay with\b/i.test(label) &&
-              /^(pay|subscribe|start trial|confirm|complete purchase)(\b|\s)/i.test(label);
+            // A payment-method accordion can itself be a large button whose
+            // descendant text begins with "Pay" and contains wallet launchers.
+            // It is not the form action. Stripe's card action remains a submit
+            // button even when the hosted test id is absent.
+            return candidate.type === 'submit' && !/\bpay with\b/i.test(label) &&
+              /^(pay|subscribe|start trial|confirm|complete purchase)(?:\b|\s)/i.test(label);
           }, preferred);
           if (matches) {return button;}
         }
