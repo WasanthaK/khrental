@@ -1,5 +1,6 @@
-import {withSandboxLkrCycle} from './test-sandbox-lkr-cycle.mjs';
+import {withSandboxLkrCheckout,withSandboxLkrCycle} from './test-sandbox-lkr-cycle.mjs';
 import {verifyLocalRenewal} from './test-local-renewal.mjs';
+import {verifyLocalCheckout} from './test-local-checkout.mjs';
 import {verifyPricePublicationRecovery} from './test-price-publication-recovery.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -106,11 +107,12 @@ export const verifyManagementBilling=async pool=>{
   console.log('PASS: effective-dated disabled/enabled tax switches and immutable approved history');
   const operation=process.env.R5_LKR_SANDBOX_OPERATION;
   const scenario=process.env.R5_LKR_INVOICE_CASE || 'mixed-rents';
-  assert.ok(['mixed-rents','one-vacant-dwelling'].includes(scenario));
+  assert.ok(['mixed-rents','one-vacant-dwelling','one-dwelling-checkout'].includes(scenario));
   const cases=[
     {name:'mixed-rents',rents:[null,25000,100000,25000.25,25000.25,25000.24],baseMinor:10000,
       lineAmounts:[10000,10000,160000,10001,10001,10000],totalMinor:210002},
-    {name:'one-vacant-dwelling',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000}
+    {name:'one-vacant-dwelling',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000},
+    {name:'one-dwelling-checkout',rents:[null],baseMinor:150000,lineAmounts:[150000],totalMinor:150000}
   ];
   for(const fixture of cases){
     await verifyLocalWorkspaceFee(store,actor.id,fixture,scenario===fixture.name ? operation : undefined);
@@ -166,8 +168,10 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
     assert.equal(monthlyTotalMinor,fixture.totalMinor);
     const rollback=new Error('Discard isolated issuer and price bindings');
     const verifyInvoice=provider=>assert.rejects(store.locked(tenantId,async q=>{
-      await q(`UPDATE dbo.management_pricing_versions SET status='sandbox_published',stripe_price_id=@price,
-        published_at=SYSUTCDATETIME() WHERE id=@versionId`,{versionId,price:provider?.price ?? 'price_fixtureLK'});
+      if (!provider?.checkout) {
+        await q(`UPDATE dbo.management_pricing_versions SET status='sandbox_published',stripe_price_id=@price,
+          published_at=SYSUTCDATETIME() WHERE id=@versionId`,{versionId,price:provider?.price ?? 'price_fixtureLK'});
+      }
       await q(`INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
         SELECT 'LK',id,DATEADD(day,-1,SYSUTCDATETIME()),'Disposable invoice fixture' FROM dbo.management_invoice_issuers
         WHERE country_code='US' AND legal_name='Quixo Inc.'`);
@@ -198,10 +202,41 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
       throw rollback;
     }),error=>error===rollback);
     await verifyInvoice();
-    if(operation){await withSandboxLkrCycle(operation,verifyInvoice,fixture);}
+    if(operation){
+      if (fixture.name === 'one-dwelling-checkout') {
+        await withSandboxLkrCheckout(operation, async provider => {
+          await store.read(`INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
+            SELECT 'LK',id,DATEADD(day,-1,SYSUTCDATETIME()),'Disposable row 39 checkout fixture'
+            FROM dbo.management_invoice_issuers WHERE country_code='US' AND legal_name='Quixo Inc.'`);
+          const ruleId=crypto.randomUUID();
+          await store.read(`INSERT dbo.management_market_tax_rules(id,market,effective_at_utc,approval_reference,
+              vat_status,vat_rate_basis_points,vat_invoice_treatment,withholding_status,
+              withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
+            VALUES(@id,'LK',COALESCE(@ruleDate,DATEADD(day,-1,SYSUTCDATETIME())),'R5-LK-34-20261130 · disposable row 39 checkout',
+              'disabled',0,'none','disabled',0,'none','none',@actor)`,
+          {id:ruleId,actor:actorId,ruleDate:process.env.R5_LKR_RULE_DATE ? new Date(process.env.R5_LKR_RULE_DATE+'T00:00:00+05:30') : null});
+          const laterIssuer=async effectiveAt=>{
+            await store.read(`DECLARE @issuer UNIQUEIDENTIFIER=NEWID();
+              INSERT dbo.management_invoice_issuers(id,country_code,legal_name) VALUES(@issuer,'LK','Later synthetic issuer');
+              INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
+              VALUES('LK',@issuer,@effectiveAt,'Synthetic row 39 cutover')`,{effectiveAt});
+            await store.read(`INSERT dbo.management_market_tax_rules(id,market,effective_at_utc,approval_reference,
+                vat_status,vat_rate_basis_points,vat_invoice_treatment,withholding_status,
+                withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
+              VALUES(@id,'LK',@effectiveAt,'Synthetic later enabled treatment',
+                'enabled',1800,'exclusive','enabled',500,'gross_invoice','deducted_from_settlement',@actor)`,
+            {id:crypto.randomUUID(),effectiveAt,actor:actorId});
+          };
+          await verifyLocalCheckout({store,q:store.read,tenantId,actorId,versionId,versionNumber:saved.body.data.version,
+            laterIssuer,provider,fixture,ruleId});
+        }, fixture);
+      } else {
+        await withSandboxLkrCycle(operation,verifyInvoice,fixture);
+      }
+    }
     allowed=false;
     assert.equal((await post('/preview',{versionId,workspaceId:tenantId})).status,403);
-    assert.equal(await store.account(tenantId),null);
+    if (fixture.name !== 'one-dwelling-checkout' || !operation) {assert.equal(await store.account(tenantId),null);}
     console.log('R5_30_LOCAL_FEE_PREVIEW=PASS',fixture.name);
   } finally {await new Promise(resolve=>server.close(resolve));}
 }

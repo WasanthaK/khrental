@@ -5,18 +5,27 @@ import express from 'express';
 import {BILLING_ACCOUNT} from '../src/api/managementBilling/contract.js';
 import {createManagementBillingRouter, createManagementBillingWebhook} from '../src/api/managementBilling/router.js';
 
-export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIssuer, provider, fixture, ruleId}) {
+export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIssuer, provider, fixture, ruleId,
+  accountExists = false}) {
   const quantity = fixture.rents.length;
   const baseTotal = fixture.baseMinor * quantity;
   const customer = provider?.customer ?? 'cus_fixtureLK';
   const subscription = provider?.subscription ?? 'sub_fixtureLK';
   const item = provider?.item ?? 'si_fixtureLK';
   const price = provider?.price ?? 'price_fixtureLK';
-  await q(`INSERT dbo.management_billing_accounts
-    (tenant_id,stripe_account_id,stripe_customer_id,stripe_subscription_id,stripe_item_id,
-     stripe_price_id,pricing_version_id,market,inventory_json)
-    VALUES (@tenantId,@account,@customer,@subscription,@item,@price,@versionId,'LK','[]')`,
-  {tenantId, account: BILLING_ACCOUNT, customer, subscription, item, price, versionId});
+  if (!accountExists) {
+    await q(`INSERT dbo.management_billing_accounts
+      (tenant_id,stripe_account_id,stripe_customer_id,stripe_subscription_id,stripe_item_id,
+       stripe_price_id,pricing_version_id,market,inventory_json)
+      VALUES (@tenantId,@account,@customer,@subscription,@item,@price,@versionId,'LK','[]')`,
+    {tenantId, account: BILLING_ACCOUNT, customer, subscription, item, price, versionId});
+  } else {
+    const [account] = await q(`SELECT stripe_account_id,stripe_customer_id,stripe_subscription_id,stripe_item_id,
+      stripe_price_id,pricing_version_id FROM dbo.management_billing_accounts WHERE tenant_id=@tenantId`, {tenantId});
+    assert.deepEqual([account.stripe_account_id, account.stripe_customer_id, account.stripe_subscription_id,
+      account.stripe_item_id, account.stripe_price_id, account.pricing_version_id.toLowerCase()],
+    [BILLING_ACCOUNT, customer, subscription, item, price, versionId.toLowerCase()]);
+  }
 
   const invoice = provider?.invoice ?? {
     object: 'invoice', id: 'in_fixtureLK', livemode: false, billing_reason: 'subscription_cycle',
@@ -43,7 +52,8 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
     }
   };
   // The outer SQL fixture owns the transaction and rolls back account, issuer and journal changes.
-  const fixtureStore = {...store, read: q, account: id => store.account(id, q), locked: (_id, action) => action(q)};
+  const fixtureStore = accountExists ? store :
+    {...store, read: q, account: id => store.account(id, q), locked: (_id, action) => action(q)};
   const env = {MANAGEMENT_BILLING_SCHEMA_READY: 'true', MANAGEMENT_LK_SANDBOX_INVOICE_TENANT: tenantId,
     MANAGEMENT_LK_SANDBOX_ISSUER_MARKET: 'LK',
     STRIPE_SANDBOX_WEBHOOK_SECRET: randomUUID()};
@@ -125,6 +135,7 @@ export async function verifyLocalRenewal({store, q, tenantId, versionId, laterIs
       assert.equal((await receipt()).status, 404);
       console.log('PASS: signed synthetic renewal replay, one LKR adjustment, historical owner HTTP receipt after issuer cutover, role and customer isolation');
     }
+    return before;
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
