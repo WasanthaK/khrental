@@ -44,17 +44,17 @@ const waitForFillAnywhere = async (page, selectors, value) => {
 
 const optOutOfLinkSave = async page => {
   for (const frame of page.frames()) {
-    for (const checkbox of await frame.$('input[type="checkbox"]')) {
-      const state = await checkbox.evaluate(candidate => ({
-        checked: candidate.checked,
-        label: [candidate.getAttribute('aria-label'),
-          ...Array.from(candidate.labels || [], label => label.textContent)]
-          .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
-      }));
-      if (!/(save|securely|one.?click|link)/i.test(state.label)) {continue;}
-      if (state.checked) {await checkbox.click();}
-      return {present: true, disabled: state.checked, label: state.label};
-    }
+    const checkbox = await frame.$('input[type="checkbox"]');
+    if (!checkbox) {continue;}
+    const state = await checkbox.evaluate(candidate => ({
+      checked: candidate.checked,
+      label: [candidate.getAttribute('aria-label'),
+        ...Array.from(candidate.labels || [], label => label.textContent)]
+        .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim()
+    }));
+    if (!/(save|securely|one.?click|link)/i.test(state.label)) {continue;}
+    if (state.checked) {await checkbox.click();}
+    return {present: true, disabled: state.checked, label: state.label};
   }
   return {present: false, disabled: false, label: null};
 };
