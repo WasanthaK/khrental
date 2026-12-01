@@ -136,9 +136,14 @@ const PropertyEnquiry=()=>{
               onChange={e=>{setMessage(e.target.value);requestId.current=crypto.randomUUID();}} />
             <p id="enquiry-message-limit" className="enquiry-hint">{message.length.toLocaleString()} / 2,000 characters · Keep payment details and personal documents out of your message.</p>
             <label className="enquiry-consent"><input type="checkbox" required checked={consent} disabled={state.busy}
+              aria-describedby="enquiry-consent-help"
               onChange={e=>{setConsent(e.target.checked);requestId.current=crypto.randomUUID();}} />
               <span>I agree to share my name, verified email and this message with the property owner so they can reply.</span>
             </label>
+            <p id="enquiry-consent-help" className="enquiry-hint">
+              You can withdraw an open enquiry in My enquiries. To withdraw consent at any time, contact{' '}
+              <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a>. The owner may already have read your message.
+            </p>
             <button type="submit" disabled={state.busy||!message.trim()||!consent} className="seeker-button enquiry-send">
               {state.busy?'Sending…':'Send enquiry'}</button>
             <p className="enquiry-hint enquiry-next">The owner can reply here in My enquiries. Sending a message does not reserve this property or confirm a viewing.</p>
