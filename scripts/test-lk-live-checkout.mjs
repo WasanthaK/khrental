@@ -9,34 +9,57 @@ import {BILLING_ACCOUNT,BILLING_PRODUCT,hash} from '../src/api/managementBilling
 import {stripeForm,objectId} from '../src/api/managementBilling/stripe.js';
 import {baseMinor,pricingVersion} from '../src/api/managementBilling/liveCatalog.js';
 
-// Discover the test account's LKR card minimum. Every successful probe is an
-// uncaptured test authorization and is canceled before advancing the search.
+// Find the first collectible LKR amount in this sandbox. Each accepted card
+// payment is immediately refunded. Keep the provider error code, never its payload.
 async function minimumTestAmount(stripe,operation){
   const key=process.env.STRIPE_SANDBOX_SECRET_KEY;
   assert.match(key,/^(sk|rk)_test_/);
   await stripe.assertAccount();
   const accepts=async amount=>{
-    const res=await fetch('https://api.stripe.com/v1/payment_intents',{
+    const response=await fetch('https://api.stripe.com/v1/payment_intents',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
       headers:{Authorization:'Bearer '+key,'Stripe-Version':'2026-09-30.endive',
-        'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'quixo-min-'+operation+'-'+amount},
-      body:stripeForm({amount,currency:'lkr',payment_method:'pm_card_visa',confirm:true,capture_method:'manual',
+        'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'quixo-min-captured-'+operation+'-'+amount},
+      body:stripeForm({amount,currency:'lkr',payment_method:'pm_card_visa',confirm:true,capture_method:'automatic',
         automatic_payment_methods:{enabled:true,allow_redirects:'never'},metadata:{quixo_test:operation}}).toString()
     });
-    const data=await res.json();
-    if(!res.ok){
-      if(data.error?.code!=='amount_too_small'){throw new Error('Minimum test probe: '+(data.error?.code||res.status));}
-      return false;
+    const payment=await response.json();
+    if(!response.ok){
+      if(payment.error?.code==='amount_too_small'){return false;}
+      throw Error('Sandbox minimum capture: '+[response.status,payment.error?.type,payment.error?.code,payment.error?.param].join(' '));
     }
-    assert.equal(data.livemode,false);assert.equal(data.metadata.quixo_test,operation);
-    try{assert.equal(data.status,'requires_capture');assert.equal(data.amount_capturable,amount);}
-    finally{const canceled=await stripe.request('POST','/v1/payment_intents/'+data.id+'/cancel',{},'quixo-min-cancel-'+data.id);
-      assert.equal(canceled.status,'canceled');}
+    assert.equal(payment.livemode,false);assert.equal(payment.metadata.quixo_test,operation);
+    try{
+      assert.equal(payment.status,'succeeded');assert.equal(payment.amount_received,amount);
+    }finally{
+      if(payment.amount_received>0){
+        const refund=await stripe.request('POST','/v1/refunds',{payment_intent:payment.id},'quixo-min-refund-'+payment.id);
+        assert.equal(refund.amount,payment.amount_received);assert.equal(refund.status,'succeeded');
+      }
+    }
     return true;
   };
+  // Start near the observed authorization threshold. Both adjacent amounts
+  // are independently checked, so a later change in exchange rate is covered.
   let lo=0,hi=baseMinor;
-  assert.ok(await accepts(hi),'The undiscounted LKR fee must meet the provider minimum');
-  while(lo+1<hi){const mid=Math.floor((lo+hi)/2);if(await accepts(mid)){hi=mid;}else{lo=mid;}}
+  const anchor=16481;
+  if(await accepts(anchor)){
+    hi=anchor;
+    if(!await accepts(anchor-1)){return anchor;}
+    hi=anchor-1;
+  }else{
+    lo=anchor;
+    for(let step=1;;step*=2){
+      const candidate=Math.min(baseMinor,anchor+step);
+      if(await accepts(candidate)){hi=candidate;break;}
+      assert.ok(candidate<baseMinor,'The approved base fee must exceed the sandbox capture minimum');
+      lo=candidate;
+    }
+  }
+  while(lo+1<hi){
+    const mid=Math.floor((lo+hi)/2);
+    if(await accepts(mid)){hi=mid;}else{lo=mid;}
+  }
   return hi;
 }
 
@@ -45,20 +68,7 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
   const request=(...args)=>stripe.request(...args);
   const price=await provider.createPrice(pricingVersion);
   const minimum=await minimumTestAmount(stripe,operation);
-  console.log('R5_SANDBOX_LKR_MINIMUM='+JSON.stringify({currency:'LKR',minimumMinor:minimum,method:'card_authorization'}));
-  const collected=await request('POST','/v1/payment_intents',{amount:minimum,currency:'lkr',
-    payment_method_types:['card'],payment_method:'pm_card_visa',confirm:true,metadata:{quixo_test:operation}},
-  'quixo-min-collect-'+operation);
-  assert.equal(collected.livemode,false);
-  try{
-    assert.equal(collected.status,'succeeded');assert.equal(collected.amount_received,minimum);
-  }finally{
-    if(collected.amount_received>0){
-      const refund=await request('POST','/v1/refunds',{payment_intent:collected.id},'quixo-min-refund-'+operation);
-      assert.equal(refund.amount,collected.amount_received);assert.equal(refund.status,'succeeded');
-    }
-  }
-  console.log('R5_SANDBOX_LKR_CARD_CAPTURE='+JSON.stringify({minimumMinor:minimum,testCaptureAndRefund:true}));
+  console.log('R5_SANDBOX_LKR_MINIMUM='+JSON.stringify({currency:'LKR',minimumMinor:minimum,method:'captured_and_refunded'}));
   const coupon=await request('POST','/v1/coupons',{currency:'lkr',amount_off:baseMinor-minimum,duration:'once',
     max_redemptions:1,applies_to:{products:[BILLING_PRODUCT]},metadata:{quixo_test:operation}},'quixo-coupon-'+operation);
   let promo,listener;
