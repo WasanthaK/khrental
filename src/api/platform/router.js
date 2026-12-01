@@ -20,7 +20,7 @@ import {
 } from '../mssql/repositories.js';
 import { isMssqlConfigured } from '../mssql/config.js';
 import { rejectPublicSignupForExistingAppUser } from '../auth/publicSignupPolicy.js';
-import { createTenantContextMiddleware, serializeTenantContext } from '../tenant/context.js';
+import { createPersonalRentalIdentityMiddleware, createTenantContextMiddleware, serializeTenantContext } from '../tenant/context.js';
 import {
   createAuthRecord,
   sanitizeClientAuthMetadata,
@@ -1037,26 +1037,13 @@ export const createPlatformRouter = ({getStorageDriver=defaultStorageDriver,chec
     } catch(error) {next(error);}
   };
 
-  router.use(createTenantContextMiddleware());
-
-  router.post('/owner-setup',requireAuthenticated,ownerSetupHandler());
-  router.post('/owner-setup/progress',requireAuthenticated,ownerProgressHandler());
-
-  router.get('/auth/context', createTenantContextMiddleware({ requireUser: true }), async (req, res) => {
-    const ownerOnboarding=await getOwnerOnboardingContext({record:req.authSession?.record,user:req.user,tenantContext:req.tenantContext});
-    res.set('Cache-Control','no-store, private');
-    res.json({
-      data: {
-        user: req.user,
-        ownerOnboarding,
-        ...serializeTenantContext(req.tenantContext)
-      }
-    });
-  });
-
   // Read-only, default-OFF context certification for global seekers. A
   // tenantless browser profile is insufficient to prove database membership.
-  router.get('/auth/seeker-context', createTenantContextMiddleware({ requireUser: true }), async (req, res) => {
+  const personalRentalIdentity = createPersonalRentalIdentityMiddleware();
+  router.get('/auth/seeker-context', (req, res, next) => {
+    const context = req.query.purpose === 'rental' ? personalRentalIdentity : requireAuthenticated;
+    return context(req, res, next);
+  }, async (req, res) => {
     if (process.env.PUBLIC_SEEKER_CONTEXT_ENABLED !== 'true') {
       res.status(404).json({ code: 'SEEKER_CONTEXT_DISABLED' });
       return;
@@ -1079,6 +1066,23 @@ export const createPlatformRouter = ({getStorageDriver=defaultStorageDriver,chec
       // must never be interpreted as an empty membership set.
       res.status(503).json({ code: 'SEEKER_CONTEXT_NOT_READY' });
     }
+  });
+
+  router.use(createTenantContextMiddleware());
+
+  router.post('/owner-setup',requireAuthenticated,ownerSetupHandler());
+  router.post('/owner-setup/progress',requireAuthenticated,ownerProgressHandler());
+
+  router.get('/auth/context', createTenantContextMiddleware({ requireUser: true }), async (req, res) => {
+    const ownerOnboarding=await getOwnerOnboardingContext({record:req.authSession?.record,user:req.user,tenantContext:req.tenantContext});
+    res.set('Cache-Control','no-store, private');
+    res.json({
+      data: {
+        user: req.user,
+        ownerOnboarding,
+        ...serializeTenantContext(req.tenantContext)
+      }
+    });
   });
 
   router.post('/query', requireBusinessTenant, async (req, res, next) => {

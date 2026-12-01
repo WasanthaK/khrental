@@ -1,6 +1,6 @@
 import express from 'express';
 import process from 'node:process';
-import {createTenantContextMiddleware} from '../tenant/context.js';
+import {createPersonalRentalIdentityMiddleware,createTenantContextMiddleware} from '../tenant/context.js';
 import {resolvePersonalRentalContext} from '../auth/seekerContext.js';
 import {hasActiveTenantMembership,isAdminRole} from '../platform/permissionEngine.js';
 import {PUBLIC_LISTING_ENABLED} from '../publicListings/eligibility.js';
@@ -16,7 +16,7 @@ import {isUuid,parseEnquiry,parseOwnerAction,enquiryError} from './contract.js';
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
 export const createEnquiriesRouter=({
   owner=false,env=process.env,store=createEnquiryStore(),viewings=createViewingStore(),applications=createApplicationStore(),offers=createOfferStore(),
-  context=createTenantContextMiddleware({requireUser:true,requireTenant:owner}),
+  context=owner ? createTenantContextMiddleware({requireUser:true,requireTenant:true}) : createPersonalRentalIdentityMiddleware(),
   verifySeeker=resolvePersonalRentalContext,allowedOrigin='https://app.quixo.homes'
 }={})=>{
   const router=express.Router();
