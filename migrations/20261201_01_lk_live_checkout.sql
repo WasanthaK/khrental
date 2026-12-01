@@ -25,6 +25,8 @@ BEGIN
     customer_id VARCHAR(100) NULL,
     subscription_id VARCHAR(100) NULL,
     paid_through DATETIME2 NULL,
+    grace_started_at DATETIME2 NULL,
+    grace_invoice_id VARCHAR(100) NULL,
     risk_hold BIT NOT NULL DEFAULT 0,
     closed_at DATETIME2 NULL
   );

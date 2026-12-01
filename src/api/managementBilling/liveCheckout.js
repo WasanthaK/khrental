@@ -1,3 +1,4 @@
+import {requireSettledDues,requireNoOtherSubscription} from './reactivation.js';
 import {baseMinor,pricingVersion} from './liveCatalog.js';
 import {hash,identifier,problem} from './contract.js';
 import {liveMismatch,liveWorkspace} from './liveStripe.js';
@@ -26,6 +27,19 @@ async function quotedDiscount(stripe,promo,quantity){
   return discount;
 }
 
+async function priorCustomer(q,tenantId,stripe){
+  const history=await q(`SELECT * FROM dbo.management_live_orders WHERE tenant_id=@tenantId AND closed_at IS NOT NULL
+    AND subscription_id IS NOT NULL ORDER BY created_at DESC`,{tenantId});
+  for(const previous of history){
+    checkOrderBinding(previous,stripe);
+    const account={market:'LK',risk_hold:previous.risk_hold,stripe_account_id:previous.merchant_id,
+      stripe_customer_id:previous.customer_id,stripe_subscription_id:previous.subscription_id,subscription_status:'canceled'};
+    await requireSettledDues(stripe,account);
+    await requireNoOtherSubscription(stripe,account);
+  }
+  return history[0]?.customer_id??null;
+}
+
 export function checkOrderBinding(order,stripe) {
   if(order.merchant_id!==stripe.accountId||order.product_id!==stripe.productId||order.price_id!==stripe.priceId){
     throw liveMismatch();
@@ -52,7 +66,7 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
       await quotedDiscount(stripe,env.QUIXO_LK_LIVE_PROMOTION_ID,items.length):0;
     return {mode:'live',discountMinor:discount,firstTotalMinor:items.length*baseMinor-discount,checkoutOpen:Boolean(admission?.checkout_open&&env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED==='true'&&stripe.configured()&&env.STRIPE_LIVE_WEBHOOK_SECRET),
       inventoryHash:hash(items),inventoryQuantity:items.length,baseMinor,status:order?.risk_hold?'review_required':
-        order?.paid_through&&new Date(order.paid_through).getTime()>now()?'active':order?'awaiting_payment':'pending',
+        order?.paid_through&&new Date(order.paid_through).getTime()>now()?'active':order?.grace_started_at&&new Date(order.grace_started_at).getTime()+7*86400000>now()?'grace':order?'awaiting_payment':'pending',
       paidThrough:order?.paid_through??null,invoices};
   });
   const checkout=async({tenantId,actorId,id,inventoryHash})=>{
@@ -72,12 +86,17 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
         return identifier(existing.id);
       }
       await stripe.catalog();
+      const sandbox=await store.account(tenantId,q);
+      if(sandbox?.stripe_subscription_id||sandbox?.risk_hold){
+        throw problem(409,'LIVE_SCOPE_REVIEW','Review the existing workspace billing account before live enrollment.');
+      }
+      const customer=await priorCustomer(q,tenantId,stripe);
       const promo=env.QUIXO_LK_LIVE_PROMOTION_ID||null;
       const discount=await quotedDiscount(stripe,promo,inventory.length);
       await q(`INSERT dbo.management_live_orders
-        (id,tenant_id,actor_id,merchant_id,product_id,price_id,quantity,inventory_hash,promo_id,discount_minor)
-        VALUES (@id,@tenantId,@actorId,@merchant,@product,@price,@quantity,@inventoryHash,@promo,@discount)`,
-      {id,tenantId,actorId,merchant:stripe.accountId,product:stripe.productId,price:stripe.priceId,quantity:inventory.length,inventoryHash,promo,discount});
+        (id,tenant_id,actor_id,merchant_id,product_id,price_id,quantity,inventory_hash,promo_id,discount_minor,customer_id)
+        VALUES (@id,@tenantId,@actorId,@merchant,@product,@price,@quantity,@inventoryHash,@promo,@discount,@customer)`,
+      {id,tenantId,actorId,merchant:stripe.accountId,product:stripe.productId,price:stripe.priceId,quantity:inventory.length,inventoryHash,promo,discount,customer});
       return id;
     });
     return store.locked(tenantId,async q=>{
@@ -93,10 +112,11 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
       else{
         // Never recreate an uncertain provider write after its idempotency window.
         if(now()-new Date(order.created_at).getTime()>=23*3600000){throw liveMismatch();}
+        if(order.customer_id&&await priorCustomer(q,tenantId,stripe)!==order.customer_id){throw liveMismatch();}
         const metadata={quixo_operation:operation,quixo_tenant:tenantId,inventory_hash:order.inventory_hash,pricing_version:pricingVersion};
         const origin='https://app.quixo.homes/dashboard/subscription';
         session=await stripe.request('POST','/v1/checkout/sessions',{
-          mode:'subscription',line_items:[{price:order.price_id,quantity:order.quantity}],
+          mode:'subscription',...(order.customer_id?{customer:order.customer_id}:{}),line_items:[{price:order.price_id,quantity:order.quantity}],
           integration_identifier:'quixo_homes_management_xmptkrva',metadata,subscription_data:{metadata},
           adaptive_pricing:{enabled:false},automatic_tax:{enabled:false},
           ...(order.promo_id?{discounts:[{promotion_code:order.promo_id}]}:{allow_promotion_codes:false}),

@@ -2,7 +2,7 @@ import {baseMinor,pricingVersion} from './liveCatalog.js';
 import {identifier,problem} from './contract.js';
 import {checkOrderBinding,checkSession,recordLiveSession} from './liveCheckout.js';
 import {liveMismatch} from './liveStripe.js';
-import {invoiceSubscription,objectId} from './stripe.js';
+import {firstRenewalFailure,invoiceSubscription,objectId} from './stripe.js';
 import {applyLocalRenewal,issuedLocalReceipt} from './localRenewal.js';
 
 const supported=new Set(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired',
@@ -43,7 +43,16 @@ async function reconcileInvoice({store,q,stripe,order,session,invoiceId,type}) {
     await applyLocalRenewal({store,q,stripe,account,loadInvoice:read,invoiceId,binding:stripe});
     return;
   }
-  if(inv.status!=='paid'){return;}
+  if(inv.status!=='paid'){
+    if(type==='invoice.payment_failed'&&!initial&&order.paid_through&&sub.status==='past_due'&&objectId(sub.latest_invoice)===inv.id){
+      const anchor=await firstRenewalFailure({stripe,invoice:inv,account});
+      if(anchor){
+        await q(`UPDATE dbo.management_live_orders SET grace_started_at=CASE WHEN grace_invoice_id=@invoiceId AND grace_started_at<@at
+          THEN grace_started_at ELSE @at END,grace_invoice_id=@invoiceId WHERE id=@id`,{id:order.id,at:new Date(anchor),invoiceId});
+      }
+    }
+    return;
+  }
   const existing=(await q('SELECT order_id FROM dbo.management_live_invoices WHERE invoice_id=@invoiceId',{invoiceId}))[0];
   if(existing){if(identifier(existing.order_id)!==identifier(order.id)){throw liveMismatch();}return;}
   let discount=0;
@@ -74,7 +83,8 @@ async function reconcileInvoice({store,q,stripe,order,session,invoiceId,type}) {
   await q(`INSERT dbo.management_live_invoices(invoice_id,order_id,currency,subtotal_minor,discount_minor,paid_minor,payment_intent_id,period_end)
     VALUES(@invoiceId,@id,'lkr',@subtotal,@discount,@paid,@payment,@end);
     UPDATE dbo.management_live_orders SET paid_through=CASE WHEN paid_through IS NULL OR paid_through<@end THEN @end ELSE paid_through END
-    WHERE id=@id`,{invoiceId,id:order.id,subtotal:inv.subtotal,discount,paid:inv.amount_paid,payment,end});
+    ,grace_started_at=CASE WHEN grace_invoice_id=@invoiceId THEN NULL ELSE grace_started_at END,
+    grace_invoice_id=CASE WHEN grace_invoice_id=@invoiceId THEN NULL ELSE grace_invoice_id END WHERE id=@id`,{invoiceId,id:order.id,subtotal:inv.subtotal,discount,paid:inv.amount_paid,payment,end});
 }
 
 export function createLiveEventHandler({store,stripe}) {
@@ -108,7 +118,7 @@ export function createLiveEventHandler({store,stripe}) {
       if(op&&identifier(order.id)!==op.toLowerCase()){throw liveMismatch();}
       if(risk){
         if(!customer||order.customer_id!==customer){throw liveMismatch();}
-        await q('UPDATE dbo.management_live_orders SET risk_hold=1 WHERE id=@id',{id:order.id});
+        await q('UPDATE dbo.management_live_orders SET risk_hold=1 WHERE tenant_id=@tenant AND merchant_id=@merchant AND customer_id=@customer',{tenant:order.tenant_id,merchant:order.merchant_id,customer});
       }else if(event.type==='customer.subscription.deleted'){
         if(order.subscription_id!==obj.id||order.customer_id!==customer){throw liveMismatch();}
         await q('UPDATE dbo.management_live_orders SET closed_at=COALESCE(closed_at,SYSUTCDATETIME()) WHERE id=@id',{id:order.id});

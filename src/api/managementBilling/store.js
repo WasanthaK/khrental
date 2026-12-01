@@ -19,7 +19,9 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
   request.input('tenantId', sql.UniqueIdentifier, tenantId);
   if(live){
     const result=await request.query(`SELECT id FROM dbo.management_live_orders WITH (UPDLOCK,HOLDLOCK)
-      WHERE tenant_id=@tenantId AND closed_at IS NULL AND risk_hold=0 AND paid_through>SYSUTCDATETIME()`);
+      WHERE tenant_id=@tenantId AND closed_at IS NULL AND risk_hold=0 AND
+      (paid_through>SYSUTCDATETIME() OR (paid_through IS NOT NULL AND grace_started_at<=SYSUTCDATETIME()
+      AND DATEADD(day,7,grace_started_at)>SYSUTCDATETIME()))`);
     if(!result.recordset.length){throw problem(403,'MANAGEMENT_READ_ONLY','A verified live payment is required for management.');}
     return;
   }
