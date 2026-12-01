@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import {createPersonalRentalIdentityMiddleware,tenantContextInternals} from '../src/api/tenant/context.js';
 import {createEnquiriesRouter} from '../src/api/enquiries/router.js';
 import {parseEnquiry,parseOwnerAction,seekerReceipt} from '../src/api/enquiries/contract.js';
 import {enquiryReturnPath} from '../src/utils/enquiryReturnPath.js';
@@ -10,16 +11,16 @@ const id=n=>'11111111-1111-4111-8111-'+String(n).padStart(12,'0');
 const input={listingId:id(1),country:'LK',requestId:id(2),message:'May I arrange a viewing?',consent:true};
 const env={PROPERTY_ENQUIRIES_ENABLED:'true',PUBLIC_LISTING_READ_ENABLED:'true',PUBLIC_LISTING_SHARED_RATE_LIMIT_READY:'true'};
 const actor={record:{appUserId:id(3),authId:id(4)},sessionId:id(5)};
-const launch=async(t,{owner=false,environment=env,session=actor,proof={verified:true,eligible:true},admin=true,viewings,applications}={})=>{
+const launch=async(t,{owner=false,environment=env,session=actor,proof={verified:true,eligible:true},admin=true,viewings,applications,context,verifySeeker}={})=>{
   const calls=[];
   const app=express();app.use(express.json());
   app.use((req,res,next)=>{req.authSession=session;next();});
   app.use(createEnquiriesRouter({owner,env:environment,...(viewings?{viewings}:{}),...(applications?{applications}:{}),
-    context:(req,res,next)=>{
+    context:context || ((req,res,next)=>{
       req.user={id:id(3),status:'active'};req.tenantContext={};
       if(owner){req.tenantId=id(7);req.membership={tenant_id:id(7),status:'active',role:admin?'admin':'staff'};}
       next();
-    },verifySeeker:async()=>proof,
+    }),verifySeeker:verifySeeker || (async()=>proof),
     store:{list:async(...args)=>{calls.push(['list',...args]);return {items:[],hasMore:false};},
       submit:async(...args)=>{calls.push(['submit',...args]);return {created:true,receipt:{id:id(8)}};},
       change:async(...args)=>{calls.push(['change',...args]);return {id:id(8)};}}
@@ -30,6 +31,32 @@ const launch=async(t,{owner=false,environment=env,session=actor,proof={verified:
   return {calls,request:(path='',method='GET',body,origin='https://app.quixo.homes')=>fetch('http://127.0.0.1:'+server.address().port+path,
     {method,headers:{Origin:origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})})};
 };
+test('a renter with two memberships reads personal enquiries without choosing either workspace', async t => {
+  const memberships = ['rentee', 'admin'].map((role, index) => ({ role, tenant_id: id(index + 10) }));
+  const user = { id: actor.record.appUserId, auth_id: actor.record.authId, status: 'active' };
+  assert.throws(() => tenantContextInternals.selectActiveMembership({ user, memberships }),
+    { code: 'TENANT_SELECTION_REQUIRED' });
+
+  const context = createPersonalRentalIdentityMiddleware({ loadUser: async identity => {
+    assert.equal(identity.userId, user.id);
+    assert.equal(identity.authId, user.auth_id);
+    return user;
+  } });
+  const client = await launch(t, { context, verifySeeker: async request => {
+    assert.equal(request.tenantContext.resolution, 'personal-rental');
+    assert.equal(request.tenantContext.tenantId, null);
+    assert.equal(request.tenantContext.membership, null);
+    assert.equal(request.user.id, user.id);
+    return { verified: true, eligible: true };
+  } });
+  assert.equal((await client.request('?offset=0')).status, 200);
+  assert.deepEqual(client.calls, [['list', {
+    actorId: user.id, authId: user.auth_id, sessionId: actor.sessionId
+  }, false, 0]]);
+  assert.equal((await client.request('?tenantId=' + memberships[0].tenant_id)).status, 403);
+  assert.equal(client.calls.length, 1);
+});
+
 test('strict enquiry contract refuses spoofed scope, contact, missing consent and oversize content',()=>{
   const parsed=parseEnquiry(input);assert.equal(parsed.message,input.message);
   assert.equal(parsed.payloadHash,parseEnquiry({...input,requestId:id(9)}).payloadHash);

@@ -284,12 +284,12 @@ const listAssignedRenteeIdsForProperties = async ({ tenantId, propertyIds }) => 
 
 // SQL Server uniqueidentifier values and incoming UUID headers may differ in casing.
 // Compare canonical UUID text while still requiring an actual active membership.
-const sameTenantId = (left, right) => Boolean(left && right)
+const sameId = (left, right) => Boolean(left && right)
   && String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
 
 const selectActiveMembership = ({ requestedTenantId, memberships, user }) => {
   if (requestedTenantId) {
-    const requestedMembership = memberships.find((entry) => sameTenantId(entry.tenant_id, requestedTenantId));
+    const requestedMembership = memberships.find((entry) => sameId(entry.tenant_id, requestedTenantId));
 
     if (requestedMembership) {
       return {
@@ -327,7 +327,7 @@ const selectActiveMembership = ({ requestedTenantId, memberships, user }) => {
   }
 
   if (user?.tenant_id) {
-    const userTenantMembership = memberships.find((entry) => sameTenantId(entry.tenant_id, user.tenant_id));
+    const userTenantMembership = memberships.find((entry) => sameId(entry.tenant_id, user.tenant_id));
     if (userTenantMembership) {
       return {
         tenantId: userTenantMembership.tenant_id,
@@ -461,6 +461,34 @@ const auditTenantRequest = (req, context, label = 'tenant-context') => {
     membershipId: context.membership?.id || null
   });
 };
+
+// Personal rental records belong to the signed-in person across workspaces.
+// Only a live bearer session identifies the actor here. The rental handlers
+// validate email proof and the enquiry store checks the session in SQL.
+export const createPersonalRentalIdentityMiddleware = ({ loadUser = getUserForIdentity } = {}) =>
+  async (req, res, next) => {
+    try {
+      const record = req.authSession?.record;
+      if (!req.authSession?.sessionId || !record?.appUserId || !record?.authId) {
+        return res.status(401).json({ code: 'AUTH_SESSION_REQUIRED', error: 'Sign in to continue.' });
+      }
+      if (readRequestedTenantId(req) || readDevBypassRole(req)) {
+        return res.status(403).json({ code: 'PERSONAL_CONTEXT_REQUIRED', error: 'Use your personal rental account.' });
+      }
+      const identity = { authId: record.authId, userId: record.appUserId, email: record.email };
+      const user = sanitizeUser(await loadUser(identity));
+      if (!sameId(user?.id, identity.userId) || !sameId(user?.auth_id, identity.authId)) {
+        return res.status(401).json({ code: 'AUTH_CONTEXT_REQUIRED', error: 'Sign in to continue.' });
+      }
+      writeTenantContext(req, {
+        identity, user, isAuthenticated: true, resolution: 'personal-rental',
+        requestedTenantId: null, tenantId: null, tenant: null, membership: null, memberships: null
+      });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
 
 export const resolveTenantContext = async (req) => {
   const identity = readRequestIdentity(req);

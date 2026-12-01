@@ -106,10 +106,11 @@ test('missing or forged bearer/app identity never performs a membership query', 
 
 test('seeker context endpoint remains read-only, bearer-only, and disabled by default', () => {
   const beginning = routerSource.indexOf("router.get('/auth/seeker-context'");
-  const ending = routerSource.indexOf("router.post('/query'", beginning);
+  const ending = routerSource.indexOf("router.use(createTenantContextMiddleware());", beginning);
   assert.ok(beginning > 0 && ending > beginning);
   const endpoint = routerSource.slice(beginning, ending);
-  assert.match(endpoint, /createTenantContextMiddleware\(\{ requireUser: true \}\)/);
+  assert.match(endpoint, /req\.query\.purpose === 'rental' \? personalRentalIdentity : requireAuthenticated/);
+  assert.match(routerSource, /const requireAuthenticated = createTenantContextMiddleware\(\{ requireUser: true \}\)/);
   assert.match(endpoint, /PUBLIC_SEEKER_CONTEXT_ENABLED !== 'true'/);
   assert.match(endpoint, /req\.authSession\?\.record\?\.appUserId/);
   assert.match(endpoint, /req\.query\.purpose==='rental'\?resolvePersonalRentalContext:resolveVerifiedSeekerContext/);
