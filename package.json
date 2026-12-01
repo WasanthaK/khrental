@@ -11,6 +11,7 @@
     "build": "npm run generate-env-config && vite build",
     "test:browser:billing-unauthenticated": "node scripts/test-browser-billing-unauthenticated.mjs",
     "test:billing:sqlserver": "node scripts/test-billing-two-tenant-sqlserver.mjs",
+    "billing:lk-live:prepare": "node scripts/prepare-lk-live-payments.mjs",
     "test:authorization": "node scripts/run-tests.mjs",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",

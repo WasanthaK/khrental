@@ -432,7 +432,7 @@ export const complimentaryChange = (input, now = billingClock.now()) => {
     expectedVersion:input.expectedVersion, reason:reason(input.reason)};
 };
 
-export const verifyStripeSignature = ({body, signature, secret, now = billingClock.now()}) => {
+const readSignedStripeEvent = ({body, signature, secret, now = billingClock.now()}) => {
   if (!Buffer.isBuffer(body) || !secret || typeof signature !== 'string')
     {throw problem(400, 'STRIPE_SIGNATURE_INVALID', 'Invalid webhook signature.');}
   const parts = signature.split(',').map(part => part.split('='));
@@ -446,6 +446,13 @@ export const verifyStripeSignature = ({body, signature, secret, now = billingClo
   if (!valid) {throw problem(400, 'STRIPE_SIGNATURE_INVALID', 'Invalid webhook signature.');}
   let event;
   try { event = JSON.parse(body.toString('utf8')); } catch { throw problem(400, 'STRIPE_EVENT_INVALID', 'Invalid webhook body.'); }
+  return event;
+};
+
+// The serving webhook always verifies the sandbox envelope. Live inspection is
+// an operator-only read, with a separate signing secret and merchant binding.
+export const verifyStripeSignature = input => {
+  const event = readSignedStripeEvent(input);
   if (!/^evt_[a-zA-Z0-9]+$/.test(event?.id || '') || typeof event.type !== 'string' || !event.data?.object || event.livemode !== false)
     {throw problem(400, 'STRIPE_EVENT_INVALID', 'Only valid sandbox events are accepted.');}
   if (event.account && event.account !== BILLING_ACCOUNT)
@@ -489,4 +496,16 @@ export const splitUnits=(propertyId,units)=>{
   const labels=records.map(r=>r.payload.unitnumber.trim().toLowerCase());
   if(new Set(labels).size!==labels.length){throw problem(400,'BILLING_SPLIT_DUPLICATE_LABEL','Give each unit a distinct name or number.');}
   return records.map(r=>r.payload);
+};
+
+export const verifyLiveStripeDelivery = ({ body, signature, secret, accountId, now }) => {
+  const event = readSignedStripeEvent({ body, signature, secret, now });
+  if (!/^acct_[a-zA-Z0-9]+$/.test(accountId || '') || event?.object !== 'event' ||
+      !/^evt_[a-zA-Z0-9]+$/.test(event.id || '') || event.livemode !== true ||
+      typeof event.type !== 'string' || !event.type || typeof event.data?.object?.id !== 'string' ||
+      !event.data.object.id || typeof event.data.object.object !== 'string' || !event.data.object.object ||
+      (event.account != null && event.account !== accountId)) {
+    throw problem(400, 'BILLING_LIVE_EVENT_MISMATCH', 'The live event does not match the merchant or mode.');
+  }
+  return event;
 };
