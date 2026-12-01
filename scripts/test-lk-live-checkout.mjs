@@ -1,3 +1,4 @@
+import {listenToSandboxDeliveries} from './listen-lk-sandbox-deliveries.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -46,7 +47,7 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
   const minimum=await minimumTestAmount(stripe,operation);
   const coupon=await request('POST','/v1/coupons',{currency:'lkr',amount_off:baseMinor-minimum,duration:'once',
     max_redemptions:1,applies_to:{products:[BILLING_PRODUCT]},metadata:{quixo_test:operation}},'quixo-coupon-'+operation);
-  let promo;
+  let promo,listener;
   try{
     promo=await request('POST','/v1/promotion_codes',{promotion:{type:'coupon',coupon:coupon.id},max_redemptions:1,
       metadata:{quixo_test:operation}},'quixo-code-'+operation);
@@ -72,7 +73,9 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
     // crossing a second rollback, with invoice.paid delivered before checkout.
     await store.read('UPDATE dbo.management_live_release SET checkout_open=1 WHERE tenant_id=@tenantId',{tenantId});
     assert.equal((await service.checkout(params)).requiresNewSession,true);
-    const checkout=await service.checkout({...params,id:randomUUID()});
+    const finalId=randomUUID();
+    listener=await listenToSandboxDeliveries({workspace:tenantId,operation:finalId});
+    const checkout=await service.checkout({...params,id:finalId});
     await completeStripeTestCheckout(checkout.url);
     const read=(path,args)=>request('GET','/v1/'+path,args);
     let session;
@@ -92,16 +95,19 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
       }throw Error('Sandbox event unavailable: '+type);
     };
     const paid=await eventFor('invoice.paid',invoice);
+    await listener.verify(paid);
     await handle(paid);
     assert.equal((await handle(paid)).duplicate,true);
-    await handle(await eventFor('checkout.session.completed',session.id));
+    const completed=await eventFor('checkout.session.completed',session.id);
+    await listener.verify(completed);await handle(completed);
     const status=await service.summary(tenantId);
     assert.equal(status.invoices.length,1);assert.equal(Number(status.invoices[0].paid_minor),minimum);
     assert.equal(status.status,'active');assert.equal(status.checkoutOpen,false);
     await assert.rejects(service.checkout(params),{code:'LIVE_CHECKOUT_ON_HOLD'});
     console.log('R5_LIVE_PATH_SANDBOX_PASS='+JSON.stringify({minimumMinor:minimum,currency:'LKR',discountMinor:baseMinor-minimum,
-      invoiceReconciled:true,duplicateSuppressed:true,openCheckoutExpired:true,inFlightPaymentRecorded:true}));
+      signedDeliveries:2,invoiceReconciled:true,duplicateSuppressed:true,openCheckoutExpired:true,inFlightPaymentRecorded:true}));
   }finally{
+    if(listener){await listener.stop();}
     if(promo){await request('POST','/v1/promotion_codes/'+promo.id,{active:false},'quixo-code-close-'+operation);}
     await request('DELETE','/v1/coupons/'+coupon.id,{},'quixo-coupon-close-'+operation);
   }

@@ -59,6 +59,21 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Install Stripe CLI for signed sandbox deliveries
+        if: inputs.invoice_case == 'live-checkout-rehearsal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=1.43.3
+          asset="stripe_${version}_linux_x86_64.tar.gz"
+          release="https://github.com/stripe/stripe-cli/releases/download/v${version}"
+          curl -fsSLo "$RUNNER_TEMP/$asset" "$release/$asset"
+          digest=$(gh api "repos/stripe/stripe-cli/releases/tags/v${version}" | jq -er --arg name "$asset" '.assets[] | select(.name==$name) | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" stripe
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Verify genuine renewal, issuer history and sandbox fixture cleanup
         env:
           MSSQL_TEST_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
