@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { verifyLiveStripeDelivery } from '../src/api/managementBilling/contract.js';
+import { invoiceSubscription, objectId } from '../src/api/managementBilling/stripe.js';
 
 // LK v2 is the approved Quixo pricing version. It is not a Stripe price ID.
 const pricingVersion = '1c9d8644-091e-4a9d-8392-fd430dcac691';
@@ -132,6 +133,56 @@ export function lkLivePriceDraft(productId) {
   };
 }
 
+// Match an independently authorized first invoice with its recorded workspace
+// checkout. All resource IDs and the expected dwelling count come from the order.
+export async function checkFirstLkInvoice({ env = process.env, fetchImpl = fetch } = {}) {
+  const { QUIXO_LK_LIVE_CHECKOUT_ID: sessionId, QUIXO_LK_LIVE_INVOICE_ID: invoiceId,
+    QUIXO_LK_ORDER_WORKSPACE: workspace, QUIXO_LK_ORDER_OPERATION: operation,
+    QUIXO_LK_ORDER_QUANTITY: quantityText, QUIXO_LK_LIVE_PRICE_ID: priceId } = env;
+  const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+  const quantity = Number(quantityText);
+  const total = quantity * baseMinor;
+  if (!/^cs_live_[A-Za-z0-9]+$/.test(sessionId || '') || !/^in_[A-Za-z0-9]+$/.test(invoiceId || '') ||
+      !uuid.test(workspace || '') || !uuid.test(operation || '') || !/^[1-9]\d*$/.test(quantityText || '') ||
+      !Number.isSafeInteger(total)) { return 'approved_checkout_invoice_and_order_required'; }
+  const catalog = await inspectLiveLkCatalog({ env, fetchImpl });
+  if (!catalog.catalogVerified) { return 'catalog_unverified'; }
+  const read = path => readStripe(env.STRIPE_LIVE_READ_ONLY_KEY, path, fetchImpl);
+  try {
+    const session = await read('checkout/sessions/' + sessionId);
+    if (session?.id !== sessionId || session.object !== 'checkout.session' || session.livemode !== true ||
+        session.mode !== 'subscription' || session.status !== 'complete' || session.payment_status !== 'paid' ||
+        session.metadata?.quixo_tenant?.toLowerCase() !== workspace.toLowerCase() ||
+        session.metadata?.quixo_operation?.toLowerCase() !== operation.toLowerCase() ||
+        !/^cus_[A-Za-z0-9]+$/.test(objectId(session.customer) || '') ||
+        !/^sub_[A-Za-z0-9]+$/.test(objectId(session.subscription) || '') ||
+        (session.invoice != null && objectId(session.invoice) !== invoiceId) ||
+        session.currency !== 'lkr' || session.amount_subtotal !== total || session.amount_total !== total) {
+      return 'checkout_mismatch';
+    }
+    const items = await read('checkout/sessions/' + sessionId + '/line_items');
+    const item = items?.data?.[0];
+    if (items?.has_more !== false || items.data?.length !== 1 || objectId(item?.price) !== priceId ||
+        item.quantity !== quantity || item.amount_subtotal !== total || item.amount_total !== total) {
+      return 'checkout_line_mismatch';
+    }
+    const invoice = await read('invoices/' + invoiceId);
+    if (invoice?.id !== invoiceId || invoice.object !== 'invoice' || invoice.livemode !== true ||
+        invoice.billing_reason !== 'subscription_create' || invoice.status !== 'paid' ||
+        objectId(invoice.customer) !== objectId(session.customer) ||
+        invoiceSubscription(invoice) !== objectId(session.subscription) ||
+        invoice.currency !== 'lkr' || invoice.subtotal !== total || invoice.total !== total ||
+        invoice.amount_due !== total || invoice.amount_paid !== total || invoice.amount_remaining !== 0) {
+      return 'invoice_mismatch';
+    }
+    const line = invoice.lines?.data?.[0];
+    if (invoice.lines?.has_more !== false || invoice.lines?.data?.length !== 1 ||
+        objectId(line?.pricing?.price_details?.price) !== priceId || line.quantity !== quantity ||
+        line.currency !== 'lkr' || line.amount !== total) { return 'invoice_line_mismatch'; }
+    return 'matched';
+  } catch { return 'provider_read_failed'; }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const action = process.argv[2] || '--inspect';
   if (action === '--price-draft' && process.argv.length === 3) {
@@ -141,6 +192,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const delivery = await inspectLiveDelivery({ body: await readDeliveryBody() });
     console.log(JSON.stringify({ delivery }));
     if (delivery !== 'matched') { process.exitCode = 1; }
+  } else if (action === '--verify-first-invoice' && process.argv.length === 3) {
+    const firstInvoice = await checkFirstLkInvoice();
+    console.log(JSON.stringify({ firstInvoice }));
+    if (firstInvoice !== 'matched') { process.exitCode = 1; }
   } else if (action === '--inspect' && process.argv.length <= 3) {
     const report = await inspectLiveLkCatalog();
     console.log(JSON.stringify(report, null, 2));
@@ -148,7 +203,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       process.exitCode = 1;
     }
   } else {
-    console.error('Use --inspect, --price-draft or --verify-delivery.');
+    console.error('Use --inspect, --price-draft, --verify-delivery or --verify-first-invoice.');
     process.exitCode = 2;
   }
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHmac } from 'node:crypto';
 import { verifyStripeSignature } from '../src/api/managementBilling/contract.js';
-import { inspectLiveDelivery, inspectLiveLkCatalog, lkLivePriceDraft } from '../scripts/prepare-lk-live-payments.mjs';
+import { checkFirstLkInvoice, inspectLiveDelivery, inspectLiveLkCatalog, lkLivePriceDraft } from '../scripts/prepare-lk-live-payments.mjs';
 
 const env = {
   STRIPE_LIVE_READ_ONLY_KEY: ['rk', 'live', 'fixture'].join('_'),
@@ -134,4 +134,56 @@ test('a signed live event is matched to its merchant and provider record without
   assert.equal(calls.length, before);
   assert.throws(() => verifyStripeSignature({ body, signature, secret, now: input.now }),
     { code: 'STRIPE_EVENT_INVALID' });
+});
+
+test('first-invoice verification binds the live checkout, order, customer, subscription, price and quantity', async () => {
+  const order = { ...env, QUIXO_LK_ORDER_WORKSPACE: '00000000-0000-4000-8000-000000000001',
+    QUIXO_LK_ORDER_OPERATION: '00000000-0000-4000-8000-000000000002', QUIXO_LK_ORDER_QUANTITY: '2',
+    QUIXO_LK_LIVE_CHECKOUT_ID: 'cs_live_fixture', QUIXO_LK_LIVE_INVOICE_ID: 'in_fixture' };
+  const session = { id: 'cs_live_fixture', object: 'checkout.session', status: 'complete', mode: 'subscription',
+    livemode: true, payment_status: 'paid', subscription: 'sub_fixture', customer: 'cus_fixture', currency: 'lkr',
+    amount_subtotal: 300000, amount_total: 300000, invoice: null,
+    metadata: { quixo_tenant: order.QUIXO_LK_ORDER_WORKSPACE, quixo_operation: order.QUIXO_LK_ORDER_OPERATION } };
+  const line = { pricing: { price_details: { price: 'price_fixture' } }, amount: 300000, currency: 'lkr', quantity: 2 };
+  const lines = { has_more: false, data: [line] };
+  const items = { has_more: false, data: [{ price: { id: 'price_fixture' }, quantity: 2,
+    amount_subtotal: 300000, amount_total: 300000 }] };
+  const invoice = { id: 'in_fixture', object: 'invoice', status: 'paid', livemode: true, currency: 'lkr',
+    billing_reason: 'subscription_create', customer: 'cus_fixture',
+    parent: { subscription_details: { subscription: 'sub_fixture' } }, subtotal: 300000, total: 300000,
+    amount_due: 300000, amount_paid: 300000, amount_remaining: 0, lines };
+  const objects = { account: fixtures.account, 'products/prod_fixture': fixtures.product,
+    'prices/price_fixture': fixtures.price, 'checkout/sessions/cs_live_fixture': session,
+    'checkout/sessions/cs_live_fixture/line_items': items, 'invoices/in_fixture': invoice };
+  const reads = [];
+  const run = (overrides = {}, envChanges = {}) => checkFirstLkInvoice({ env: { ...order, ...envChanges },
+    fetchImpl: async (url, options) => {
+      const path = new URL(url).pathname.slice('/v1/'.length);
+      assert.equal(options.method, 'GET');
+      assert.equal(options.body, undefined);
+      assert.ok(Object.hasOwn(objects, path));
+      reads.push(path);
+      return { ok: true, json: async () => ({ ...objects[path], ...overrides[path] }) };
+    } });
+  for (const input of [{ QUIXO_LK_ORDER_QUANTITY: '0' }, { QUIXO_LK_ORDER_QUANTITY: '2.3' },
+    { QUIXO_LK_ORDER_WORKSPACE: '' }, { QUIXO_LK_LIVE_CHECKOUT_ID: 'cs_test_fixture' }]) {
+    assert.equal(await run({}, input), 'approved_checkout_invoice_and_order_required');
+  }
+  assert.equal(reads.length, 0);
+  assert.equal(await run(), 'matched');
+  assert.deepEqual(reads, Object.keys(objects));
+  assert.equal(await run({ account: { id: 'acct_other' } }), 'catalog_unverified');
+  for (const mismatch of [{ metadata: {} }, { livemode: false }, { payment_status: 'unpaid' },
+    { invoice: 'in_other' }, { amount_total: 150000 }]) {
+    assert.equal(await run({ 'checkout/sessions/cs_live_fixture': mismatch }), 'checkout_mismatch');
+  }
+  assert.equal(await run({ 'checkout/sessions/cs_live_fixture/line_items': { has_more: true } }), 'checkout_line_mismatch');
+  for (const mismatch of [{ customer: 'cus_other' }, { parent: {} }, { livemode: false },
+    { billing_reason: 'subscription_cycle' }, { currency: 'usd' }, { amount_paid: 0 }, { amount_remaining: 1 }]) {
+    assert.equal(await run({ 'invoices/in_fixture': mismatch }), 'invoice_mismatch');
+  }
+  for (const invalidLines of [{ ...lines, has_more: true }, { ...lines, data: [line, line] },
+    { ...lines, data: [{ ...line, quantity: 1 }] }, { ...lines, data: [{ ...line, pricing: {} }] }]) {
+    assert.equal(await run({ 'invoices/in_fixture': { lines: invalidLines } }), 'invoice_line_mismatch');
+  }
 });
