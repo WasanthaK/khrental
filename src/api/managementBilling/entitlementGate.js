@@ -1,3 +1,4 @@
+import {liveWorkspace} from './liveStripe.js';
 // Management-entitlement gate for writes that are not themselves SQL inside
 // withManagementWrite (object storage, multi-statement identity repositories).
 // It is the same decision as every other management write: organizations
@@ -15,7 +16,7 @@
 export const withManagementEntitlement = async ({ tenantId, action, guard, env = process.env }) => {
   if (!guard) {
     const { managementWriteEnforced } = await import('./contract.js');
-    if (!managementWriteEnforced(tenantId, env)) {return action();}
+    if (!liveWorkspace(tenantId,env)&&!managementWriteEnforced(tenantId, env)) {return action();}
   }
   const run = guard || (await import('./store.js')).withManagementWrite;
   return run({ tenantId, action: () => action() });

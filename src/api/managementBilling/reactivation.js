@@ -9,9 +9,9 @@ const unavailable = () => problem(503, 'BILLING_BALANCE_UNAVAILABLE',
 // same customer, including finalized invoices marked uncollectible.
 export async function reactivationDues(stripe, account) {
   const customerId = account.stripe_customer_id;
-  if (!customerId || account.stripe_account_id !== BILLING_ACCOUNT) {throw unavailable();}
+  if (!customerId || account.stripe_account_id !== (stripe.accountId??BILLING_ACCOUNT)) {throw unavailable();}
   const customer = await stripe.request('GET', '/v1/customers/' + customerId, {expand: ['invoice_credit_balance']});
-  if (customer.id !== customerId || customer.livemode !== false || customer.deleted ||
+  if (customer.id !== customerId || customer.livemode !== (stripe.livemode??false) || customer.deleted ||
       !Number.isSafeInteger(customer.balance) || !customer.invoice_credit_balance ||
       typeof customer.invoice_credit_balance !== 'object' || Array.isArray(customer.invoice_credit_balance)) {
     throw unavailable();
@@ -44,7 +44,7 @@ export async function reactivationDues(stripe, account) {
         throw unavailable();
       }
       for (const invoice of page.data) {
-        if (invoice.object !== 'invoice' || invoice.livemode !== false || objectId(invoice.customer) !== customerId ||
+        if (invoice.object !== 'invoice' || invoice.livemode !== (stripe.livemode??false) || objectId(invoice.customer) !== customerId ||
             invoice.status !== status || typeof invoice.id !== 'string' || !invoice.id || seen.has(invoice.id) ||
             !Number.isSafeInteger(invoice.amount_remaining) || invoice.amount_remaining < 0) {throw unavailable();}
         seen.add(invoice.id);
@@ -67,8 +67,8 @@ export async function requireSettledDues(stripe, account) {
 
 const review = message => problem(409, 'BILLING_REACTIVATION_REVIEW', message);
 
-export function requireEndedAccount(account, now) {
-  if (!account || account.market !== 'LK' || account.stripe_account_id !== BILLING_ACCOUNT ||
+export function requireEndedAccount(account, now, expectedAccount=BILLING_ACCOUNT) {
+  if (!account || account.market !== 'LK' || account.stripe_account_id !== expectedAccount ||
       !account.stripe_subscription_id || !account.stripe_customer_id ||
       !endedSubscription(account.subscription_status) || account.risk_hold || entitlement(account, now).state === 'complimentary') {
     throw review('Review the current subscription before starting a new paid period.');
@@ -76,10 +76,10 @@ export function requireEndedAccount(account, now) {
 }
 
 export async function checkPriorSubscription(stripe, account, now) {
-  requireEndedAccount(account, now);
+  requireEndedAccount(account, now, stripe.accountId??BILLING_ACCOUNT);
   const sub = await stripe.request('GET', '/v1/subscriptions/' + account.stripe_subscription_id);
   if (sub.id !== account.stripe_subscription_id || objectId(sub.customer) !== account.stripe_customer_id ||
-      sub.livemode !== false || !endedSubscription(sub.status)) {
+      sub.livemode !== (stripe.livemode??false) || !endedSubscription(sub.status)) {
     throw review('The previous subscription must have ended before starting a new one.');
   }
 }
@@ -123,7 +123,7 @@ export async function requireNoOtherSubscription(stripe, account, allowedId = nu
     const page = await stripe.request('GET', '/v1/subscriptions', params);
     if (!Array.isArray(page.data) || typeof page.has_more !== 'boolean' || (page.has_more && !page.data.length)) {throw unavailable();}
     for (const sub of page.data) {
-      if (sub.object !== 'subscription' || sub.livemode !== false || objectId(sub.customer) !== account.stripe_customer_id ||
+      if (sub.object !== 'subscription' || sub.livemode !== (stripe.livemode??false) || objectId(sub.customer) !== account.stripe_customer_id ||
           !sub.id || seen.has(sub.id)) {throw unavailable();}
       if (!endedSubscription(sub.status) && sub.id !== allowedId) {throw review('A subscription is already in progress. Refresh billing before restarting.');}
       seen.add(sub.id);

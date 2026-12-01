@@ -449,8 +449,7 @@ const readSignedStripeEvent = ({body, signature, secret, now = billingClock.now(
   return event;
 };
 
-// The serving webhook always verifies the sandbox envelope. Live inspection is
-// an operator-only read, with a separate signing secret and merchant binding.
+// The sandbox receiver has its own signing secret and rejects live envelopes.
 export const verifyStripeSignature = input => {
   const event = readSignedStripeEvent(input);
   if (!/^evt_[a-zA-Z0-9]+$/.test(event?.id || '') || typeof event.type !== 'string' || !event.data?.object || event.livemode !== false)

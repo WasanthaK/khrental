@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import express from 'express';
+import {once} from 'node:events';
+import {createLiveBillingWebhook} from '../src/api/managementBilling/router.js';
+import {checkOrderBinding,checkSession,createLiveCheckout,holdLiveCheckout} from '../src/api/managementBilling/liveCheckout.js';
+import {createLiveStripe} from '../src/api/managementBilling/liveStripe.js';
+import {createLiveEventHandler} from '../src/api/managementBilling/liveWebhook.js';
+
+const tenant='00000000-0000-4000-8000-000000000001';
+const op='00000000-0000-4000-8000-000000000002';
+const order={tenant_id:tenant,id:op,quantity:1,merchant_id:'acct_fixture',product_id:'prod_fixture',price_id:'price_fixture',
+  promo_id:'promo_fixture',discount_minor:130000,inventory_hash:'reviewed',session_id:'cs_live_fixture',customer_id:'cus_fixture',subscription_id:'sub_fixture'};
+const metadata={quixo_operation:op,quixo_tenant:tenant,inventory_hash:'reviewed'};
+const session={object:'checkout.session',id:'cs_live_fixture',mode:'subscription',livemode:true,metadata,currency:'lkr',
+  amount_subtotal:150000,amount_total:20000,total_details:{amount_discount:130000},discounts:[{promotion_code:'promo_fixture'}],
+  customer:'cus_fixture',subscription:'sub_fixture',invoice:'in_fixture',status:'complete',payment_status:'paid'};
+const stripe={configured:()=>true,merchant:async()=>{},livemode:true,accountId:'acct_fixture',productId:'prod_fixture',priceId:'price_fixture'};
+
+test('checkout scope and stored order bind the workspace, live account, frozen net amount and inventory',async()=>{
+  checkOrderBinding(order,stripe);checkSession(session,order,stripe);
+  for(const fields of [{livemode:false},{amount_total:150000},{currency:'usd'},{metadata:{...metadata,quixo_tenant:op}}]){
+    assert.throws(()=>checkSession({...session,...fields},order,stripe),{code:'LIVE_BILLING_MISMATCH'});
+  }
+  assert.throws(()=>checkOrderBinding({...order,merchant_id:'acct_other'},stripe));
+  const service=createLiveCheckout({store:{},stripe,env:{}});
+  await assert.rejects(service.checkout({tenantId:tenant,actorId:tenant,id:op}),{code:'LIVE_CHECKOUT_ON_HOLD'});
+  assert.equal(createLiveStripe({STRIPE_LIVE_BILLING_KEY:'rk_test_fixture'}).configured(),false);
+});
+test('rollback persists the stop before contacting Stripe and can retry the unfinished expiry',async()=>{
+  let held=false,expiry=false;
+  const store={locked:async(_tenant,fn)=>fn(async sql=>{
+    if(sql.startsWith('UPDATE dbo.management_live_release')){held=true;return [];}
+    return [order];
+  })};
+  const broken={...stripe,merchant:async()=>{assert.equal(held,true);throw Error('offline');}};
+  await assert.rejects(holdLiveCheckout({store,stripe:broken,tenantId:tenant}),/offline/);
+  const remote={...stripe,request:async(method)=>{if(method==='POST'){expiry=true;}return {...session,status:expiry?'expired':'open'};}};
+  assert.deepEqual(await holdLiveCheckout({store,stripe:remote,tenantId:tenant}),{checkoutOpen:false,session:'expired'});
+});
+test('live receiver authenticates the raw body with its own secret and keeps admission independent',async t=>{
+  const secret='local-test-only',app=express();
+  app.use(createLiveBillingWebhook({store:{},stripe,env:{MANAGEMENT_LK_LIVE_RECEIVER_ENABLED:'true',STRIPE_LIVE_WEBHOOK_SECRET:secret}}));
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));
+  const send=async(live,key)=>{
+    const body=JSON.stringify({id:'evt_test',type:'other',object:'event',livemode:live,data:{object:{id:'obj_test',object:'other'}}});
+    const time=Math.floor(Date.now()/1000);
+    const mac=createHmac('sha256',key).update(time+'.'+body).digest('hex');
+    return fetch('http://127.0.0.1:'+server.address().port,{method:'POST',body,
+      headers:{'Content-Type':'application/json','Stripe-Signature':'t='+time+',v1='+mac}});
+  };
+  assert.equal((await send(true,'wrong')).status,400);
+  assert.equal((await send(false,secret)).status,400);
+  assert.equal((await send(true,secret)).status,200);
+});
+test('a paid invoice requires a matching captured payment and records a duplicate only once',async()=>{
+  const invoice={object:'invoice',id:'in_fixture',livemode:true,currency:'lkr',billing_reason:'subscription_create',
+    status:'paid',subtotal:150000,total:20000,amount_paid:20000,amount_due:20000,amount_remaining:0,customer:order.customer_id,
+    parent:{subscription_details:{subscription:order.subscription_id,metadata}},status_transitions:{finalized_at:1750000000},
+    lines:{has_more:false,data:[{quantity:1,amount:150000,currency:'lkr',pricing:{price_details:{price:order.price_id}},
+      parent:{subscription_item_details:{subscription_item:'si_fixture',proration:false}},period:{start:1750000000,end:1752600000}}]}};
+  const event={object:'event',id:'evt_fixture',type:'invoice.paid',livemode:true,data:{object:invoice}};
+  const charge={id:'ch_fixture',livemode:true,paid:true,amount_refunded:0,disputed:false,payment_intent:'pi_fixture'};
+  const objects={'events/evt_fixture':event,'checkout/sessions/cs_live_fixture':session,'invoices/in_fixture':invoice,
+    'subscriptions/sub_fixture':{id:'sub_fixture',livemode:true,customer:order.customer_id,metadata,
+      items:{data:[{id:'si_fixture',price:{id:order.price_id}}]}},
+    'checkout/sessions/cs_live_fixture/line_items':{has_more:false,data:[{price:{id:order.price_id},quantity:1,amount_subtotal:150000,amount_total:20000}]},
+    invoice_payments:{has_more:false,data:[{invoice:invoice.id,status:'paid',amount_paid:20000,payment:{payment_intent:'pi_fixture'}}]},
+    'payment_intents/pi_fixture':{id:'pi_fixture',livemode:true,status:'succeeded',currency:'lkr',amount_received:20000,customer:order.customer_id,latest_charge:'ch_fixture'},
+    'charges/ch_fixture':charge};
+  let recorded=false,invoiceWritten=false;
+  const store={read:async()=>[order],locked:async(_tenant,fn)=>fn(async sql=>{
+    if(sql.startsWith('SELECT event_id')){return recorded?[{event_id:event.id}]:[];}
+    if(sql.startsWith('SELECT * FROM dbo.management_live_orders')){return [order];}
+    if(sql.startsWith('INSERT dbo.management_live_invoices')){invoiceWritten=true;}
+    if(sql.startsWith('INSERT dbo.management_live_events')){recorded=true;}
+    return [];
+  })};
+  const handle=createLiveEventHandler({store,stripe:{...stripe,request:async(_m,path)=>objects[path.slice(4)]}});
+  charge.amount_refunded=1;
+  await assert.rejects(handle(event),{code:'LIVE_BILLING_MISMATCH'});
+  assert.equal(invoiceWritten,false);assert.equal(recorded,false);
+  charge.amount_refunded=0;
+  assert.deepEqual(await handle(event),{recorded:true});
+  assert.equal(invoiceWritten,true);assert.deepEqual(await handle(event),{duplicate:true});
+});

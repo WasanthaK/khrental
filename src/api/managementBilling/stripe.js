@@ -86,8 +86,8 @@ export const firstRenewalFailure = async ({stripe, invoice, account, now=billing
     }
     for (const event of page.data) {
       const failed = event.data?.object;
-      if (event.type === 'invoice.payment_failed' && event.livemode === false &&
-          (!event.account || event.account === BILLING_ACCOUNT) && failed?.id === invoice.id &&
+      if (event.type === 'invoice.payment_failed' && event.livemode === (stripe.livemode??false) &&
+          (!event.account || event.account === (stripe.accountId??BILLING_ACCOUNT)) && failed?.id === invoice.id &&
           objectId(failed.customer) === account.stripe_customer_id &&
           invoiceSubscription(failed) === account.stripe_subscription_id &&
           Number.isSafeInteger(event.created) && event.created >= historyStart) {

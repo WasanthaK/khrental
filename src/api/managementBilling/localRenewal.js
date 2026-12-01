@@ -27,16 +27,16 @@ function savedTax(meta){
   return tax;
 }
 
-function validateBinding(invoice,account){
-  if(account.stripe_account_id!==BILLING_ACCOUNT||invoice.object!=='invoice'||invoice.livemode!==false||invoice.currency!=='lkr'||
+function validateBinding(invoice,account,binding){
+  if(account.stripe_account_id!==(binding?.accountId??BILLING_ACCOUNT)||invoice.object!=='invoice'||invoice.livemode!==(binding?.livemode??false)||invoice.currency!=='lkr'||
     invoice.billing_reason!=='subscription_cycle'||account.market!=='LK'||
     objectId(invoice.customer)!==account.stripe_customer_id||!account.stripe_subscription_id||
     invoiceSubscription(invoice)!==account.stripe_subscription_id||!account.pricing_version_id||
     !Array.isArray(invoice.lines?.data)||invoice.lines.has_more!==false){throw review();}
 }
 
-function feeReceipt(invoice,account){
-  validateBinding(invoice,account);
+function feeReceipt(invoice,account,binding){
+  validateBinding(invoice,account,binding);
   const lines=invoice.lines.data;
   const base=lines.filter(l=>l.parent?.subscription_item_details?.subscription_item===account.stripe_item_id &&
     l.parent.subscription_item_details.proration===false && objectId(l.pricing?.price_details?.price)===account.stripe_price_id);
@@ -59,15 +59,15 @@ function feeReceipt(invoice,account){
 
 // Runs only on an explicitly scoped sandbox renewal. The invoice item retains
 // the historical issuer alongside the once-rounded fee, including a zero excess.
-export async function applyLocalRenewal({store,q,stripe,account,loadInvoice,invoiceId,issuerMarket='LK'}){
+export async function applyLocalRenewal({store,q,stripe,account,loadInvoice,invoiceId,issuerMarket='LK',binding}){
   if(!/^[A-Z]{2}$/.test(issuerMarket)){throw review();}
   const invoice=await loadInvoice(invoiceId);
   if(invoice.id!==invoiceId){throw review();}
-  const {base,receipt}=feeReceipt(invoice,account);
+  const {base,receipt}=feeReceipt(invoice,account,binding);
   if(receipt){return receipt;}
   if(invoice.status!=='draft'||!Number.isSafeInteger(invoice.created)||invoice.created<=0){throw review();}
-  const fee=await workspaceFee(store,q,{versionId:account.pricing_version_id,tenantId:account.tenant_id});
-  const [version]=await q("SELECT rules_json FROM dbo.management_pricing_versions WHERE id=@id AND stripe_price_id=@price AND status='sandbox_published'",
+  const fee=await workspaceFee(store,q,{versionId:account.pricing_version_id,tenantId:account.tenant_id,live:Boolean(binding)});
+  const [version]=await q("SELECT rules_json FROM dbo.management_pricing_versions WHERE id=@id AND status='sandbox_published'"+(binding?" AND market='LK'":" AND stripe_price_id=@price"),
     {id:account.pricing_version_id,price:account.stripe_price_id});
   if(!version||base.quantity!==fee.quantity||base.amount!==JSON.parse(version.rules_json).baseFeeMinor*fee.quantity){throw review();}
   const [issuer]=await q('SELECT * FROM dbo.management_invoice_issuer_at(@issuerMarket,@asOf)',
@@ -89,15 +89,15 @@ export async function applyLocalRenewal({store,q,stripe,account,loadInvoice,invo
       issuer_assignment:issuer.assignment_id,issuer_name:issuer.legal_name,issuer_country:issuer.country_code}};
   await stripe.request('POST','/v1/invoiceitems',body,'quixo-lk-renewal-'+invoiceId);
   const updated=await loadInvoice(invoiceId);
-  const saved=feeReceipt(updated,account).receipt;
+  const saved=feeReceipt(updated,account,binding).receipt;
   if(updated.id!==invoiceId||!saved||saved.monthlyFeeMinor!==fee.monthlyTotalMinor||
     saved.tax?.ruleId!==tax.ruleId||saved.issuer.assignmentId!==issuer.assignment_id){throw review();}
   return saved;
 }
 
-export function issuedLocalReceipt(invoice,account){
+export function issuedLocalReceipt(invoice,account,binding){
   if(!invoice.status_transitions?.finalized_at||invoice.status==='draft'){throw review();}
-  const {receipt}=feeReceipt(invoice,account);
+  const {receipt}=feeReceipt(invoice,account,binding);
   if(!receipt){throw review();}
   return receipt;
 }

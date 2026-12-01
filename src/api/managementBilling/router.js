@@ -1,3 +1,7 @@
+import {createLiveStripe,liveWorkspace} from './liveStripe.js';
+import {createLiveCheckout,holdLiveCheckout} from './liveCheckout.js';
+import {createLiveEventHandler} from './liveWebhook.js';
+import {verifyLiveStripeDelivery} from './contract.js';
 import {listSandboxCollectors,scheduleSandboxCollector} from './collectorAdministration.js';
 import {previewWorkspaceFee} from './localMarketFee.js';
 import {listIssuerAssignments,saveIssuerDraft,scheduleIssuer} from './issuerAdministration.js';
@@ -23,7 +27,7 @@ export const assertBillingAdministrator=req=>{
     {throw problem(403,'BILLING_ADMIN_REQUIRED','An active workspace administrator is required.');}
 };
 
-export const createManagementBillingRouter=({env=process.env,store=createBillingStore({env}),stripe=createStripeClient({env}),
+export const createManagementBillingRouter=({env=process.env,store=createBillingStore({env}),stripe=createStripeClient({env}),liveStripe=createLiveStripe(env),
   resolveContext=createTenantContextMiddleware({requireUser:true,auditLabel:'management-billing'}),checkPlatformAdmin=isPlatformAdmin}={})=>{
   const router=express.Router();
   const service=createBillingService({store,stripe,env});
@@ -32,6 +36,26 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   router.use((req,res,next)=>req.authSession && req.user?.id && !req.user?.is_dev_bypass?next():res.status(401).json({error:'An authenticated session is required.'}));
   const globalAdmin=wrap(async(req,_res,next)=>{if(!await checkPlatformAdmin(req.user)) {throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');}next();});
   const orgAdmin=wrap(async(req,_res,next)=>{assertBillingAdministrator(req);next();});
+  const live=createLiveCheckout({store,stripe:liveStripe,env});
+  router.post('/admin/live/:tenantId/hold',globalAdmin,wrap(async(req,res)=>{
+    exact(req.body,[]);
+    const tenantId=identifier(req.params.tenantId);
+    if(!liveWorkspace(tenantId,env)){throw problem(404,'LIVE_SCOPE_MISSING','Live workspace not found.');}
+    send(res,await holdLiveCheckout({store,stripe:liveStripe,tenantId}));
+  }));
+  router.use((req,res,next)=>{
+    if(req.path.startsWith('/admin/')||!liveWorkspace(req.tenantId,env)){return next();}
+    return wrap(async()=>{
+      assertBillingAdministrator(req);
+      if(req.method==='GET'&&req.path==='/status'){return send(res,await live.summary(req.tenantId));}
+      if(req.method==='POST'&&req.path==='/refresh'){exact(req.body,[]);return send(res,await live.summary(req.tenantId));}
+      if(req.method==='POST'&&req.path==='/checkout'){
+        exact(req.body,['requestId','inventoryHash']);
+        return send(res,await live.checkout({tenantId:req.tenantId,actorId:req.user.id,id:req.body.requestId,inventoryHash:req.body.inventoryHash}));
+      }
+      throw problem(409,'LIVE_ACTION_UNAVAILABLE','This action is unavailable for this live workspace.');
+    })(req,res,next);
+  });
   router.get('/admin/collectors',globalAdmin,wrap(async(_req,res)=>send(res,await listSandboxCollectors(store))));
   router.post('/admin/collectors',globalAdmin,wrap(async(req,res)=>{
     exact(req.body,['market','provider','receivingAccount','effectiveAt','approvalReference']);
@@ -242,3 +266,16 @@ export const createManagementBillingWebhook=({env=process.env,store=createBillin
   return router;
 };
 
+
+export const createLiveBillingWebhook=({env=process.env,store=createBillingStore({env}),stripe=createLiveStripe(env)}={})=>{
+  const router=express.Router();
+  const processEvent=createLiveEventHandler({store,stripe});
+  router.post('/',(_req,res,next)=>env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED==='true'&&stripe.configured()&&env.STRIPE_LIVE_WEBHOOK_SECRET?
+    next():res.sendStatus(404),express.raw({type:'application/json',limit:'256kb'}),wrap(async(req,res)=>{
+    const event=verifyLiveStripeDelivery({body:req.body,signature:req.headers['stripe-signature'],
+      secret:env.STRIPE_LIVE_WEBHOOK_SECRET,accountId:stripe.accountId});
+    send(res,await processEvent(event));
+  }));
+  router.use((err,_req,res,_next)=>res.status(err.status||503).json({code:err.code||'LIVE_RECONCILIATION_PENDING'}));
+  return router;
+};

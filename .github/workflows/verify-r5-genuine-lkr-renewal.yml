@@ -15,6 +15,7 @@ on:
           - mixed-rents
           - one-vacant-dwelling
           - one-dwelling-checkout
+          - live-checkout-rehearsal
       rule_date:
         description: Sri Lanka effective date for the disposable invoice rule (optional, YYYY-MM-DD)
         type: string
@@ -58,6 +59,21 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Install Stripe CLI for signed sandbox deliveries
+        if: inputs.invoice_case == 'live-checkout-rehearsal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=1.43.3
+          asset="stripe_${version}_linux_x86_64.tar.gz"
+          release="https://github.com/stripe/stripe-cli/releases/download/v${version}"
+          curl -fsSLo "$RUNNER_TEMP/$asset" "$release/$asset"
+          digest=$(gh api "repos/stripe/stripe-cli/releases/tags/v${version}" | jq -er --arg name "$asset" '.assets[] | select(.name==$name) | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" stripe
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Verify genuine renewal, issuer history and sandbox fixture cleanup
         env:
           MSSQL_TEST_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
@@ -68,6 +84,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/test-production-migrations-sqlserver.mjs | tee r5-lkr-renewal.txt
+          if [ "${{ inputs.invoice_case }}" = live-checkout-rehearsal ]; then
+            grep '^R5_LIVE_PATH_SANDBOX_PASS=' r5-lkr-renewal.txt | tail -1 | cut -d= -f2- |
+              jq -e '.minimumMinor>0 and .minimumMinor<150000 and .invoiceReconciled and .duplicateSuppressed and .openCheckoutExpired and .inFlightPaymentRecorded'
+            grep '^R5_LKR_CHECKOUT_PROVIDER_CLEANUP=' r5-lkr-renewal.txt | tail -1 | cut -d= -f2- |
+              jq -e '.providerCleanup and .priceCleanup'
+          fi
           if [ "${{ inputs.invoice_case }}" = one-dwelling-checkout ]; then
             grep -Eo 'R5_ROW39_CHECKOUT_RESULT=\{.*\}' r5-lkr-renewal.txt | tail -n 1 |
               sed 's/^R5_ROW39_CHECKOUT_RESULT=//' > r5-row39-checkout-summary.json

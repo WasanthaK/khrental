@@ -172,6 +172,18 @@ const inspectSandboxCollectors = async pool => {
   return {satisfied:Boolean(recordset[0].ready),detail:'Dated sandbox collector assignments, immutable history and billing-account binding'};
 };
 
+const inspectLiveCheckout = async pool => {
+  const result = await pool.request().query(`SELECT CASE WHEN
+    COL_LENGTH(N'dbo.management_live_release',N'checkout_open') IS NOT NULL
+    AND COL_LENGTH(N'dbo.management_live_orders',N'risk_hold') IS NOT NULL
+    AND COL_LENGTH(N'dbo.management_live_invoices',N'payment_intent_id') IS NOT NULL
+    AND COL_LENGTH(N'dbo.management_live_events',N'event_id') IS NOT NULL
+    AND EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.management_live_orders')
+      AND name='UX_management_live_order_active' AND is_unique=1 AND has_filter=1)
+    THEN 1 ELSE 0 END ready`);
+  return {satisfied:result.recordset[0].ready===1,detail:'Live order, invoice, event and open-order constraint'};
+};
+
 const inspectMarketTaxRules = async pool => {
   const {recordset} = await pool.request().query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.management_market_tax_rules',N'U') IS NOT NULL
@@ -638,6 +650,12 @@ const MIGRATIONS = [
     file:'migrations/20261128_02_market_tax_rules.sql',
     inspect:inspectMarketTaxRules,
     verify:async pool=>assertSatisfied(inspectMarketTaxRules(pool),'Market tax-rule schema verification failed.')
+  },
+  {
+    id:'20261201_01_lk_live_checkout',
+    file:'migrations/20261201_01_lk_live_checkout.sql',
+    inspect:inspectLiveCheckout,
+    verify:async pool=>assertSatisfied(inspectLiveCheckout(pool),'Live checkout schema verification failed.')
   }
 ];
 

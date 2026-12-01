@@ -1,3 +1,4 @@
+import {createLiveBillingWebhook} from './src/api/managementBilling/router.js';
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
@@ -103,6 +104,7 @@ async function createServer() {
   // R4 marketplace: public-safe availability projection; dual release-gate defaults 404.
   app.use('/api/public-listings', createPublicListingsRouter());
   // Stripe signatures cover the original bytes; this route must precede JSON/session middleware.
+  app.use('/api/management-billing/live/webhook', createLiveBillingWebhook());
   app.use('/api/management-billing/webhook', createManagementBillingWebhook());
   // Credential-gated, temporarily enabled read-only R3 ingress peer attestation.
   // Absent its one-time environment secret this route always responds 404.
