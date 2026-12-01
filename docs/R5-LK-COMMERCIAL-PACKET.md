@@ -2,7 +2,7 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-Rows 29, 34, 36, 38, 40 and 41 have recorded decisions. Row 42 is the remaining decision in this packet. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+All decision rows in this packet are recorded. The next checklist item is the controlled renter access request in row 43. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 
@@ -14,7 +14,7 @@ Rows 29, 34, 36, 38, 40 and 41 have recorded decisions. Row 42 is the remaining 
 | 38 | Finance and product owner | The owner approved the [monthly billing, correction and renewal notice terms](#38-approved-monthly-billing-terms) on 29 November 2026. |
 | 40 | Merchant account holder | [Owner confirmed.](#40-merchant-and-payout-capability) |
 | 41 | Privacy owner | [Closed by the privacy owner on 1 December 2026](#41-privacy-facts-and-proposed-notice-edits). |
-| 42 | Privacy owner | Approved retention, hold and backup schedule **ref ___**, approved by **___**, date **___**. Exceptions for the controlled test request or reference to those exceptions **___**. |
+| 42 | Privacy owner | [The privacy owner approved the retention schedule and controlled-request limits on 1 December 2026](#42-retention-schedule-and-controlled-request). |
 
 ### 29. Local price
 
@@ -71,19 +71,9 @@ Quixo Inc. (USA) — live LKR subscription collection and payout to the approved
 
 ### 42. Retention schedule and controlled request
 
-The entries below identify the trigger to review. The privacy owner supplies the approved duration, hold authority, responsible custodian and disposal method for each class in the referenced schedule. A blank duration requires a decision.
+**Owner decision, 1 December 2026.** The privacy owner approved the restricted Quixo LK Retention Schedule as drafted. It covers accounts and memberships, enquiries and applications, tenancy and rental financial records, platform billing, maintenance, notifications and security logs, and backups. The approved schedule specifies when each period starts, the responsible custodian, hold and release authority, disposal method, restoration controls and limits on the response to the test renter. The approval establishes the schedule. Implementation and any disposal are separate operational actions.
 
-| Data class | Proposed trigger or distinction | Approved period or policy reference |
-|---|---|---|
-| Account and organization memberships | Account closure and end of each membership can occur separately | ___ |
-| Enquiries, applications and attachments | Withdrawal, decision or transition to tenancy. Identify copies already shared | ___ |
-| Signed agreements, rent financials and deposits | Tenancy or settlement ends, subject to applicable recordkeeping and active disputes | ___ |
-| Quixo platform invoices, credits and tax evidence | Invoice, correction or fiscal period closes. Identify accounting and dispute holds | ___ |
-| Maintenance records and media | Request closes or related dispute is resolved | ___ |
-| Notifications and security logs | Delivery or security event. Distinguish message content from audit history | ___ |
-| Backups and replicas | Snapshot creation, expiry rotation and restore. Record how approved deletions are reapplied, including hold release | ___ |
-
-For row 43, QA will submit a controlled access request for a synthetic renter's own enquiry through the existing request channel. Verify identity and organization scope, retrieve the permitted record, apply the approved retention and disclosure exceptions, read back the outcome and capture a redacted completion reference. The privacy owner can identify a suitable existing test record and any applicable exception in the same reply. [Request runbook](QUIXO-STRIPE-B02-B03-READINESS.md#cm025-prepared-request-handling-runbook-operational-proof-pending)
+For row 43, QA will submit a controlled access request for a synthetic renter's own enquiry through the existing request channel. Verify identity and organization scope, retrieve the permitted record, apply the approved retention and disclosure exceptions, read back the outcome and capture a redacted completion reference. QA may select an owner-controlled test renter and its own synthetic enquiry in accordance with the approved schedule. [Request runbook](QUIXO-STRIPE-B02-B03-READINESS.md#cm025-prepared-request-handling-runbook-operational-proof-pending)
 
 ## Access delegates if needed
 
