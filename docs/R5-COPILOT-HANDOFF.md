@@ -4,7 +4,7 @@
 
 Work in `WasanthaK/khrental` from current `main`. The [45-row checklist](R5-LK-CLOSURE.md) owns scope, pass conditions and status. This handoff supplies the execution order. Read the [engineering rules](../PROJECT_RULES.md) and [fixture boundaries](R5-SELF-HANDOFF-20261115.md#execution-and-safety-boundaries). Keep accepted evidence and existing deferrals. Use existing credentials only through their authorized environment.
 
-**1 December execution checkpoint: 40 done, 5 remaining.** Rows 01–40 are closed and indexed in the checklist. Open IDs are exactly 41–45. Rows 41 and 42 require specific signed privacy decisions or supporting references; row 43 follows 42; row 44 follows completion of 01–43; row 45 requires the owner’s explicit scoped go and separate activation authorization. Live charging is off.
+**1 December execution checkpoint. 41 done, 4 remaining.** Rows 01–41 are closed. The next decision is the row 42 retention schedule. Row 43 follows approval of that schedule and its exceptions. Rows 44 and 45 require release review and separate activation authorization. Live charging is off.
 
 **Continue only the next ready checklist row.** The consolidated commercial packet has already been sent once; do not repeat it or infer a decision from an acknowledgment. Apply only specific signed answers, keep independent engineering work moving, and present the single final release decision only after rows 01–43 are passed and indexed.
 
@@ -65,7 +65,7 @@ Copilot prepares the actual wording, options and facts from the [country decisio
 | 36 | Approve the proposed before/after-expiry terms, or supply replacement wording **___**. | Show the existing proposal for reusing paid capacity, accrued overdue balances, treatment of an inactive gap, and payment before resuming paid access. |
 | 38 | Approved on 29 November. See [monthly billing terms](R5-LK-COMMERCIAL-PACKET.md#38-approved-monthly-billing-terms). | Use the approved wording to compare the checkout disclosure to the sandbox purchase in row 39. |
 | 40 | Owner confirmed. | See [merchant and payout capability](R5-LK-COMMERCIAL-PACKET.md#40-merchant-and-payout-capability). |
-| 41 | LK privacy facts and notice approved by **role/reference ___**, corrections **___**. | Prepare a facts sheet and any notice diff covering controller, purposes, contact, providers, locations and transfers. |
+| 41 | Closed by the privacy owner on 1 December 2026. | [Row 41 decision](R5-LK-COMMERCIAL-PACKET.md#41-privacy-facts-and-proposed-notice-edits). |
 | 42 | Retention/holds/backup schedule approved by **role/reference ___**, exceptions **___**. | Prepare the data-category table and proposed controlled request for 43. Use approved periods; leave unsupported periods visibly unresolved. |
 
 For prelaunch KH Rentals testing, QA has standing approval to select any existing owner-controlled numbered email alias (`+nnn`) with the role the scenario requires. QA can reuse these accounts across runs. The actual addresses and sign-in details belong in the private QA channel.
