@@ -45,6 +45,20 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
   const request=(...args)=>stripe.request(...args);
   const price=await provider.createPrice(pricingVersion);
   const minimum=await minimumTestAmount(stripe,operation);
+  console.log('R5_SANDBOX_LKR_MINIMUM='+JSON.stringify({currency:'LKR',minimumMinor:minimum,method:'card_authorization'}));
+  const collected=await request('POST','/v1/payment_intents',{amount:minimum,currency:'lkr',
+    payment_method_types:['card'],payment_method:'pm_card_visa',confirm:true,metadata:{quixo_test:operation}},
+  'quixo-min-collect-'+operation);
+  assert.equal(collected.livemode,false);
+  try{
+    assert.equal(collected.status,'succeeded');assert.equal(collected.amount_received,minimum);
+  }finally{
+    if(collected.amount_received>0){
+      const refund=await request('POST','/v1/refunds',{payment_intent:collected.id},'quixo-min-refund-'+operation);
+      assert.equal(refund.amount,collected.amount_received);assert.equal(refund.status,'succeeded');
+    }
+  }
+  console.log('R5_SANDBOX_LKR_CARD_CAPTURE='+JSON.stringify({minimumMinor:minimum,testCaptureAndRefund:true}));
   const coupon=await request('POST','/v1/coupons',{currency:'lkr',amount_off:baseMinor-minimum,duration:'once',
     max_redemptions:1,applies_to:{products:[BILLING_PRODUCT]},metadata:{quixo_test:operation}},'quixo-coupon-'+operation);
   let promo,listener;
@@ -58,7 +72,7 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
       request:(method,path,body,key)=>request(method,path,method==='POST'&&path==='/v1/checkout/sessions'?
         {...body,customer:provider.customer}:body,key)};
     const env={QUIXO_LK_LIVE_TENANT_ID:tenantId,MANAGEMENT_LK_LIVE_RECEIVER_ENABLED:'true',
-      STRIPE_LIVE_WEBHOOK_SECRET:'disposable-test-fixture',QUIXO_LK_LIVE_PROMOTION_ID:promo.id};
+      STRIPE_LIVE_WEBHOOK_SECRET:'disposable-test-fixture'};
     const service=createLiveCheckout({store,stripe:adapter,env});
     const handle=createLiveEventHandler({store,stripe:adapter});
     const params={tenantId,actorId,id:randomUUID(),inventoryHash:hash(await store.inventory(tenantId))};
@@ -73,11 +87,25 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
     // crossing a second rollback, with invoice.paid delivered before checkout.
     await store.read('UPDATE dbo.management_live_release SET checkout_open=1 WHERE tenant_id=@tenantId',{tenantId});
     assert.equal((await service.checkout(params)).requiresNewSession,true);
+    // Reserve the one-use promotion for the checkout that actually collects the test payment.
+    env.QUIXO_LK_LIVE_PROMOTION_ID=promo.id;
     const finalId=randomUUID();
     listener=await listenToSandboxDeliveries({workspace:tenantId,operation:finalId});
     const checkout=await service.checkout({...params,id:finalId});
-    await completeStripeTestCheckout(checkout.url);
     const read=(path,args)=>request('GET','/v1/'+path,args);
+    try{
+      await completeStripeTestCheckout(checkout.url);
+    }catch(error){
+      // A delayed redirect can show a validation notice after a successful submission.
+      // Consult this fixture's provider records before deciding the result. Never resubmit.
+      const current=await read('checkout/sessions/'+checkout.sessionId);
+      const payments=await read('payment_intents',{customer:provider.customer,limit:10});
+      const result=payments.data.map(payment=>({amount:payment.amount,status:payment.status,
+        error:payment.last_payment_error?.code??null,decline:payment.last_payment_error?.decline_code??null}));
+      console.log('R5_SANDBOX_CHECKOUT_READBACK='+JSON.stringify({amount:current.amount_total,status:current.status,
+        payment:current.payment_status,intents:result}));
+      if(current.status!=='complete'||current.payment_status!=='paid'){throw error;}
+    }
     let session;
     for(let i=0;i<25;i++){
       session=await read('checkout/sessions/'+checkout.sessionId);
