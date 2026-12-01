@@ -2,7 +2,7 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-All decision rows in this packet are recorded. The controlled renter access request is complete. The next checklist item is the Sri Lanka release decision in row 44. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+All decision rows in this packet are recorded. The controlled renter access request is complete. The release owner recorded HOLD for Sri Lanka paid activation in row 44. Live-payment preparation is authorized. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 

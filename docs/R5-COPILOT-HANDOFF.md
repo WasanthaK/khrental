@@ -4,7 +4,7 @@
 
 Work in `WasanthaK/khrental` from current `main`. The [45-row checklist](R5-LK-CLOSURE.md) owns scope, pass conditions and status. This handoff supplies the execution order. Read the [engineering rules](../PROJECT_RULES.md) and [fixture boundaries](R5-SELF-HANDOFF-20261115.md#execution-and-safety-boundaries). Keep accepted evidence and existing deferrals. Use existing credentials only through their authorized environment.
 
-**1 December execution checkpoint. 43 done, 2 remaining.** The controlled renter received the requested enquiry and status. The Sri Lanka release decision and activation are open.
+**1 December execution checkpoint.** Rows 01–43 passed. The owner recorded HOLD in row 44, accepted rollback ownership and authorized live-payment preparation. Row 45 remains blocked. Live charging is off.
 
 **Continue only the next ready checklist row.** The consolidated commercial packet has already been sent once; do not repeat it or infer a decision from an acknowledgment. Apply only specific signed answers, keep independent engineering work moving, and present the single final release decision only after rows 01–43 are passed and indexed.
 
@@ -75,6 +75,21 @@ For prelaunch KH Rentals testing, QA has standing approval to select any existin
 ## Final release reply — after rows 01–43
 
 The [closure checklist](R5-LK-CLOSURE.md) indexes the completed prerequisites for the release owner. The [verified deployment](https://github.com/WasanthaK/khrental/actions/runs/46685438317) served build `145f041e5e0eb4718e80297cbec98b81c28c20f3` on revision `0000563`.
+
+**Owner decision recorded on 1 December.** HOLD for Sri Lanka paid activation. The release owner retains rollback authority. A later go must identify the live scope, effective time and operator. The next authorized work is preparation.
+
+### Prepare the LK live payment settings
+
+Use the operator command in a secure shell. Its provider operations are GET requests to Stripe. It has no deployment or payment command.
+
+| Command | Inputs and result |
+| --- | --- |
+| `npm run billing:lk-live:prepare -- --price-draft` | Set `QUIXO_LK_LIVE_PRODUCT_ID` to the designated live management product. Prints a local price draft for LK v2, LKR 1,500 per dwelling per month. The service calculates the separate 2% excess at renewal under the approved rent rule. |
+| `npm run billing:lk-live:prepare -- --inspect` | Set `QUIXO_LK_LIVE_ACCOUNT_ID`, `QUIXO_LK_LIVE_PRODUCT_ID`, `QUIXO_LK_LIVE_PRICE_ID` and supply `STRIPE_LIVE_READ_ONLY_KEY` through a protected environment. Use a restricted live key with read access to the merchant, product and price. The command reports matches, charge/payout capability flags and the first missing or mismatched binding. It exits unsuccessfully on incomplete evidence. |
+| `npm run billing:lk-live:prepare -- --verify-delivery` | For a separately available fresh live delivery, supply the same expected account and restricted key with Events read access, plus the live endpoint secret in `STRIPE_LIVE_WEBHOOK_SECRET` and its Stripe-Signature header in `STRIPE_DELIVERY_SIGNATURE`. Pipe the exact raw body on stdin. This verifies the signature, time window, account and event against the provider without applying or acknowledging it. The serving application continues to accept sandbox events only. |
+| `npm run billing:lk-live:prepare -- --verify-first-invoice` | After a separately authorized first purchase, use the catalog inputs and read access for Checkout Sessions and Invoices. Set `QUIXO_LK_LIVE_CHECKOUT_ID`, `QUIXO_LK_LIVE_INVOICE_ID`, `QUIXO_LK_ORDER_WORKSPACE`, `QUIXO_LK_ORDER_OPERATION` and `QUIXO_LK_ORDER_QUANTITY` from the approved order. The command compares the completed checkout and first paid invoice for that workspace, customer and subscription against the approved price and dwelling count. It returns a redacted result. Ledger posting, entitlement checks and bank payout reconciliation remain separate. |
+
+A successful inspection verifies the specified live catalog only. Before activation the serving checkout and webhook must use isolated live billing records, reconcile invoices and entitlements with the designated merchant, and support stopping new paid enrolments while settling in-flight events. The Platform Administrator’s existing complimentary-access control applies to enrolled sandbox workspaces. A grant can expire on a date or continue until revoked. Existing subscription invoices and outstanding dues continue under their normal rules.
 
 Copilot supplies the 43 evidence links or an indexed checklist, tested SHA/serving revision, approved LK issuer, price version/currency, collector and redacted account reference, deployment scope, effective time, verification steps and named rollback owner. Only then present one reply for the release owner:
 
