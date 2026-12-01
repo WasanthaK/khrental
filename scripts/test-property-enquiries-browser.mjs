@@ -11,6 +11,23 @@ import {parseApplicationAction,nextApplication,applicationReceipt} from '../src/
 import {parseViewingAction,nextViewing,viewingReceipt} from '../src/api/enquiries/viewingContract.js';
 import {createPublicSignupVerificationLink} from '../src/api/auth/publicSignupVerificationEmail.js';
 
+async function checkWithdrawalHelp(page, checkboxSelector, expectedText) {
+  const help = await page.$eval(checkboxSelector, checkbox => {
+    const hint = document.getElementById(checkbox.getAttribute('aria-describedby'));
+    const submit = checkbox.form.querySelector('button[type="submit"]');
+    return {
+      text: hint?.innerText,
+      visible: Boolean(hint?.getBoundingClientRect().height),
+      beforeSubmit: Boolean(hint?.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING),
+      email: hint?.querySelector('a')?.getAttribute('href')
+    };
+  });
+  assert.ok(help.visible && help.beforeSubmit, 'Withdrawal instructions are visible before submission');
+  assert.match(help.text, /My enquiries/);
+  assert.match(help.text, expectedText);
+  assert.equal(help.email, 'mailto:support@quixo.online');
+}
+
 const listingId='11111111-1111-4111-8111-111111111111';
 const enquiryId='22222222-2222-4222-8222-222222222222';
 const fixtureAuth=`import {useEffect,useState} from 'react';
@@ -194,6 +211,7 @@ try {
   assert.equal(await page.$('.enquiry-compose .seeker-empty'),null);
   assert.equal(await page.$eval('#enquiry-message',e=>e.value),'','Never invent a customer message');
   assert.equal(await page.$eval('input[type="checkbox"]',e=>e.checked),false,'Consent stays explicit');
+  await checkWithdrawalHelp(page, '.enquiry-consent input', /owner may already have read your message/i);
   assert.ok(await page.$eval('#enquiry-message',e=>e.placeholder.includes('still available')));
   const designOutput=process.env.ENQUIRY_PROOF_DIR||'/tmp/quixo-enquiry-browser-proof';
   await fs.mkdir(designOutput,{recursive:true});
@@ -317,6 +335,15 @@ try {
   await ownerPage.waitForFunction(()=>document.body.innerText.includes('Viewing status: completed'));
   await page.bringToFront();await page.click('::-p-text(Refresh application)');
   await page.waitForSelector('input[type="date"]');
+  const applicationCheckbox = 'section[aria-label^="Application for"] input[type="checkbox"]';
+  await checkWithdrawalHelp(page, applicationCheckbox, /keeps a record of what was submitted/);
+  const applicationForm = await page.$('section[aria-label^="Application for"] form');
+  await applicationForm.screenshot({path:path.join(designOutput,'application-consent-desktop.png')});
+  await page.setViewport({width:390,height:844});
+  await checkWithdrawalHelp(page, applicationCheckbox, /keeps a record of what was submitted/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Application form fits mobile');
+  await applicationForm.screenshot({path:path.join(designOutput,'application-consent-mobile.png')});
+  await page.setViewport({width:1280,height:900});
   const appDate=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
   await page.$eval('input[type="date"]',(input,value)=>{
     // Picker/autofill input must update React state before other fields rerender.
@@ -336,6 +363,7 @@ try {
   await ownerPage.waitForFunction(()=>document.body.innerText.includes('Application status: needs information'));
   await page.bringToFront();await page.click('::-p-text(Refresh application)');
   await page.waitForSelector('::-p-text(Resubmit application)');
+  await checkWithdrawalHelp(page, applicationCheckbox, /keeps a record of what was submitted/);
   assert.equal(await page.$eval('section[aria-label^="Application for"] input[type="checkbox"]',e=>e.checked),false);
   await page.click('section[aria-label^="Application for"] input[type="checkbox"]');
   await page.click('::-p-text(Resubmit application)');

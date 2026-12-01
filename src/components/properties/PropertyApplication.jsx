@@ -77,7 +77,13 @@ const PropertyApplication=({enquiry,owner=false,call})=>{
       <textarea id={field+'-statement'} required maxLength={2000} value={draft.statement} disabled={busy}
         onChange={e=>change('statement',e.target.value)} className="block w-full border rounded p-2 min-h-24" />
       <label className="flex gap-2"><input type="checkbox" required checked={draft.consent} disabled={busy}
+        aria-describedby={field+'-consent-help'}
         onChange={e=>change('consent',e.target.checked)} />I agree to share this application with the property's owner workspace for rental review, linked to my verified enquiry identity.</label>
+      <p id={field+'-consent-help'} className="text-sm">
+        You can withdraw your application in My enquiries while it is submitted, awaiting more information or accepted for offer preparation.
+        {' '}For help withdrawing consent at any time, email <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a>.
+        {' '}Withdrawing the application keeps a record of what was submitted.
+      </p>
       <button type="submit" disabled={busy||!draft.consent||!draft.statement.trim()} className={button}>
         {application?'Resubmit application':'Submit application'}</button>
     </form>}
