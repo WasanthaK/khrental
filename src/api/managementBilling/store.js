@@ -1,3 +1,4 @@
+import {liveWorkspace} from './liveStripe.js';
 import {billingClock} from './clock.js';
 import crypto from 'node:crypto';
 import {resolveRegisteredPhoto,trustedPhotoOrigins} from '../publicListings/sourceImages.js';
@@ -9,12 +10,19 @@ import {BILLING_ACCOUNT, BILLING_PRICE, hash, problem, identifier, dwellingInven
 // read. Hold the account row through commit so revoke/reconciliation cannot
 // race a previously admitted write. Evaluate expiry using the database clock.
 export const assertManagementWrite = async ({tenantId, transaction, env = process.env}) => {
-  if (!managementWriteEnforced(tenantId, env)) {return;}
+  const live=liveWorkspace(tenantId,env);
+  if (!live&&!managementWriteEnforced(tenantId, env)) {return;}
   if (env.MANAGEMENT_BILLING_SCHEMA_READY !== 'true' || !(transaction instanceof sql.Transaction)) {
     throw problem(503, 'BILLING_ACCESS_UNAVAILABLE', 'Management access could not be verified. Try again later.');
   }
   const request = new sql.Request(transaction);
   request.input('tenantId', sql.UniqueIdentifier, tenantId);
+  if(live){
+    const result=await request.query(`SELECT id FROM dbo.management_live_orders WITH (UPDLOCK,HOLDLOCK)
+      WHERE tenant_id=@tenantId AND closed_at IS NULL AND risk_hold=0 AND paid_through>SYSUTCDATETIME()`);
+    if(!result.recordset.length){throw problem(403,'MANAGEMENT_READ_ONLY','A verified live payment is required for management.');}
+    return;
+  }
   const account = (await request.query(`SELECT *, SYSUTCDATETIME() AS entitlement_checked_at
     FROM dbo.management_billing_accounts WITH (UPDLOCK, HOLDLOCK)
     WHERE tenant_id=@tenantId`)).recordset[0];

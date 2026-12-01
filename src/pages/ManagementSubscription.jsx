@@ -51,6 +51,24 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
   const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
   const renewalDate=Number.isFinite(renewalTime)
     ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
+  if(data?.mode==='live'){
+    return <div className="mx-auto max-w-3xl space-y-4 p-5">
+      <h1 className="text-3xl font-semibold">Management subscription</h1>
+      <p>Issued by Quixo Inc. · Sri Lanka</p>
+      <p>{formatMinor(data.baseMinor,'LKR')} per dwelling per month. {data.inventoryQuantity} managed dwellings.
+        Renewals include 2% of each dwelling’s agreed monthly rent above LKR 25,000. The current fee carries no VAT or withholding.</p>
+      <p>Removing a dwelling takes effect at renewal. The current month is payable in full. Existing owners receive at least 30 days’ notice of a renewal price change.</p>
+      {data.status==='pending'&&data.checkoutOpen&&<p>First invoice <strong>{formatMinor(data.firstTotalMinor,'LKR')}</strong>
+        {data.discountMinor>0&&<> after a one-time discount of {formatMinor(data.discountMinor,'LKR')}</>}.</p>}
+      <p>Subscription status: {data.status.replaceAll('_',' ')}.</p>
+      {data.checkoutOpen&&data.status!=='active'&&data.status!=='review_required'?
+        <button className={button} disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
+        !data.checkoutOpen&&<p>New paid subscriptions are on hold.</p>}
+      {(error||notice)&&<p role="status">{error||notice}</p>}
+      {data.invoices.map(row=><p key={row.invoice_id}>Paid {formatMinor(Number(row.paid_minor),'LKR')} · {row.invoice_id}</p>)}
+      <button className={button} onClick={onReload} disabled={busy}>Refresh billing status</button>
+    </div>;
+  }
   return <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
   <header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">A monthly subscription for the dwellings your organization manages.</p></header>
   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Sandbox test · No live charging</strong><p className="mt-1">This test does not change your workspace’s existing access. Rent, deposits and renter documents are separate from this subscription.</p></div>

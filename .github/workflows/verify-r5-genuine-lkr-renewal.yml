@@ -15,6 +15,7 @@ on:
           - mixed-rents
           - one-vacant-dwelling
           - one-dwelling-checkout
+          - live-checkout-rehearsal
       rule_date:
         description: Sri Lanka effective date for the disposable invoice rule (optional, YYYY-MM-DD)
         type: string
@@ -68,6 +69,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/test-production-migrations-sqlserver.mjs | tee r5-lkr-renewal.txt
+          if [ "${{ inputs.invoice_case }}" = live-checkout-rehearsal ]; then
+            grep '^R5_LIVE_PATH_SANDBOX_PASS=' r5-lkr-renewal.txt | tail -1 | cut -d= -f2- |
+              jq -e '.minimumMinor>0 and .minimumMinor<150000 and .invoiceReconciled and .duplicateSuppressed and .openCheckoutExpired and .inFlightPaymentRecorded'
+            grep '^R5_LKR_CHECKOUT_PROVIDER_CLEANUP=' r5-lkr-renewal.txt | tail -1 | cut -d= -f2- |
+              jq -e '.providerCleanup and .priceCleanup'
+          fi
           if [ "${{ inputs.invoice_case }}" = one-dwelling-checkout ]; then
             grep -Eo 'R5_ROW39_CHECKOUT_RESULT=\{.*\}' r5-lkr-renewal.txt | tail -n 1 |
               sed 's/^R5_ROW39_CHECKOUT_RESULT=//' > r5-row39-checkout-summary.json

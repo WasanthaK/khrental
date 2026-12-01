@@ -2,20 +2,9 @@ import { pathToFileURL } from 'node:url';
 import { verifyLiveStripeDelivery } from '../src/api/managementBilling/contract.js';
 import { invoiceSubscription, objectId } from '../src/api/managementBilling/stripe.js';
 
-// LK v2 is the approved Quixo pricing version. It is not a Stripe price ID.
-const pricingVersion = '1c9d8644-091e-4a9d-8392-fd430dcac691';
-const baseMinor = 150000;
+import { pricingVersion, baseMinor, matchesBasePrice } from '../src/api/managementBilling/liveCatalog.js';
+
 const api = 'https://api.stripe.com/v1/';
-
-function matchesBasePrice(price, productId) {
-  return price?.object === 'price' && price.livemode === true && price.active === true &&
-    price.product === productId && price.currency === 'lkr' && price.unit_amount === baseMinor &&
-    price.type === 'recurring' && price.billing_scheme === 'per_unit' && !price.transform_quantity &&
-    price.recurring?.interval === 'month' && price.recurring.interval_count === 1 &&
-    price.recurring.usage_type === 'licensed' && !price.recurring.trial_period_days &&
-    price.metadata?.market === 'LK' && price.metadata.pricing_version === pricingVersion;
-}
-
 // The operator tool only reads specific, validated resource IDs on Stripe.
 async function readStripe(key, resource, fetchImpl) {
   const response = await fetchImpl(api + resource, {

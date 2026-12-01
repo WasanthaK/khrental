@@ -1,3 +1,4 @@
+import {verifyLivePathWithSandbox} from './test-lk-live-checkout.mjs';
 import {withSandboxLkrCheckout,withSandboxLkrCycle} from './test-sandbox-lkr-cycle.mjs';
 import {verifyLocalRenewal} from './test-local-renewal.mjs';
 import {verifyLocalCheckout} from './test-local-checkout.mjs';
@@ -106,7 +107,8 @@ export const verifyManagementBilling=async pool=>{
     /Approved tax-rule history is immutable/);
   console.log('PASS: effective-dated disabled/enabled tax switches and immutable approved history');
   const operation=process.env.R5_LKR_SANDBOX_OPERATION;
-  const scenario=process.env.R5_LKR_INVOICE_CASE || 'mixed-rents';
+  const liveCase=process.env.R5_LKR_INVOICE_CASE==='live-checkout-rehearsal';
+  const scenario=liveCase?'one-dwelling-checkout':process.env.R5_LKR_INVOICE_CASE || 'mixed-rents';
   assert.ok(['mixed-rents','one-vacant-dwelling','one-dwelling-checkout'].includes(scenario));
   const cases=[
     {name:'mixed-rents',rents:[null,25000,100000,25000.25,25000.25,25000.24],baseMinor:10000,
@@ -117,14 +119,15 @@ export const verifyManagementBilling=async pool=>{
   // Only the row 39 scenario exercises the reviewed recovery-backed Checkout.
   // Keep earlier legacy-path migration assertions on their original default-off store.
   const recoveryStore=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
+  await pool.request().batch(fs.readFileSync('migrations/20261201_01_lk_live_checkout.sql','utf8'));
   for(const fixture of cases){
     await verifyLocalWorkspaceFee(fixture.name==='one-dwelling-checkout'?recoveryStore:store,
-      actor.id,fixture,scenario===fixture.name ? operation : undefined);
+      actor.id,fixture,scenario===fixture.name ? operation : undefined,liveCase);
   }
   await verifyPricePublicationRecovery(store,actor.id);
 };
 
-async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
+async function verifyLocalWorkspaceFee(store,actorId,fixture,operation,liveCase) {
   const tenantId=crypto.randomUUID();
   const fixtureRents=fixture.rents;
   const homes=fixtureRents.map(()=>crypto.randomUUID());
@@ -211,6 +214,9 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation) {
     if(operation){
       if (fixture.name === 'one-dwelling-checkout') {
         await withSandboxLkrCheckout(operation, async provider => {
+          if(liveCase){
+            return verifyLivePathWithSandbox({store,tenantId,actorId,provider,operation});
+          }
           await store.read(`INSERT dbo.management_market_issuer_assignments(market,issuer_id,effective_at_utc,approval_reference)
             SELECT 'LK',id,DATEADD(day,-1,SYSUTCDATETIME()),'Disposable row 39 checkout fixture'
             FROM dbo.management_invoice_issuers WHERE country_code='US' AND legal_name='Quixo Inc.'`);

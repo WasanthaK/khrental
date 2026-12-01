@@ -46,13 +46,13 @@ export function localMarketFee(rules,inventory,agreements) {
   return {currency:rules.billingCurrency,quantity:lines.length,monthlyTotalMinor:Number(total),lines,taxIncluded:false};
 }
 
-export async function workspaceFee(store,q,{rules,versionId,tenantId}) {
+export async function workspaceFee(store,q,{rules,versionId,tenantId,live=false}) {
   if(versionId) {
     const [version]=await q('SELECT rules_json FROM dbo.management_pricing_versions WHERE id=@versionId',{versionId});
     if(!version){throw problem(404,'BILLING_PRICING_NOT_FOUND','Pricing version not found.');}
     rules=parsePricing(JSON.parse(version.rules_json));
   }
-  const [tenant]=await q("SELECT id FROM dbo.tenants WHERE id=@tenantId AND [plan]='development-testing' AND status='active'",{tenantId});
+  const [tenant]=await q("SELECT id FROM dbo.tenants WHERE id=@tenantId AND status='active'"+(live?"":" AND [plan]='development-testing'"),{tenantId});
   if (!tenant){throw problem(404,'BILLING_TEST_WORKSPACE_REQUIRED','Choose an active sandbox workspace.');}
   const inventory=await store.inventory(tenantId,q);
   const properties=await q('SELECT id,country_code FROM dbo.properties WHERE tenant_id=@tenantId',{tenantId});
