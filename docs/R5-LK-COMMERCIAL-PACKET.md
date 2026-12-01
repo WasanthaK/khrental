@@ -2,7 +2,7 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-All decision rows in this packet are recorded. The next checklist item is the controlled renter access request in row 43. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+All decision rows in this packet are recorded. The controlled renter access request is complete. The next checklist item is the Sri Lanka release decision in row 44. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 
@@ -73,7 +73,7 @@ Quixo Inc. (USA) — live LKR subscription collection and payout to the approved
 
 **Owner decision, 1 December 2026.** The privacy owner approved the restricted Quixo LK Retention Schedule as drafted. It covers accounts and memberships, enquiries and applications, tenancy and rental financial records, platform billing, maintenance, notifications and security logs, and backups. The approved schedule specifies when each period starts, the responsible custodian, hold and release authority, disposal method, restoration controls and limits on the response to the test renter. The approval establishes the schedule. Implementation and any disposal are separate operational actions.
 
-For row 43, QA will submit a controlled access request for a synthetic renter's own enquiry through the existing request channel. Verify identity and organization scope, retrieve the permitted record, apply the approved retention and disclosure exceptions, read back the outcome and capture a redacted completion reference. QA may select an owner-controlled test renter and its own synthetic enquiry in accordance with the approved schedule. [Request runbook](QUIXO-STRIPE-B02-B03-READINESS.md#cm025-prepared-request-handling-runbook-operational-proof-pending)
+Row 43 closed on 1 December 2026. The restricted case records identity and organization verification, the authenticated readback, the scoped response and recipient confirmation. [Closure checklist](R5-LK-CLOSURE.md).
 
 ## Access delegates if needed
 

@@ -4,7 +4,7 @@
 
 Work in `WasanthaK/khrental` from current `main`. The [45-row checklist](R5-LK-CLOSURE.md) owns scope, pass conditions and status. This handoff supplies the execution order. Read the [engineering rules](../PROJECT_RULES.md) and [fixture boundaries](R5-SELF-HANDOFF-20261115.md#execution-and-safety-boundaries). Keep accepted evidence and existing deferrals. Use existing credentials only through their authorized environment.
 
-**1 December execution checkpoint. 42 done, 3 remaining.** Rows 01–42 are closed. Run row 43 using the approved retention schedule and disclosure limits. Rows 44 and 45 require release review and separate activation authorization. Live charging is off.
+**1 December execution checkpoint. 43 done, 2 remaining.** The controlled renter received the requested enquiry and status. The Sri Lanka release decision and activation are open.
 
 **Continue only the next ready checklist row.** The consolidated commercial packet has already been sent once; do not repeat it or infer a decision from an acknowledgment. Apply only specific signed answers, keep independent engineering work moving, and present the single final release decision only after rows 01–43 are passed and indexed.
 
@@ -73,6 +73,8 @@ For prelaunch KH Rentals testing, QA has standing approval to select any existin
 **Access exceptions, only if actually missing.** In the same packet include the exact sandbox workflow/environment requiring its authorized operator (row 01), the authorized sandbox platform admin (02/31/32/33), a controlled mailbox holder for one redacted receipt (25), or an existing test account and permitted sign-in method (26). Prefer a delegate or a pre-existing authorized QA account. Ask for a reference or a named holder, never a password, token or MFA code in the tracker. An owner can nominate a delegate for the receipt and routine run approvals. A later external provider refusal or mandatory access approval may require follow-up. Track it once rather than repeatedly requesting the same action.
 
 ## Final release reply — after rows 01–43
+
+The [closure checklist](R5-LK-CLOSURE.md) indexes the completed prerequisites for the release owner. The [verified deployment](https://github.com/WasanthaK/khrental/actions/runs/46685438317) served build `145f041e5e0eb4718e80297cbec98b81c28c20f3` on revision `0000563`.
 
 Copilot supplies the 43 evidence links or an indexed checklist, tested SHA/serving revision, approved LK issuer, price version/currency, collector and redacted account reference, deployment scope, effective time, verification steps and named rollback owner. Only then present one reply for the release owner:
 
