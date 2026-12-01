@@ -2,18 +2,18 @@
 
 **For Wasantha, Finance, the merchant account holder and the privacy owner · 27 November 2026**
 
-Rows 29, 36, 38 and 40 record the base fee, reactivation, monthly billing terms and merchant confirmation. Return each of the three outstanding decisions as its reference becomes available. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
+Rows 29, 34, 36, 38, 40 and 41 have recorded decisions. Row 42 is the remaining decision in this packet. Each responsible role can approve its own line by reference to an existing restricted record. If a provider or adviser is still reviewing a decision, give the pending reference and the responsible role so engineering can continue. Keep account identifiers, bank information, customer records, credentials and identity documents in their existing restricted systems.
 
 ## Reply form
 
 | Row | Responsible role | Reply |
 |---|---|---|
 | 29 | Product owner / country admin | The owner approved **Rs 1,500 per managed dwelling per month** on 27 November. The country admin sets the effective date at publication. |
-| 34 | Finance or tax adviser | Signed LK platform-fee tax instruction **ref ___**, **effective ___**, approved by **___**. The rule sheet below is completed in that record. |
+| 34 | Finance or tax adviser | Decision on file in the restricted row 34 record. See the [closure checklist](R5-LK-CLOSURE.md). |
 | 36 | Product owner | Wasantha Weerakoone approved §36 as written on 28 November 2026. |
 | 38 | Finance and product owner | The owner approved the [monthly billing, correction and renewal notice terms](#38-approved-monthly-billing-terms) on 29 November 2026. |
 | 40 | Merchant account holder | [Owner confirmed.](#40-merchant-and-payout-capability) |
-| 41 | Privacy owner | Approved LK processing facts, provider/transfer record and customer notice text **ref ___**, approved by **___**, date **___**. Required notice edits or approval of existing text **___**. |
+| 41 | Privacy owner | [Closed by the privacy owner on 1 December 2026](#41-privacy-facts-and-proposed-notice-edits). |
 | 42 | Privacy owner | Approved retention, hold and backup schedule **ref ___**, approved by **___**, date **___**. Exceptions for the controlled test request or reference to those exceptions **___**. |
 
 ### 29. Local price
@@ -58,9 +58,9 @@ Quixo Inc. (USA) — live LKR subscription collection and payout to the approved
 
 ### 41. Privacy facts and proposed notice edits
 
-The published notice names Quixo, Inc. as software provider and gives **support@quixo.online** as the privacy contact. Its purposes include sign-in, subscription administration, security, rental enquiries, agreements and rental administration. For review, Quixo determines account, billing and security purposes. Property organizations determine their rental purposes, with Quixo processing rental information under applicable instructions. Confirm roles, ground for each purpose, necessary versus optional data, recipients and the relevant contracts. [Published notice source](../marketing/privacy/index.html)
+**Owner decision, 1 December 2026.** The privacy owner directed closure of row 41 on the current evidence. The restricted Quixo.homes Sri Lanka provider and transfer register records the decision, the scope of the provider statements and the outstanding details. The published privacy notice covers renter information for agreements and disclosure required by law. The deployed enquiry and application forms explain withdrawal before submission. [Published notice](https://quixo.homes/privacy/) · [Deployed renter notices](https://github.com/WasanthaK/khrental/pull/854)
 
-| Processing | Integration identified in the code | Account-specific facts the privacy owner supplies |
+| Processing | Integration identified in the code | Account-specific facts covered by the review |
 |---|---|---|
 | Service, SQL, logs and backups | Microsoft Azure | Resource, log and backup regions, support access, provider agreement and transfer safeguard |
 | Uploaded files | Cloudflare R2 | Bucket and replication locations, access and transfer terms |
@@ -68,8 +68,6 @@ The published notice names Quixo, Inc. as software provider and gives **support@
 | Notifications | SendGrid | Message and log locations, tracking settings and transfer terms |
 | Platform billing | Stripe | Merchant and service roles, hosted payment and invoice data locations, provider and transfer terms |
 | Device and session storage | Browser storage and app sessions | Purposes, lifetimes and server-side recipients |
-
-The proposed LK notice addition reads “Quixo, Inc. handles account access, subscription billing and service security on [approved grounds]. Your property organization directs rental administration under [confirmed arrangement]. We use [approved services] for hosting, storage, signing, email and billing. Relevant information is processed in [verified locations], with [approved transfer arrangements]. Contact support@quixo.online for a request concerning Quixo Homes and identify the relevant organization.” The privacy owner can approve different wording or reference a reviewed notice covering these facts. Publish edits only with verified fields.
 
 ### 42. Retention schedule and controlled request
 
