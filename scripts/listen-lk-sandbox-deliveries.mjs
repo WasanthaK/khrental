@@ -29,7 +29,7 @@ export async function listenToSandboxDeliveries({workspace,operation}){
     'http://127.0.0.1:'+server.address().port+'/events'],{env:{...process.env,STRIPE_API_KEY:key},stdio:['ignore','pipe','pipe']});
   let tail='';
   const parse=chunk=>{if(secret){return;}tail=(tail+chunk.toString()).slice(-2048);
-    const match=tail.match(/\b(whsec_[a-zA-Z0-9]+)(?:\s|\u001b)/);if(match){secret=match[1];tail='';}};
+    const match=tail.match(/\b(whsec_[a-zA-Z0-9]+)(?=[^a-zA-Z0-9_])/);if(match){secret=match[1];tail='';}};
   child.stdout.on('data',parse);child.stderr.on('data',parse);
   child.on('exit',()=>{exited=true;});child.on('error',()=>{exited=true;});
   const stop=async()=>{child.kill('SIGTERM');server.closeAllConnections();await new Promise(r=>server.close(r));};
