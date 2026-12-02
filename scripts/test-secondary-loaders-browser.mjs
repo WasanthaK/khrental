@@ -7,8 +7,14 @@ import react from '@vitejs/plugin-react';
 import puppeteer from 'puppeteer';
 const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const auth=`import React,{createContext,useContext} from 'react';export const FixtureAuth=createContext(null);export const useAuth=()=>useContext(FixtureAuth);`;
-const entry=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter,Routes,Route,useNavigate} from 'react-router-dom';import {FixtureAuth} from 'virtual:fixture-auth';import PropertyForm from '/src/pages/PropertyForm.jsx';import MaintenanceDetails from '/src/pages/MaintenanceDetails.jsx';import {Toaster} from 'react-hot-toast';import '/src/index.css';
-function Fixture(){const navigate=useNavigate();const [tenant,setTenant]=useState('tenant-a');useEffect(()=>{window.fixtureControls={navigate,setTenant};},[navigate]);return <FixtureAuth.Provider value={{user:{id:'synthetic-actor',role:'admin'},activeTenantId:tenant,membership:{role:'admin',status:'active'},hasPermission:()=>false}}><Toaster/><Routes><Route path="/property/:id" element={<PropertyForm/>}/><Route path="/maintenance/:id" element={<MaintenanceDetails/>}/><Route path="*" element={<p>Fixture home</p>}/></Routes></FixtureAuth.Provider>;}createRoot(document.getElementById('root')).render(<BrowserRouter><Fixture/></BrowserRouter>);`;
+const entry=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter,Routes,Route,useNavigate} from 'react-router-dom';import {FixtureAuth} from 'virtual:fixture-auth';import Unauthorized from '/src/pages/Unauthorized.jsx';import PropertyForm from '/src/pages/PropertyForm.jsx';import MaintenanceDetails from '/src/pages/MaintenanceDetails.jsx';import {Toaster} from 'react-hot-toast';import '/src/index.css';
+function UnlinkedAccount() {
+  const [user, setUser] = useState({id:'fixture-unlinked',role:'authenticated'});
+  return <FixtureAuth.Provider value={{user,logout:async()=>{setUser(null);window.fixtureSignedOut=true;}}}>
+    <Unauthorized/>
+  </FixtureAuth.Provider>;
+}
+function Fixture(){const navigate=useNavigate();const [tenant,setTenant]=useState('tenant-a');useEffect(()=>{window.fixtureControls={navigate,setTenant};},[navigate]);return <FixtureAuth.Provider value={{user:{id:'synthetic-actor',role:'admin'},activeTenantId:tenant,membership:{role:'admin',status:'active'},hasPermission:()=>false}}><Toaster/><Routes><Route path="/unauthorized" element={<UnlinkedAccount/>}/><Route path="/login" element={<p>Fixture sign-in</p>}/><Route path="/property/:id" element={<PropertyForm/>}/><Route path="/maintenance/:id" element={<MaintenanceDetails/>}/><Route path="*" element={<p>Fixture home</p>}/></Routes></FixtureAuth.Provider>;}createRoot(document.getElementById('root')).render(<BrowserRouter><Fixture/></BrowserRouter>);`;
 let vite,server,browser,page;
 const errors=[];
 try{
@@ -83,6 +89,13 @@ try{
  assert.match(await page.evaluate(()=>document.body.innerText),/Demo author/);
  for(const width of [390,1440]){await page.setViewport({width,height:1000});await page.screenshot({path:'r5-browser-proof/maintenance-comments-'+width+'.png',fullPage:true});}
  console.log('MAINTENANCE_COMMENTS_BROWSER=PASS failed_read_no_fabricated_history retry_persisted_author desktop_mobile');
+ // An unlinked session must have an exit even when Home also resolves to Access Denied.
+ await page.goto(origin+'/unauthorized',{waitUntil:'networkidle0'});
+ const signOut = await page.waitForSelector('button::-p-text(Sign out)');
+ await signOut.click();
+ await page.waitForFunction(()=>location.pathname==='/login' && document.body.innerText.includes('Fixture sign-in'));
+ assert.equal(await page.evaluate(()=>window.fixtureSignedOut),true,'The denial page signs out the current account');
+ console.log('UNLINKED_SIGN_OUT_BROWSER=PASS');
  assert.deepEqual(errors,[]);console.log('SECONDARY_LOADERS_BROWSER=PASS real_pages real_clients route_abort tenant_reset stale_success_denied unmount_abort synthetic_reads_only');
 }catch(error){
  if(page){console.error('FIXTURE_STATE',await page.evaluate(()=>({text:document.body.innerText.slice(0,600),pending:window.pendingFixtureReads?.map(r=>({path:r.path,hasSignal:r.hasSignal,aborted:r.aborted}))})).catch(()=>null));await page.screenshot({path:'r5-browser-proof/secondary-failure.png',fullPage:true}).catch(()=>{});}
