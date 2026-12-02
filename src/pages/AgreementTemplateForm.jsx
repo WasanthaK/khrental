@@ -8,7 +8,7 @@ import { createTemplate, getTemplate, updateTemplate } from '../services/agreeme
 // UI Components
 import RichTextEditor from '../components/common/RichTextEditor';
 
-const AgreementTemplateForm = () => {
+const AgreementTemplateForm = ({ readOnly = false }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const isEditMode = !!id;
@@ -470,6 +470,19 @@ const AgreementTemplateForm = () => {
     );
   }
   
+  if (readOnly) {
+    return (
+      <section className="mx-auto max-w-4xl space-y-4 px-4 py-8">
+        <button type="button" className="text-blue-700" onClick={() => navigate('/dashboard/agreements/templates')}>Back to templates</button>
+        <h1 className="text-2xl font-bold">{formData.name || 'Agreement template'}</h1>
+        {error ? <p role="alert">{error}</p> : <>
+          <p className="text-sm text-gray-600">{formData.language} · Version {formData.version}</p>
+          <article className="prose max-w-none" dangerouslySetInnerHTML={{ __html: sanitizeHtml(formData.content) }} />
+        </>}
+      </section>
+    );
+  }
+
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
       {/* Header Section */}

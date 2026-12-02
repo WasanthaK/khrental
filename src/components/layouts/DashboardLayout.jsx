@@ -6,7 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import usePlatformAdminStatus from '../../hooks/usePlatformAdminStatus';
 import { getPortalLabel } from '../../utils/accessPolicy.js';
 import { isAdministrator } from '../../utils/accessModel.js';
-import { isPropertyEnquiriesEnabled } from '../../utils/env.js';
+import { isPropertyEnquiriesEnabled, isPublicSeekerLandingEnabled } from '../../utils/env.js';
 import {
   WORKSPACE_SECTIONS,
   canAccessWorkspaceSection,
@@ -153,7 +153,7 @@ const DashboardLayout = () => {
 
       <div className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 sm:py-4">
         <nav className="space-y-1">
-          {isPropertyEnquiriesEnabled() && <NavLink to="/seeker?purpose=rental" className={getNavLinkClass}>Find a place</NavLink>}
+          {isPropertyEnquiriesEnabled() && isPublicSeekerLandingEnabled() && <NavLink to="/seeker?purpose=rental" className={getNavLinkClass}>Find a place</NavLink>}
           {showTenantWorkspace && (
             <NavLink to="/dashboard" end className={getNavLinkClass}>
               Dashboard
@@ -221,17 +221,9 @@ const DashboardLayout = () => {
                     All Invoices
                   </NavLink>
                   {showInvoiceManagement && (
-                    <>
-                      <NavLink to="/dashboard/invoices/dashboard" className={getDropdownItemClass}>
-                        Invoice Dashboard
-                      </NavLink>
-                      <NavLink to="/dashboard/invoices/generate" className={getDropdownItemClass}>
-                        Generate Invoices
-                      </NavLink>
-                      <NavLink to="/dashboard/invoices/batch-generate" className={getDropdownItemClass}>
-                        Batch Generate
-                      </NavLink>
-                    </>
+                    <NavLink to="/dashboard/invoices/batch-generate" className={getDropdownItemClass}>
+                      Generate invoices
+                    </NavLink>
                   )}
                 </div>
               )}

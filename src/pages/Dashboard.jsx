@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchData } from '../services/platformClient';
 import { fetchAppUsers } from '../services/appUserService';
-import { formatCurrency, formatDate } from '../utils/helpers';
+import { formatInvoiceTotal } from '../utils/helpers';
+import { formatInvoiceDate } from '../utils/invoiceDate.js';
+import { invoiceHeading } from '../utils/invoiceReference.js';
 import { INVOICE_STATUS } from '../utils/constants';
 import { useAuth } from '../hooks/useAuth';
 import { PERMISSIONS, hasPermission } from '../utils/permissions';
@@ -63,7 +65,8 @@ const Dashboard = () => {
           canViewTeam ? fetchAppUsers() : Promise.resolve([])
         ]);
         const recent = await read(canViewInvoices, {
-          table: 'invoices', order: { column: 'createdAt', ascending: false }, limit: 5
+          table: 'invoices', select: '*, app_users!renteeid(name)',
+          order: { column: 'createdat', ascending: false }, limit: 5
         });
         if (cancelled) { return; }
         const invoiceRows = invoices.data || [];
@@ -364,7 +367,7 @@ const Dashboard = () => {
                   <Link to={`/dashboard/invoices/${invoice.id}`} key={invoice.id} className="block">
                     <div className="bg-white rounded-xl shadow-sm p-4 border border-gray-100 hover:shadow-md transition-shadow">
                       <div className="flex justify-between">
-                        <span className="text-sm font-medium">#{invoice.id.substring(0, 8)}</span>
+                        <span className="text-sm font-medium">{invoiceHeading(invoice)}</span>
                         <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getStatusBadgeColor(invoice.status)}`}>
                           {invoice.status}
                         </span>
@@ -372,15 +375,15 @@ const Dashboard = () => {
                       <div className="mt-2">
                         <div className="flex justify-between">
                           <span className="text-gray-500 text-sm">Rentee:</span>
-                          <span className="text-sm font-medium">{invoice.renteeName || 'N/A'}</span>
+                          <span className="text-sm font-medium">{invoice.app_users?.name || 'Renter not recorded'}</span>
                         </div>
                         <div className="flex justify-between mt-1">
                           <span className="text-gray-500 text-sm">Amount:</span>
-                          <span className="text-sm font-medium">{formatCurrency(invoice.totalAmount)}</span>
+                          <span className="text-sm font-medium">{formatInvoiceTotal(invoice)}</span>
                         </div>
                         <div className="flex justify-between mt-1">
                           <span className="text-gray-500 text-sm">Date:</span>
-                          <span className="text-sm">{formatDate(invoice.createdAt)}</span>
+                          <span className="text-sm">{formatInvoiceDate(invoice.issued_at || invoice.createdat) || 'Date not recorded'}</span>
                         </div>
                       </div>
                     </div>

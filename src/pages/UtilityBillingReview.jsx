@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { Box, Button, Card, CardContent, CircularProgress, Container, Divider, FormControl, Grid, InputLabel, MenuItem, Paper, Select, Snackbar, Typography, Alert, Tooltip, IconButton, TextField } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { FiCheckCircle, FiXCircle, FiFilter, FiImage, FiActivity, FiEdit, FiSave } from 'react-icons/fi';
@@ -6,15 +6,30 @@ import { useNavigate } from 'react-router-dom';
 import { fetchReadings, calculateUtilityAmount } from '../services/utilityBillingService';
 import { transitionUtilityReading, editPendingUtilityReading } from '../services/utilityReviewClient';
 import { UTILITY_TYPES } from '../utils/constants';
+import { utilityReadingStatus } from '../utils/utilityReadingStatus.js';
 import ImageViewer from '../components/common/ImageViewer';
+
+const readingStatuses = {
+  pending: ['Pending', 'bg-yellow-100 text-yellow-800'],
+  approved: ['Approved', 'bg-green-100 text-green-800'],
+  pending_invoice: ['Awaiting invoice', 'bg-blue-100 text-blue-800'],
+  completed: ['Processed', 'bg-blue-100 text-blue-800'],
+  invoiced: ['Invoiced', 'bg-purple-100 text-purple-800'],
+  verified: ['Verified', 'bg-indigo-100 text-indigo-800'],
+  rejected: ['Rejected', 'bg-red-100 text-red-800'],
+  disputed: ['Disputed', 'bg-gray-100 text-gray-800'],
+  cancelled: ['Cancelled', 'bg-gray-100 text-gray-800']
+};
 
 const UtilityBillingReview = () => {
   useTheme();
   useNavigate();
 
-  const [readings, setReadings] = useState([]);
+  const [loadedReadings, setReadings] = useState([]);
+  const latestRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('pending'); // Default to pending
+  const readings = filter === 'all' ? loadedReadings : loadedReadings.filter(reading => utilityReadingStatus(reading) === filter);
   const [utilityTypeFilter, setUtilityTypeFilter] = useState('');
   const [selectedImage, setSelectedImage] = useState(null);
   const [showImageViewer, setShowImageViewer] = useState(false);
@@ -31,66 +46,27 @@ const UtilityBillingReview = () => {
   const [editedPreviousValue, setEditedPreviousValue] = useState('');
 
   const loadReadings = useCallback(async () => {
+    const request = ++latestRequest.current;
+    setLoading(true);
     try {
-      setLoading(true);
-
-      let statusFilter = null;
-      let billingStatusFilter = null;
-
-      // Set filters based on selected filter
-      if (filter === 'pending') {
-        statusFilter = 'pending';
-      } else if (filter === 'approved') {
-        statusFilter = 'approved';
-      } else if (filter === 'completed') {
-        billingStatusFilter = 'pending_invoice';
-      } else if (filter === 'rejected') {
-        // For rejected, we need to check both status and billing_status columns,
-        // but let's focus on billing_status since that's where we're storing it
-        billingStatusFilter = 'rejected';
-      } else if (filter === 'billed') {
-        billingStatusFilter = 'invoiced';
-      }
-
-      const options = {
-        status: statusFilter,
-        billingStatus: billingStatusFilter,
-        utilityType: utilityTypeFilter || undefined
-      };
-
-      console.log('Fetching readings with options:', options);
-
-      const { data, error } = await fetchReadings(options);
-
-      if (error) {
-        throw error;
-      }
-
-      // Additional client-side filtering for effective_status in billing_data
-      let filteredData = data;
-
-      if (filter === 'rejected' && data) {
-        // Also include readings where billing_data.effective_status is 'rejected'
-        filteredData = data.filter(reading =>
-          reading.billing_status === 'rejected' || 
-          reading.billing_data?.effective_status === 'rejected' ||
-          reading.status === 'rejected'
-        );
-      }
-
-      setReadings(filteredData || []);
-
+      const { data, error } = await fetchReadings({ utilityType: utilityTypeFilter || undefined });
+      if (request !== latestRequest.current) {return;}
+      if (error) {throw error;}
+      setReadings(data || []);
     } catch (error) {
-      console.error('Error loading readings:', error);
-      showAlert('Failed to load readings', 'error');
+      if (request === latestRequest.current) {
+        setReadings([]);
+        setAlert({ open: true, severity: 'error', message: error.message || 'Failed to load readings.' });
+      }
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) {setLoading(false);}
     }
-  }, [filter, utilityTypeFilter]);
+  }, [utilityTypeFilter]);
 
   useEffect(() => {
     loadReadings();
-  }, [filter, loadReadings, utilityTypeFilter]);
+    return () => { latestRequest.current += 1; };
+  }, [loadReadings]);
 
   const handleFilterChange = (event) => {
     const { name, value } = event.target;
@@ -180,97 +156,8 @@ const UtilityBillingReview = () => {
 
   // Get status chip color and label
   const getStatusChip = (reading) => {
-    if (!reading) {
-      return (
-        <span className="px-2 py-1 rounded-full bg-gray-100 text-gray-800 text-xs font-medium">
-          Unknown
-        </span>
-      );
-    }
-
-    // First check if billing_status is 'rejected'
-    if (reading.billing_status === 'rejected') {
-      return (
-        <span className="px-2 py-1 rounded-full bg-red-100 text-red-800 text-xs font-medium">
-          Rejected
-        </span>
-      );
-    }
-
-    // Check for effective_status in billing_data
-    const effectiveStatus = reading.billing_data?.effective_status;
-
-    if (effectiveStatus === 'rejected') {
-      return (
-        <span className="px-2 py-1 rounded-full bg-red-100 text-red-800 text-xs font-medium">
-          Rejected
-        </span>
-      );
-    } else if (effectiveStatus === 'approved') {
-      return (
-        <span className="px-2 py-1 rounded-full bg-green-100 text-green-800 text-xs font-medium">
-          Approved
-        </span>
-      );
-    } else if (effectiveStatus === 'pending_invoice') {
-      return (
-        <span className="px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-medium">
-          Pending Invoice
-        </span>
-      );
-    } else if (effectiveStatus === 'invoiced' || reading.billing_status === 'invoiced') {
-      return (
-        <span className="px-2 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-medium">
-          Invoiced
-        </span>
-      );
-    }
-
-    // If effective_status isn't set, fall back to the actual status
-    switch (reading.status) {
-      case 'pending':
-        return (
-          <span className="px-2 py-1 rounded-full bg-yellow-100 text-yellow-800 text-xs font-medium">
-            Pending
-          </span>
-        );
-      case 'approved':
-        return (
-          <span className="px-2 py-1 rounded-full bg-green-100 text-green-800 text-xs font-medium">
-            Approved
-          </span>
-        );
-      case 'completed':
-        return (
-          <span className="px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-medium">
-            Processed
-          </span>
-        );
-      case 'verified':
-        return (
-          <span className="px-2 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-medium">
-            Verified
-          </span>
-        );
-      case 'rejected':
-        return (
-          <span className="px-2 py-1 rounded-full bg-red-100 text-red-800 text-xs font-medium">
-            Rejected
-          </span>
-        );
-      case 'cancelled':
-        return (
-          <span className="px-2 py-1 rounded-full bg-gray-100 text-gray-800 text-xs font-medium">
-            Cancelled
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2 py-1 rounded-full bg-gray-100 text-gray-800 text-xs font-medium">
-            {reading.status || "Unknown"}
-          </span>
-        );
-    }
+    const [label, color] = readingStatuses[utilityReadingStatus(reading)] || ['Unknown', 'bg-gray-100 text-gray-800'];
+    return <span className={`px-2 py-1 rounded-full text-xs font-medium ${color}`}>{label}</span>;
   };
 
   // Function to start editing a reading
@@ -356,9 +243,10 @@ const UtilityBillingReview = () => {
                   >
                     <MenuItem value="pending">Pending Review</MenuItem>
                     <MenuItem value="approved">Approved</MenuItem>
+                    <MenuItem value="pending_invoice">Awaiting invoice</MenuItem>
                     <MenuItem value="completed">Processed</MenuItem>
                     <MenuItem value="rejected">Rejected</MenuItem>
-                    <MenuItem value="billed">Invoiced</MenuItem>
+                    <MenuItem value="invoiced">Invoiced</MenuItem>
                     <MenuItem value="all">All Readings</MenuItem>
                   </Select>
                 </FormControl>
@@ -469,14 +357,7 @@ const UtilityBillingReview = () => {
                   </Box>
 
                   {/* Action buttons */}
-                  {(!reading.billing_data?.effective_status ||
-                    (reading.billing_data?.effective_status !== 'approved' && 
-                     reading.billing_data?.effective_status !== 'rejected' && 
-                     reading.billing_data?.effective_status !== 'pending_invoice' && 
-                     reading.billing_data?.effective_status !== 'invoiced')) && 
-                   reading.status !== 'approved' && 
-                   reading.status !== 'rejected' && 
-                   reading.billing_status !== 'rejected' && (
+                  {utilityReadingStatus(reading) === 'pending' && (
                     <Box sx={{ display: 'flex', gap: 1 }}>
                       <Button
                         variant="outlined"
@@ -554,7 +435,7 @@ const UtilityBillingReview = () => {
                     ) : (
                       <Box sx={{ display: 'flex', alignItems: 'center' }}>
                         <Typography variant="h6">{reading.previousreading || 0}</Typography>
-                        {reading.status === 'pending' && editingReading !== reading.id && (
+                        {utilityReadingStatus(reading) === 'pending' && editingReading !== reading.id && (
                           <IconButton
                             color="primary" 
                             size="small" 
@@ -614,7 +495,7 @@ const UtilityBillingReview = () => {
                     ) : (
                       <Box sx={{ display: 'flex', alignItems: 'center' }}>
                         <Typography variant="h6">{reading.currentreading}</Typography>
-                        {reading.status === 'pending' && editingReading !== reading.id && (
+                        {utilityReadingStatus(reading) === 'pending' && editingReading !== reading.id && (
                           <IconButton
                             color="primary" 
                             size="small" 

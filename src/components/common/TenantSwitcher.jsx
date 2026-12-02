@@ -63,7 +63,7 @@ const TenantSwitcher = ({ compact = false }) => {
     // Keep this transient confirmation away from top-right page actions such as
     // Add Property. A short duration also avoids a stale-looking notification
     // after the tenant-scoped route tree remounts.
-    toast.success('Tenant switched', {
+    toast.success('Workspace switched', {
       duration: 2000,
       position: 'bottom-center',
       id: 'tenant-switch-success'
@@ -102,7 +102,7 @@ const TenantSwitcher = ({ compact = false }) => {
   return (
     <label className={`block ${compact ? 'min-w-[220px]' : 'w-full'}`}>
       <span className={`block mb-1 ${compact ? 'text-[11px] uppercase tracking-wide text-gray-500' : 'text-[11px] uppercase tracking-wide text-green-100/90'}`}>
-        Active tenant
+        Switch workspace
       </span>
       <select
         value={activeTenantId || ''}

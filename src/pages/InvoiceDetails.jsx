@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { formatCurrency, formatDate } from '../utils/helpers';
+import { formatInvoiceTotal, formatCurrency, formatDate } from '../utils/helpers';
 import { formatInvoiceDate } from '../utils/invoiceDate.js';
 import { invoiceHeading } from '../utils/invoiceReference';
 import { PERMISSIONS, hasPermission } from '../utils/accessPolicy.js';
@@ -257,7 +257,7 @@ const InvoiceDetails = () => {
         'INVOICE COMPONENTS:',
         ...componentLines,
         '',
-        `Total Amount: ${formatCurrency(invoice.totalamount)}`,
+        `Total Amount: ${formatInvoiceTotal(invoice)}`,
         `Outstanding Balance: ${formatCurrency(outstandingBalance)}`,
         '',
         'PAYMENT INSTRUCTIONS:',
@@ -323,7 +323,7 @@ const InvoiceDetails = () => {
       {notice && <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded" role="status">{notice}</div>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Invoice total</div><div className="text-lg font-semibold">{formatCurrency(invoice.totalamount || 0)}</div></div>
+        <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Invoice total</div><div className="text-lg font-semibold">{formatInvoiceTotal(invoice)}</div></div>
         <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Outstanding</div><div className="text-lg font-semibold">{formatCurrency(outstandingBalance)}</div></div>
         <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Billing period</div><div className="text-lg font-semibold">{invoice.billingperiod || 'N/A'}</div></div>
         <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Status</div><span className={`mt-1 inline-block rounded-full px-2 py-1 text-sm font-medium ${getStatusBadgeColor(invoice.status)}`}>{String(invoice.status || '').replaceAll('_', ' ')}</span></div>

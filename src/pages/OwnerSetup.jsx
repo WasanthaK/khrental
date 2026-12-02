@@ -116,7 +116,7 @@ export default function OwnerSetup(){
     <a className="font-semibold text-blue-700" href="https://quixo.homes/">Quixo.Homes</a>
     <h1 className="auth-title">{contextUnavailable?'Your property account':isAuthenticated&&!existingProperties?'Continue setting up your property':'Have a property to rent?'}</h1>
     <p className="auth-subtitle">Add your property, reach renters and manage the rental from one place. Your standard listing is included unless you choose to keep it private.</p>
-    <p className="text-sm text-slate-600">Product testing is open. No payment is collected during testing.</p>
+    <p className="text-sm text-slate-600">You can set up your property during testing. Owner management subscription charges are on hold. Quixo.Homes does not collect rent online during testing.</p>
     {loading?<p role="status">Checking your account…</p>:contextUnavailable?<section aria-label="Workspace lookup unavailable" className="space-y-4">
       <p role="alert">We couldn’t load your workspace. Try again to continue with your existing account.</p>
       <button type="button" disabled={busy} className="rounded-lg bg-blue-700 p-3 text-white" onClick={async()=>{

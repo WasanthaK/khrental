@@ -1,4 +1,5 @@
 import { assertManagementWrite } from '../managementBilling/store.js';
+import { utilityReadingStatus } from '../../utils/utilityReadingStatus.js';
 import express from 'express';
 import { createTenantContextMiddleware } from '../tenant/context.js';
 import { getMssqlPool, sql } from '../mssql/pool.js';
@@ -82,7 +83,7 @@ export const createUtilityReviewRouter = () => {
 
       const [reading] = await query(transaction,
         `SELECT TOP 1 r.id, r.renteeid, r.propertyid, r.utilitytype, r.previousreading,
-                r.currentreading, r.readingdate, r.status, r.billing_status, r.invoice_id,
+                r.currentreading, r.readingdate, r.status, r.billing_status, r.billing_data, r.invoice_id,
                 p.electricity_rate, p.water_rate
          FROM utility_readings r WITH (UPDLOCK, HOLDLOCK)
          INNER JOIN properties p ON p.id = r.propertyid AND p.tenant_id = r.tenant_id
@@ -96,7 +97,7 @@ export const createUtilityReviewRouter = () => {
           throw requestError(403, 'RESOURCE_ACCESS_DENIED', 'Utility reading property is not assigned.');
         }
       }
-      if (reading.status !== 'pending' || reading.invoice_id !== null ||
+      if (utilityReadingStatus(reading) !== 'pending' || reading.status !== 'pending' || reading.invoice_id !== null ||
           (reading.billing_status && reading.billing_status !== 'pending')) {
         throw requestError(409, 'READING_ALREADY_PROCESSED', 'Only unlinked pending readings may be reviewed.');
       }
@@ -171,7 +172,7 @@ export const createUtilityReviewRouter = () => {
       await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       await assertManagementWrite({tenantId: req.tenantId, transaction});
       const [reading] = await query(transaction,
-        `SELECT TOP 1 id, tenant_id, propertyid, status, billing_status, invoice_id,
+        `SELECT TOP 1 id, tenant_id, propertyid, status, billing_status, billing_data, invoice_id,
                 previousreading, currentreading
          FROM utility_readings WITH (UPDLOCK, HOLDLOCK)
          WHERE tenant_id = @tenantId AND id = @readingId`,
@@ -184,7 +185,7 @@ export const createUtilityReviewRouter = () => {
           throw requestError(403, 'RESOURCE_ACCESS_DENIED', 'Utility reading property is not assigned.');
         }
       }
-      if (reading.status !== 'pending' || reading.invoice_id !== null ||
+      if (utilityReadingStatus(reading) !== 'pending' || reading.status !== 'pending' || reading.invoice_id !== null ||
           (reading.billing_status && reading.billing_status !== 'pending')) {
         throw requestError(409, 'READING_ALREADY_PROCESSED', 'Only pending, unlinked readings can be edited.');
       }

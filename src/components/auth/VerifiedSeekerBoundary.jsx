@@ -1,7 +1,7 @@
 // B04 S3c2c: route-level read-only seeker proof. Disabled by default.
 // Tenant and billing APIs remain protected by their existing server guards.
 import { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { enquiryReturnPath,ownerSetupPath } from '../../utils/enquiryReturnPath.js';
 import {getDefaultLandingPath} from '../../utils/accessPolicy.js';
 import {getOwnerContinuationPath} from '../../utils/authRedirect.js';
@@ -61,6 +61,19 @@ export const VerifiedSeekerBoundary = ({ redirectOnly = false }) => {
 
   // Never reuse an earlier user's certification or an in-flight response.
   if (status.key !== key) {return <div role="status">Verifying your account…</div>;}
+  if (personal && !status.eligible) {
+    return (
+      <main className="mx-auto max-w-xl space-y-5 px-5 py-12">
+        <h1 className="text-2xl font-bold">Find a place</h1>
+        <p>You can browse available rentals. We could not verify access to personal enquiries for this account.</p>
+        <nav aria-label="Browse rentals" className="flex flex-wrap gap-5 text-blue-700 underline">
+          <a href="https://quixo.homes/lk/search/">Browse Sri Lanka</a>
+          <a href="https://quixo.homes/bn/search/">Browse Brunei</a>
+        </nav>
+        {membership && <Link className="inline-block text-blue-700 underline" to={getDefaultLandingPath({user,membership})}>Return to workspace</Link>}
+      </main>
+    );
+  }
   if (!status.eligible) {return <Navigate to="/unauthorized" replace />;}
   if (redirectOnly&&ownerSetupPath(location.search)) {return <Navigate to={ownerSetupPath(location.search)} replace />;}
   if (redirectOnly) {return <Navigate to={enquiryReturnPath(location.search) || getOwnerContinuationPath({user,membership}) || '/seeker'} replace />;}
