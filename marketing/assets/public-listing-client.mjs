@@ -208,7 +208,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     };
     previewArea.hidden=false;
     const loading=previewArea.querySelector('[data-public-listing-cards]');
-    if(loading){loading.textContent='We’re gathering our minions to serve you… Getting your properties ready.';loading.setAttribute('aria-live','polite');}
+    if(loading){loading.textContent='Loading available properties…';loading.setAttribute('aria-live','polite');}
     const loadFeed=async()=>{
       for(let attempt=0;attempt<3;attempt+=1){
         const controller=new AbortController();
@@ -242,7 +242,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       if(list){
         list.replaceChildren();
         const msg=document.createElement('p');
-        msg.textContent=detailPage?'This property is unavailable or no longer publicly listed. Return to search for available properties.':'Our minions need another moment. Rental listings are temporarily unavailable. Please try again.';
+        msg.textContent=detailPage?'This property is unavailable or no longer publicly listed. Return to search for available properties.':'Rental listings are temporarily unavailable. Please try again.';
         list.append(msg);
         const retry=document.createElement('button');
         retry.type='button';retry.textContent='Try again';retry.dataset.catalogRetry='true';
