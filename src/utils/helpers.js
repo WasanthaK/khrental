@@ -43,6 +43,15 @@ export const formatCurrency = (amount, currency) => {
   }
 };
 
+export const formatInvoiceTotal = (invoice) => {
+  const amount = invoice?.totalamount ?? invoice?.totalAmount;
+  if ((typeof amount !== 'number' && typeof amount !== 'string') ||
+      String(amount).trim() === '' || !Number.isFinite(Number(amount))) {
+    return 'Amount not recorded';
+  }
+  return formatCurrency(amount, invoice.currency);
+};
+
 // The accepted terms own the denomination. Never infer it from today's market,
 // account settings or browser locale, or rewrite a historical agreement.
 export const getAgreementCurrency = (agreement) => {

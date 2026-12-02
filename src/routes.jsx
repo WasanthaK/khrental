@@ -345,8 +345,8 @@ const routes = [
                   {
                     path: ':id',
                     element: permissionRoute(
-                      [PERMISSIONS.AGREEMENTS_MANAGE],
-                      <UuidGuard><AgreementTemplateForm /></UuidGuard>
+                      [PERMISSIONS.AGREEMENTS_READ],
+                      <UuidGuard><AgreementTemplateForm readOnly /></UuidGuard>
                     )
                   },
                   {

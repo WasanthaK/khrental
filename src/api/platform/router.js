@@ -707,7 +707,17 @@ const executeSelect = async ({ table, select = '*', filters = [], order = [], li
     ? ` OFFSET ${Math.max(Number(range.from) || 0, 0)} ROWS FETCH NEXT ${Math.max((Number(range.to) || 0) - (Number(range.from) || 0) + 1, 1)} ROWS ONLY`
     : '';
 
-  const queryText = `SELECT ${topClause} * FROM ${safeTable} ${whereClause}${orderClause}${offsetClause}`.replace(/\s+/g, ' ').trim();
+  // These fields belong to the authorized invoice. Its bank reference lives in
+  // a separate tenant-scoped table, and its renter may now have another workspace.
+  const invoiceFields = safeTable === 'invoices' ? splitSelect(select) : [];
+  const columns = ['*'];
+  if (invoiceFields.includes('payment_reference')) {
+    columns.push('(SELECT r.payment_reference FROM dbo.invoice_payment_references r WHERE r.invoice_id=invoices.id AND r.tenant_id=invoices.tenant_id) AS payment_reference');
+  }
+  if (invoiceFields.includes('rentee_name')) {
+    columns.push('(SELECT u.name FROM dbo.app_users u WHERE u.id=invoices.renteeid) AS rentee_name');
+  }
+  const queryText = `SELECT ${topClause} ${columns.join(', ')} FROM ${safeTable} ${whereClause}${orderClause}${offsetClause}`.replace(/\s+/g, ' ').trim();
   let rows;
 
   try {

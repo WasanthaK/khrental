@@ -123,7 +123,7 @@ const MaintenanceList = () => {
               <option value="all">All Statuses</option>
               {Object.values(MAINTENANCE_STATUS).map(status => (
                 <option key={status} value={status}>
-                  {status.charAt(0).toUpperCase() + status.slice(1)}
+                  {status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' ')}
                 </option>
               ))}
             </select>

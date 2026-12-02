@@ -21,7 +21,7 @@ export default function DatabaseReadiness({ children }) {
       <section className="max-w-md rounded-2xl bg-white p-8 text-center shadow-lg" role="status" aria-live="polite" aria-busy={state === 'checking'}>
         <p className="text-sm font-semibold text-blue-700">Quixo.Homes</p>
         <h1 className="my-4 text-2xl font-bold text-slate-900">
-          {state === 'checking' ? 'We’re gathering our minions to serve you…' : 'Our minions need another moment'}
+          {state === 'checking' ? 'Connecting to Quixo.Homes…' : 'Connection unavailable'}
         </h1>
         <p className="text-slate-600">{state === 'checking'
           ? 'Getting everything ready. This may take up to a minute—we’ll continue automatically.'

@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { formatCurrency, formatDate } from '../../utils/helpers';
+import { formatInvoiceTotal, formatDate } from '../../utils/helpers';
 import { formatInvoiceDate } from '../../utils/invoiceDate.js';
 import { invoiceHeading } from '../../utils/invoiceReference';
 
 const InvoiceCard = ({ invoice, property, rentee, showDetails = true, showStatusActions = true }) => {
-  const { id, status, createdat, totalamount, billingperiod, paymentdate } = invoice;
+  const { id, status, createdat, billingperiod, paymentdate } = invoice;
 
   const getStatusColor = () => {
     switch (status) {
@@ -69,7 +69,7 @@ const InvoiceCard = ({ invoice, property, rentee, showDetails = true, showStatus
 
           <p className="text-sm font-medium">
             <span className="text-gray-500">Total: </span>
-            <span className="text-gray-900">{formatCurrency(totalamount)}</span>
+            <span className="text-gray-900">{formatInvoiceTotal(invoice)}</span>
           </p>
         </div>
 

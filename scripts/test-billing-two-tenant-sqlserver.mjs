@@ -3448,6 +3448,11 @@ async function main() {
     assert.equal(beforeAccountReads.receiptCount, 2);
     assert.equal(beforeAccountReads.eventCount, 2);
 
+    // Exercise both an assigned reference and an unnumbered historical row.
+    await query(pool, `INSERT INTO dbo.invoice_payment_references
+      (invoice_id,tenant_id,payment_reference,reference_timezone,source)
+      VALUES (@invoiceA,@tenantId,'26120101','UTC','invoice_issue')`,
+    { invoiceA, tenantId: a.tenantId });
     // Dedicated authenticated list has the same property projection shape
     // required by InvoiceCard and must never accept an arbitrary renter ID.
     for (const [item, token, foreign] of [[a, tokenA, b], [b, tokenB, a]]) {
@@ -3473,7 +3478,7 @@ async function main() {
         token: ownToken, tenantId: item.tenantId, method: 'POST',
         body: {
           action: 'select', table: 'invoices',
-          select: '*, properties!propertyid(id, name, address)',
+          select: '*, payment_reference, rentee_name, properties!propertyid(id, name, address)',
           filters: [{ column: 'renteeid', operator: 'eq', value: item.renteeId }],
           order: [{ column: 'createdat', ascending: false }]
         }
@@ -3483,8 +3488,12 @@ async function main() {
         'tenant must receive exactly its own invoice from the authenticated API');
       assert.equal(ownInvoiceQuery.payload.data[0]?.properties?.name, ownProperty,
         'tenant-scoped invoice API must resolve its own property relationship');
+      assert.equal(ownInvoiceQuery.payload.data[0].payment_reference, item === a ? '26120101' : null);
+      const renter = await first(pool, 'SELECT name FROM dbo.app_users WHERE id=@id', {id: item.renteeId});
+      assert.equal(ownInvoiceQuery.payload.data[0].rentee_name, renter.name);
       assert.equal(Number(ownInvoiceQuery.payload.data[0].totalamount), item.expected);
     }
+    await query(pool, `DELETE FROM dbo.invoice_payment_references WHERE invoice_id=@invoiceA AND tenant_id=@tenantId AND payment_reference='26120101'`, {invoiceA, tenantId:a.tenantId});
     // Exercise real dedicated billing GET authority with genuine tenant sessions.
     for (const [ownItem, ownToken, ownInvoice, foreignItem, foreignInvoiceId] of [
       [a, tokenA, invoiceA, b, invoiceB],
