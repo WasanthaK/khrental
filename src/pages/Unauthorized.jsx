@@ -8,6 +8,11 @@ const Unauthorized = () => {
   const navigate = useNavigate();
   const [selectionError, setSelectionError] = useState(null);
 
+  const signOut = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   if (user?.tenantResolution === 'selection-required') {
     const selectWorkspace = async (tenantId) => {
       setSelectionError(null);
@@ -40,7 +45,7 @@ const Unauthorized = () => {
             ))}
           </div>
           {isSwitchingTenant && <p role="status" className="text-sm text-gray-600">Opening your organization…</p>}
-          <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }); }}
+          <button type="button" onClick={signOut}
             className="text-sm text-blue-700 underline">Sign out</button>
         </div>
       </main>
@@ -74,13 +79,18 @@ const Unauthorized = () => {
           </div>
         </div>
 
-        <div className="mt-6">
+        <div className="mt-6 space-y-3">
           <Link
             to="/"
             className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
           >
             Return to Home
           </Link>
+          {user && (
+            <button type="button" onClick={signOut} className="text-sm text-blue-700 underline">
+              Sign out
+            </button>
+          )}
         </div>
       </div>
     </div>
