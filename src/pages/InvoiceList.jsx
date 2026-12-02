@@ -16,8 +16,6 @@ const InvoiceList = () => {
   const canManagePayments = hasPermission(subject, PERMISSIONS.PAYMENTS_MANAGE);
 
   const [invoices, setInvoices] = useState([]);
-  const [properties, setProperties] = useState([]);
-  const [rentees, setRentees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -33,19 +31,7 @@ const InvoiceList = () => {
 
         const { data: invoicesData, error: invoicesError } = await platformClient
           .from('invoices')
-          .select(`
-            *,
-            properties!propertyid (
-              id,
-              name,
-              address
-            ),
-            app_users!renteeid (
-              id,
-              name,
-              email
-            )
-          `)
+          .select('*, payment_reference, rentee_name, properties!propertyid(id,name,address)')
           .order('createdat', { ascending: false });
 
         if (invoicesError) {
@@ -54,20 +40,6 @@ const InvoiceList = () => {
 
         const visibleInvoices = invoicesData || [];
         setInvoices(visibleInvoices);
-
-        const propertyById = new Map();
-        const renteeById = new Map();
-        visibleInvoices.forEach((invoice) => {
-          if (invoice?.properties?.id) {
-            propertyById.set(invoice.properties.id, invoice.properties);
-          }
-          if (invoice?.app_users?.id) {
-            renteeById.set(invoice.app_users.id, invoice.app_users);
-          }
-        });
-
-        setProperties([...propertyById.values()]);
-        setRentees([...renteeById.values()]);
       } catch (fetchError) {
         console.error('Error fetching invoices:', fetchError.message);
         setError(fetchError.message);
@@ -80,16 +52,14 @@ const InvoiceList = () => {
   }, [activeTenantId]);
 
   const filteredInvoices = invoices.filter((invoice) => {
-    const property = properties.find((entry) => entry.id === invoice.propertyid);
-    const rentee = rentees.find((entry) => entry.id === invoice.renteeid);
     const search = searchTerm.toLowerCase();
 
     const matchesSearch =
       String(invoice.id || '').toLowerCase().includes(search) ||
       String(invoice.payment_reference || '').includes(search) ||
       String(invoice.billingperiod || '').toLowerCase().includes(search) ||
-      Boolean(property?.name?.toLowerCase().includes(search)) ||
-      Boolean(rentee?.name?.toLowerCase().includes(search));
+      Boolean(invoice.properties?.name?.toLowerCase().includes(search)) ||
+      Boolean(invoice.rentee_name?.toLowerCase().includes(search));
 
     if (filter !== 'all' && invoice.status !== filter) {
       return false;
@@ -235,20 +205,15 @@ const InvoiceList = () => {
 
       {sortedInvoices.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {sortedInvoices.map((invoice) => {
-            const property = properties.find((entry) => entry.id === invoice.propertyid);
-            const rentee = rentees.find((entry) => entry.id === invoice.renteeid);
-
-            return (
-              <InvoiceCard
+          {sortedInvoices.map((invoice) => (
+            <InvoiceCard
                 key={invoice.id}
                 invoice={invoice}
-                property={property}
-                rentee={rentee}
+                property={invoice.properties}
+                rentee={{ name: invoice.rentee_name || 'Renter not recorded' }}
                 showStatusActions={canManagePayments}
-              />
-            );
-          })}
+            />
+          ))}
         </div>
       ) : (
         <div className="bg-gray-50 p-6 rounded-lg text-center">

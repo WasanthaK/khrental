@@ -65,7 +65,7 @@ const Dashboard = () => {
           canViewTeam ? fetchAppUsers() : Promise.resolve([])
         ]);
         const recent = await read(canViewInvoices, {
-          table: 'invoices', select: '*, app_users!renteeid(name)',
+          table: 'invoices', select: '*, payment_reference, rentee_name',
           order: { column: 'createdat', ascending: false }, limit: 5
         });
         if (cancelled) { return; }
@@ -375,7 +375,7 @@ const Dashboard = () => {
                       <div className="mt-2">
                         <div className="flex justify-between">
                           <span className="text-gray-500 text-sm">Rentee:</span>
-                          <span className="text-sm font-medium">{invoice.app_users?.name || 'Renter not recorded'}</span>
+                          <span className="text-sm font-medium">{invoice.rentee_name || 'Renter not recorded'}</span>
                         </div>
                         <div className="flex justify-between mt-1">
                           <span className="text-gray-500 text-sm">Amount:</span>
