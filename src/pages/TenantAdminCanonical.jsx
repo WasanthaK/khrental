@@ -31,6 +31,7 @@ const TenantAdminCanonical = () => {
   const [tenants, setTenants] = useState([]);
   const [tenantsLoading, setTenantsLoading] = useState(true);
   const [tenantSearch, setTenantSearch] = useState('');
+  const [registryStatus, setRegistryStatus] = useState('active');
   const [selectedTenantId, setSelectedTenantId] = useState(null);
   const [tenantForm, setTenantForm] = useState(DEFAULT_TENANT_FORM);
   const [tenantSaving, setTenantSaving] = useState(false);
@@ -40,6 +41,7 @@ const TenantAdminCanonical = () => {
   const [adminForm, setAdminForm] = useState(DEFAULT_ADMIN_FORM);
   const [adminSaving, setAdminSaving] = useState(false);
   const [adminActionId, setAdminActionId] = useState(null);
+  const registryBusy = tenantsLoading || tenantSaving || adminSaving || Boolean(adminActionId);
 
   const selectedTenant = useMemo(
     () => tenants.find((tenant) => tenant.id === selectedTenantId) || null,
@@ -72,10 +74,10 @@ const TenantAdminCanonical = () => {
     }
   };
 
-  const loadTenants = async (preferredTenantId = null) => {
+  const loadTenants = async (preferredTenantId = null, status = registryStatus) => {
     try {
       setTenantsLoading(true);
-      const data = await listAdminTenants({ search: tenantSearch || undefined, pageSize: 100 });
+      const data = await listAdminTenants({ status, search: tenantSearch || undefined, pageSize: 100 });
       const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
       setTenants(items);
 
@@ -126,6 +128,14 @@ const TenantAdminCanonical = () => {
     setAdministrators([]);
   };
 
+  const changeRegistryStatus = (status) => {
+    setRegistryStatus(status);
+    setTenants([]);
+    setSelectedTenantId(null);
+    setAdministrators([]);
+    loadTenants(null, status);
+  };
+
   const handleTenantSubmit = async (event) => {
     event.preventDefault();
 
@@ -146,7 +156,9 @@ const TenantAdminCanonical = () => {
         : await createAdminTenant(payload);
 
       toast.success(selectedTenant?.id ? 'Organization updated' : 'Organization created');
-      await loadTenants(savedTenant?.id || null);
+      const nextStatus = selectedTenant ? registryStatus : payload.status;
+      setRegistryStatus(nextStatus);
+      await loadTenants(savedTenant?.id || null, nextStatus);
     } catch (error) {
       toast.error(error.message || 'Failed to save organization');
     } finally {
@@ -256,13 +268,26 @@ const TenantAdminCanonical = () => {
                 <h2 className="text-lg font-semibold text-slate-900">Organizations</h2>
                 <p className="text-sm text-slate-500">Platform tenant registry</p>
               </div>
-              <button type="button" onClick={handleCreateTenant} className="app-button-secondary">
+              <button type="button" onClick={handleCreateTenant} disabled={registryBusy} className="app-button-secondary">
                 New organization
               </button>
             </div>
+            <label className="app-label mt-4">
+              Show organizations
+              <select
+                className="app-select"
+                value={registryStatus}
+                disabled={registryBusy}
+                onChange={(event) => changeRegistryStatus(event.target.value)}
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
             <input
               type="text"
               value={tenantSearch}
+              disabled={registryBusy}
               onChange={(event) => setTenantSearch(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && loadTenants()}
               placeholder="Search organizations"
@@ -298,7 +323,7 @@ const TenantAdminCanonical = () => {
           </div>
         </section>
 
-        <div className="space-y-6">
+        <div className="space-y-6" hidden={tenantsLoading}>
           <section className="app-panel">
             <div className="app-panel-header">
               <h2 className="text-lg font-semibold text-slate-900">Organization profile</h2>
