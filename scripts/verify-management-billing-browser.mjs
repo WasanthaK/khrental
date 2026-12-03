@@ -136,10 +136,10 @@ try{
    await page.screenshot({path:path.join(output,`subscription-lk-checkout-terms-${width}.png`),fullPage:true});
    await page.keyboard.press('Enter');
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: checkout'));
-   const sandboxButtons=await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className]));
+   const sandboxButtons=await page.$$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className]));
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-review',{waitUntil:'networkidle2'});
    assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\s+/g,' ')),priceSummary);
-   assert.deepEqual(await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
+   assert.deepEqual(await page.$$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
     const scheduled=await page.$('section[aria-labelledby="scheduled-quantity-title"]');
