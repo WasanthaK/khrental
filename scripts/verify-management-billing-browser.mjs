@@ -161,6 +161,38 @@ try{
    assert.equal(await page.$('#scheduled-quantity-title'),null,'No scheduled reduction without a pending quantity');
    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='End subscription at renewal').click());
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: cancellation'));
+   for(const scenario of ['bn-checkout','bn-unpriced','bn-empty','bn-resume','bn-stale']){
+    await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
+    const review=await page.waitForSelector('section[aria-labelledby="brunei-review-title"]');
+    const text=(await review.evaluate(el=>el.innerText)).replace(/\s+/g,' ');
+    assert.doesNotMatch(text,/withholding|\b(?:WHT|VAT|GST|LKR|BND)\b|rent above/i);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    assert.equal(await page.$('button::-p-text(Open sandbox checkout)'),null);
+    const pay='button::-p-text(Review payment in Stripe)';
+    if(scenario==='bn-unpriced'){
+     assert.match(text,/subscription fee is unavailable/i);
+     assert.equal(await page.$(pay),null);
+     await page.click('button::-p-text(Refresh price)');
+     await page.waitForSelector(pay);
+    }else if(scenario==='bn-empty'){
+     assert.match(text,/Total due today USD\s*0\.00/);
+     assert.match(text,/Add a managed dwelling/);
+     assert.equal(await page.$(pay),null);
+    }else if(scenario==='bn-stale'){
+     assert.match(text,/earlier billing change needs review/);
+     assert.equal(await page.$(pay),null);
+    }else{
+     assert.match(text,/Subscription fee USD\s*7\.25 per dwelling per month/);
+     assert.match(text,/Total due today USD\s*14\.50 First month for 2 managed dwellings/);
+     const action=await page.waitForSelector(pay);
+     if(scenario==='bn-checkout'){await page.screenshot({path:path.join(output,`brunei-owner-checkout-${width}.png`)});}
+     await action.focus();await page.keyboard.press('Enter');
+     await page.waitForFunction(()=>window.checkoutAttempt);
+     const attempt=await page.evaluate(()=>window.checkoutAttempt);
+     assert.deepEqual(attempt.payload,{inventoryHash:'b'.repeat(64)});
+     assert.equal(attempt.resumeId,scenario==='bn-resume'?'previous-checkout':undefined);
+    }
+   }
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-checkout-price',{waitUntil:'networkidle2'});
    const review=await page.waitForSelector('button::-p-text(Review payment in Stripe)');
    assert.equal(await page.evaluate(()=>document.querySelector('details').open),false);

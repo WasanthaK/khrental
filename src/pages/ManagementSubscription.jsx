@@ -5,8 +5,8 @@ import {useAuth} from '../hooks/useAuth';
 import {requestMssqlApi} from '../services/mssqlApiClient';
 
 const button='rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:opacity-40';
-const formatMinor=(amount,currency)=>{
-  const formatter=new Intl.NumberFormat('en',{style:'currency',currency});
+const formatMinor=(amount,currency,currencyDisplay='symbol')=>{
+  const formatter=new Intl.NumberFormat('en',{style:'currency',currency,currencyDisplay});
   // Stripe represents ISK and UGX in hundredths for API compatibility.
   const digits=['isk','ugx'].includes(currency.toLowerCase())?2:formatter.resolvedOptions().maximumFractionDigits;
   return formatter.format(amount/10**digits);
@@ -74,6 +74,38 @@ function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onRe
     </div>;
 }
 
+function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
+  const quote=data.checkoutQuote;
+  const pending=data.pendingOperation;
+  const canContinue=!pending||(pending.kind==='checkout'&&pending.payload.inventoryHash===data.inventoryHash);
+  return <section aria-labelledby="brunei-review-title" className="mx-auto max-w-2xl px-4 pb-2 pt-6 sm:px-6 sm:pt-10">
+    <h1 id="brunei-review-title" className="text-3xl font-semibold text-slate-950">Management subscription</h1>
+    <p className="mt-2 text-sm text-slate-600">Brunei · Monthly billing</p>
+    <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
+      <p className="mb-5 border-l-4 border-amber-500 pl-3 text-sm font-semibold text-amber-950">Sandbox test · No live charging</p>
+      {quote ? <>
+        <dl className="text-slate-950">
+          <div className="space-y-1">
+            <dt className="font-semibold">Subscription fee</dt>
+            <dd>{formatMinor(quote.perDwellingMinor,quote.currency,'code')} per dwelling per month</dd>
+          </div>
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            <dt className="font-semibold">Total due today</dt>
+            <dd className="mt-1 text-3xl font-bold">{formatMinor(quote.totalMinor,quote.currency,'code')}</dd>
+            <dd className="mt-1 text-sm text-slate-600">First month for {quote.quantity} managed {quote.quantity===1?'dwelling':'dwellings'}</dd>
+          </div>
+        </dl>
+        {quote.quantity===0&&<p className="mt-4 text-sm font-semibold">Add a managed dwelling to continue.</p>}
+        {!canContinue&&<p className="mt-4 text-sm">An earlier billing change needs review. Open workspace billing tools to check its status.</p>}
+        {quote.quantity>0&&canContinue&&<button className="mt-6 min-h-12 w-full rounded-lg bg-teal-900 px-4 py-3 font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60" disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash},pending?.id)}>Review payment in Stripe</button>}
+      </> : <p role="status">The subscription fee is unavailable. Refresh the price to continue.</p>}
+      {error&&<p role="alert" className="mt-3 text-red-800">{error}</p>}
+      {notice&&<p role="status" className="mt-3">{notice}</p>}
+      {(!quote||error)&&<button className={`${button} mt-3 min-h-12`} disabled={busy} onClick={onReload}>Refresh price</button>}
+    </div>
+  </section>;
+}
+
 export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
   const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
     &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
@@ -86,9 +118,10 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
   }
   const fee=data?.checkoutBaseFee;
   const sandboxReview=data?.enrolled && data.configured && fee?.currency==='LKR' && data.checkoutRenewalTerms;
+  const bruneiReview=data?.enrolled && data.configured && data.market==='BN' && data.status==='pending';
   const quantity=data?.status==='pending'?data.proposedInventoryQuantity:data?.inventoryQuantity;
   const workspace=<div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-  <header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">A monthly subscription for the dwellings your organization manages.</p></header>
+  {!bruneiReview&&<header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">A monthly subscription for the dwellings your organization manages.</p></header>}
   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Sandbox test · No live charging</strong><p className="mt-1">This test does not change your workspace’s existing access. Rent, deposits and renter documents are separate from this subscription.</p></div>
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error} <button onClick={onReload} className="underline">Retry</button></p>}
   {notice&&<p role="status" className="rounded-xl bg-slate-100 p-4 text-slate-800">{notice}</p>}
@@ -125,14 +158,14 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
           <p>For a duplicate charge, wrong amount or tax error, contact <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a> with your invoice reference. Support investigates and Finance authorizes any correction, credit or refund through the original payment provider.</p>
         </section>}
         <div className="flex flex-wrap gap-3">
-          {data.status==='pending'&&!sandboxReview&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
+          {data.status==='pending'&&!sandboxReview&&!bruneiReview&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
           {data.reactivationAvailable&&data.proposedInventoryQuantity>0&&<button className={button} disabled={busy} onClick={()=>onAction('reactivation-review',{controlId:null})}>Review new paid period</button>}
           <button className={button} disabled={busy} onClick={()=>onAction('refresh',{})}>Refresh Stripe status</button>
           {data.status!=='pending'&&<><button className={button} disabled={busy} onClick={()=>onAction('portal',{})}>Payment method & invoices</button><button className={button} disabled={busy||data.entitlement.state!=='active'} onClick={()=>onAction('quantity-preview',{})}>Review quantity change</button></>}
         </div>
         {data.pendingOperation&&<div className="space-y-2 text-sm text-amber-800">
           <p>An operation is awaiting confirmation: {data.pendingOperation.kind.replaceAll('_',' ')}.</p>
-          <button className={button} disabled={busy} onClick={()=>onAction(data.pendingOperation.kind==='quantity_preview'?'quantity-preview':data.pendingOperation.kind==='quantity_apply'?'quantity-apply':data.pendingOperation.kind==='cessation'?'stock/cessation':data.pendingOperation.kind==='restore'?'stock/restore':data.pendingOperation.kind==='split'?'stock/split':data.pendingOperation.kind,data.pendingOperation.payload,data.pendingOperation.id)}>Retry unfinished operation</button>
+          {!(bruneiReview&&data.pendingOperation.kind==='checkout')&&<button className={button} disabled={busy} onClick={()=>onAction(data.pendingOperation.kind==='quantity_preview'?'quantity-preview':data.pendingOperation.kind==='quantity_apply'?'quantity-apply':data.pendingOperation.kind==='cessation'?'stock/cessation':data.pendingOperation.kind==='restore'?'stock/restore':data.pendingOperation.kind==='split'?'stock/split':data.pendingOperation.kind,data.pendingOperation.payload,data.pendingOperation.id)}>Retry unfinished operation</button>}
           {(data.pendingOperation.kind==='quantity_apply'||(data.pendingOperation.kind==='cancellation'&&data.pendingOperation.payload.cancelAtPeriodEnd===true))&&<div>
             <p>If a cancellation was interrupted, check whether it already took effect. This check does not repeat the change.</p>
             <button className={`${button} mt-2`} disabled={busy} onClick={()=>onAction('reconcile-cancellation',{},data.pendingOperation.id)}>Check cancellation result</button>
@@ -182,6 +215,10 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
   </>}
 </div>;
 
+  if(bruneiReview){return <>
+    <BruneiCheckoutReview {...reviewProps} data={data}/>
+    <details className="mx-auto max-w-2xl px-4 pb-6 sm:px-6"><summary className="cursor-pointer py-3 text-sm font-semibold text-slate-700">Workspace billing tools</summary>{workspace}</details>
+  </>;}
   if(!sandboxReview){return workspace;}
   const review={...data,baseMinor:fee.perDwellingMinor,inventoryQuantity:quantity,
     firstTotalMinor:fee.perDwellingMinor*quantity,discountMinor:0,checkoutOpen:data.status==='pending',

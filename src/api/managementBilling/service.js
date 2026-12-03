@@ -277,8 +277,19 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
         checkoutBaseFee={version:version.version,effectiveAt,currency:billingCurrency,perDwellingMinor:baseFeeMinor};
       }
     }
-    return {mode:'sandbox',configured:stripe.configured(),enrolled:Boolean(account),inventory,
-      checkoutBaseFee,checkoutRenewalTerms,
+    const configured=stripe.configured();
+    let checkoutQuote=null;
+    if(configured && account?.market==='BN' && account.subscription_status==='pending'){
+      // A price lookup failure leaves the workspace accessible and the checkout review unavailable.
+      const assignedPrice=await checkoutPrice(account).catch(()=>null);
+      if(assignedPrice){
+        const quantity=proposedInventory.length;
+        checkoutQuote={currency:assignedPrice.currency.toUpperCase(),perDwellingMinor:assignedPrice.unit_amount,
+          quantity,totalMinor:assignedPrice.unit_amount*quantity};
+      }
+    }
+    return {mode:'sandbox',configured,enrolled:Boolean(account),market:account?.market??null,inventory,
+      checkoutBaseFee,checkoutRenewalTerms,checkoutQuote,
       inventoryHash:hash(proposedInventory),inventoryQuantity:inventory.length,proposedInventoryQuantity:proposedInventory.length,
       stagingEnabled:Boolean(store.stagingEnabled?.()),pendingStock:staged.map(row=>({id:row.id,kind:row.kind,
         label:JSON.parse(row.payload_json)[row.kind==='property'?'name':'unitnumber']})),
