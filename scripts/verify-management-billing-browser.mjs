@@ -112,6 +112,12 @@ try{
    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='End subscription at renewal').click());
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: cancellation'));
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-checkout-price',{waitUntil:'networkidle2'});
+   const review=await page.waitForSelector('button::-p-text(Review payment in Stripe)');
+   assert.equal(await page.evaluate(()=>document.querySelector('details').open),false);
+   const priceSummary=await page.$eval('dl',el=>el.innerText.replace(/\\s+/g,' '));
+   assert.match(priceSummary,/Due today LKR\\s*3,000.00/);
+   assert.match(priceSummary,/Monthly base from renewal LKR\\s*3,000.00/);
+   await page.click('summary::-p-text(Workspace billing tools and pricing terms)');
    const baseFee=await page.waitForSelector('section[aria-labelledby="checkout-base-fee"]');
    const feeText=(await baseFee.evaluate(el=>el.innerText)).replace(/\s+/g,' ');
    assert.match(feeText,/Sri Lanka price version 2, effective 27 November 2026,? (?:at )?04:30 UTC/);
@@ -123,15 +129,17 @@ try{
    assert.match(feeText,/at least 30 calendar days’ notice before changing your renewal price/);
    assert.match(feeText,/Any renewal before that notice period ends keeps the previous price/);
    assert.match(feeText,/Support investigates and Finance authorizes any correction, credit or refund through the original payment provider/);
-   const support=await baseFee.waitForSelector('a[href="mailto:support@quixo.online"]');
-   const checkout=await page.waitForSelector('button::-p-text(Open sandbox checkout)');
-   assert.equal(await baseFee.evaluate((el,button)=>Boolean(el.compareDocumentPosition(button)&Node.DOCUMENT_POSITION_FOLLOWING),checkout),true);
+   assert.ok(await baseFee.waitForSelector('a[href="mailto:support@quixo.online"]'));
+   await page.click('summary::-p-text(Workspace billing tools and pricing terms)');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-   await support.focus();await page.keyboard.press('Tab');
-   assert.equal(await checkout.evaluate(el=>el===document.activeElement),true);
+   await review.focus();
    await page.screenshot({path:path.join(output,`subscription-lk-checkout-terms-${width}.png`),fullPage:true});
    await page.keyboard.press('Enter');
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: checkout'));
+   const sandboxButtons=await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className]));
+   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-review',{waitUntil:'networkidle2'});
+   assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\\s+/g,' ')),priceSummary);
+   assert.deepEqual(await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
     const scheduled=await page.$('section[aria-labelledby="scheduled-quantity-title"]');
