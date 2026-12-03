@@ -1,5 +1,8 @@
 import MarketSandboxCollectors from '../components/admin/MarketSandboxCollectors';
 import MarketInvoiceIssuers from '../components/admin/MarketInvoiceIssuers';
+import {ArrowLeftIcon, ArrowRightIcon, BuildingOffice2Icon, GiftIcon, CreditCardIcon, PencilSquareIcon, BeakerIcon} from '@heroicons/react/24/outline';
+import OwnerFeeExample, {formatPrice, hasRentAdjustment} from '../components/admin/OwnerFeeExample';
+import '../components/admin/managementPricing.css';
 import React,{useEffect,useRef,useState} from 'react';
 import usePlatformAdminStatus from '../hooks/usePlatformAdminStatus';
 import {requestMssqlApi} from '../services/mssqlApiClient';
@@ -27,7 +30,7 @@ export const ManagementComplimentaryView=({workspaces=[],tenantId='',status=null
     <h2 className="text-xl font-semibold">Complimentary access</h2>
     <p className="text-sm text-slate-600">Grant time-limited or ongoing complimentary management access to an enrolled test workspace, or revoke an existing grant. Existing records and renter access are preserved.</p>
     <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Sandbox only. Granting complimentary access does not cancel an existing Stripe subscription or stop its test invoices. A billing risk hold still requires review.</p>
-    <label className="block text-sm font-medium">Complimentary workspace<select className={field} value={tenantId} disabled={busy} onChange={e=>onSelect(e.target.value)}><option value="">Select an enrolled workspace</option>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    {!workspaces.length?<p className="rounded-lg bg-slate-50 p-4">No active test workspaces are available. Create a test workspace in <a className="font-semibold underline" href="/dashboard/tenant-admin">Platform Admin</a> to get started.</p>:<label className="block text-sm font-medium">Complimentary workspace<select className={field} value={tenantId} disabled={busy} onChange={e=>onSelect(e.target.value)}><option value="">Select an enrolled workspace</option>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     {error&&<p role="alert" className="text-sm text-red-800">{error} {tenantId&&<button className="underline" disabled={busy} onClick={onReload}>Reload access</button>}</p>}
     {notice&&<p role="status" className="text-sm text-teal-800">{notice}</p>}
     {status&&<form className="space-y-4" onSubmit={event=>{event.preventDefault();onSave();}}>
@@ -77,28 +80,28 @@ function effectivePrice(versions, now) {
     .sort((a,b) => Date.parse(b.rules.effectiveAt) - Date.parse(a.rules.effectiveAt) || b.version - a.version)[0];
 }
 
-function CurrentPrice({market, version}) {
+function CurrentPrice({market, version, count, onChange, onHistory}) {
   const rules = version?.rules;
-  return <section aria-labelledby="current-price" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div className="border-b border-slate-200 bg-teal-50 px-5 py-4 sm:px-6">
-      <h2 id="current-price" className="text-xl font-semibold text-teal-950">Current sandbox price</h2>
-      <p className="mt-1 text-sm text-teal-900">For new test workspaces in {marketNames[market]}.</p>
-    </div>
-    {rules ? <div className="grid gap-6 p-5 sm:grid-cols-2 sm:p-6">
-      <div><h3 className="text-base font-medium text-slate-700">Monthly base fee</h3>
-        <p className="mt-1 text-3xl font-bold tracking-tight text-slate-950">{money(rules.baseFeeMinor,rules.billingCurrency)}</p>
-        <p className="mt-1 text-slate-700">per managed dwelling</p>
-        <p className="mt-4 text-sm text-slate-600">Version {version.version} · Effective {formatDate(rules.effectiveAt)}</p>
+  return <div className="pricing-board">
+    <section className="pricing-cover" aria-labelledby="current-price">
+      <h3 id="current-price">{marketNames[market]} management fee</h3>
+      {rules ? <>
+        <strong className="pricing-amount">{formatPrice(rules.baseFeeMinor,rules.billingCurrency)}</strong>
+        <p className="pricing-unit">per dwelling, per month</p>
+        <p className="pricing-rule">{hasRentAdjustment(rules)
+          ? <>Owners pay the base fee at checkout. At renewal, the additional management fee is <strong>{rules.excessRateBasisPoints/100}%</strong> of the portion of each dwelling’s monthly rent above <strong>{formatPrice(rules.includedRentMinor,rules.rentCurrency)}</strong>.</>
+          : rules.excessPolicy==='none' ? 'The base fee covers each managed dwelling in full.' : 'The base fee is set. The additional management fee at renewal is awaiting a decision.'}</p>
+        <p className="pricing-effective">Effective {formatDate(rules.effectiveAt)} · Version {version.version}</p>
+      </> : <p>No published price is in effect for {marketNames[market]} yet.</p>}
+      <div className="pricing-card-actions">
+        <button className="pricing-primary" aria-controls="price-draft" onClick={onChange}><PencilSquareIcon aria-hidden="true"/>{rules?'Change price':'Create a price draft'}</button>
+        <button className="pricing-history" aria-controls="price-history" onClick={onHistory}>Price history ({count})</button>
       </div>
-      <div className="border-t border-slate-200 pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
-        <h3 className="text-base font-medium text-slate-700">Rent-based fee at renewal</h3>
-        {rules.excessPolicy==='agreed_rent_excess' && rules.includedRentMinor!=null && rules.excessRateBasisPoints!=null
-          ? <><p className="mt-1 text-3xl font-bold text-slate-950">{rules.excessRateBasisPoints/100}%</p>
-            <p className="mt-1 max-w-sm text-slate-700">of the part of each dwelling’s agreed monthly rent above {money(rules.includedRentMinor,rules.rentCurrency)}.</p></>
-          : <p className="mt-2">{rules.excessPolicy==='none'?'No additional fee.':'Rent adjustment pending.'}</p>}
-      </div>
-    </div> : <p className="p-5 text-slate-700">No published price is in effect for {marketNames[market]} yet.</p>}
-  </section>;
+    </section>
+    {rules ? <OwnerFeeExample key={version.id} rules={rules}/> : <div className="pricing-example">
+      <h3 className="font-semibold text-lg">Owner’s bill</h3><p className="mt-2">An example will appear when a published price takes effect.</p>
+    </div>}
+  </div>;
 }
 
 function PricePreview({preview}) {
@@ -113,11 +116,30 @@ function PricePreview({preview}) {
 
 const panel='rounded-2xl border border-slate-200 bg-white p-5 sm:p-6';
 const secondary='min-h-11 rounded-lg border border-slate-400 bg-white px-4 py-2 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50';
-const taskNames={pricing:'Market prices',enrollment:'Test workspaces',complimentary:'Complimentary access',setup:'Billing setup'};
+const billingTools=[
+  {id:'enrollment', label:'Enroll a test workspace', detail:'Give an owner access to sandbox checkout.', icon:BuildingOffice2Icon},
+  {id:'complimentary', label:'Manage complimentary access', detail:'Grant or end free management access.', icon:GiftIcon},
+  {id:'setup', label:'Set up billing', detail:'Manage invoice issuers and payment collectors.', icon:CreditCardIcon}
+];
 
 export const ManagementPricingView=({versions=[],ready=false,loading=false,error='',actionError='',feedbackTask='pricing',notice='',form,setForm,preview,quantity,setQuantity,busy=false,onPreview,onSave,onPublish,onReload,enrollment,previewWorkspace='',onPreviewWorkspace,onPreviewVersion,complimentary,billingSetup})=>{
   const [task,setTask]=useState('pricing');
-  const [detail,setDetail]=useState('');
+  const screenHeading=useRef(null);
+  const overviewFocus=useRef(null);
+  const overviewHeading=useRef(null);
+  const startedDraft=useRef(null);
+  const didNavigate=useRef(false);
+  const navigate=(next,trigger)=>{
+    if(task==='pricing'){overviewFocus.current=trigger;}
+    didNavigate.current=true;
+    setTask(next);
+  };
+  useEffect(()=>{
+    if(!didNavigate.current){return;}
+    const target=task==='pricing'?overviewFocus.current:screenHeading.current;
+    if(target?.isConnected){target.focus();}
+    else if(task==='pricing'){overviewHeading.current?.focus();}
+  },[task]);
   const [previewSource,setPreviewSource]=useState('');
   const update=(key,value)=>setForm(previous=>({...previous,[key]:value}));
   const marketVersions=versions.filter(version=>version.market===form.market);
@@ -127,36 +149,60 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
     <select className={field} value={previewWorkspace} disabled={busy} onChange={e=>onPreviewWorkspace?.(e.target.value)}>
       <option value="">{enrollment?.workspaces?.length?'Choose a test workspace':'No active test workspaces'}</option>{(enrollment?.workspaces||[]).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>;
-  const navigateDetail=next=>setDetail(detail===next?'':next);
-  return <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 text-slate-900 sm:px-6">
-    <header><h1 className="text-3xl font-bold tracking-tight">Management pricing</h1>
-      <p className="mt-2 text-base text-slate-700">Manage dwelling fees, workspace access and billing settings.</p></header>
-    <nav aria-label="Billing administration" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:flex">
-      {Object.entries(taskNames).filter(([id])=>id==='pricing'||(id==='enrollment'&&enrollment)||(id==='complimentary'&&complimentary)||(id==='setup'&&billingSetup)).map(([id,label])=>
-        <button key={id} type="button" aria-pressed={task===id} onClick={()=>setTask(id)} className={'min-h-11 rounded-lg px-3 py-2 text-sm font-semibold sm:px-5 '+(task===id?'bg-slate-900 text-white':'text-slate-700 hover:bg-slate-100')}>{label}</button>)}
-    </nav>
+  const openDraft=event=>{
+    if(startedDraft.current!==form.market){
+      startedDraft.current=form.market;
+      const rules=current?.rules;
+      if(rules && rules.billingCurrency===form.billingCurrency){
+        setForm(previous=>({...previous,reason:'',effectiveDate:'',baseFee:String(rules.baseFeeMinor/100),
+          includedRent:rules.includedRentMinor==null?'':String(rules.includedRentMinor/100),excessPolicy:rules.excessPolicy,
+          excessRate:rules.excessRateBasisPoints==null?'':String(rules.excessRateBasisPoints/100)}));
+      }
+    }
+    navigate('draft',event.currentTarget);
+  };
+  const toolsAvailable={enrollment,complimentary,setup:billingSetup};
+  const available=billingTools.filter(item=>toolsAvailable[item.id]);
+  const priceTask=['pricing','draft','history'].includes(task);
+  const changeMarket=event=>{
+    setForm({...initial,...marketDefaults(event.target.value)});
+    startedDraft.current=null;
+    setPreviewSource('');
+  };
+  const amountValid=/^\d+(\.\d{1,2})?$/.test(form.baseFee) && Number(form.baseFee)>0 && Number(form.baseFee)<=100000;
+  return <div className="management-pricing">
+    <header className="pricing-head"><h1>Management pricing</h1>
+      <p className="pricing-status"><BeakerIcon aria-hidden="true"/>Sandbox · Live charging is off</p>
+    </header>
+    {task!=='pricing'&&<button ref={screenHeading} disabled={busy} className="pricing-back" type="button" onClick={()=>navigate('pricing')}><ArrowLeftIcon aria-hidden="true"/>Back to pricing overview</button>}
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-4 text-red-900">{error} <button className="underline" onClick={onReload}>Retry</button></p>}
-    {task===feedbackTask&&actionError&&<p role="alert" className="rounded-lg bg-red-50 p-4 text-red-900">{actionError}</p>}
-    {task===feedbackTask&&notice&&<p role="status" className="rounded-lg bg-teal-50 p-4 text-teal-900">{notice}</p>}
-    <div hidden={task!=='pricing'}>
+    {(priceTask?'pricing':task)===feedbackTask&&actionError&&<p role="alert" className="rounded-lg bg-red-50 p-4 text-red-900">{actionError}</p>}
+    {(priceTask?'pricing':task)===feedbackTask&&notice&&<p role="status" className="rounded-lg bg-teal-50 p-4 text-teal-900">{notice}</p>}
+    <div hidden={!priceTask}>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <label className="w-full font-semibold sm:w-56">Pricing market<select className={field} value={form.market} disabled={busy}
-            onChange={e=>{setForm({...initial,...marketDefaults(e.target.value)});setPreviewSource('');}}>
-            {Object.entries(marketNames).map(([code,name])=><option key={code} value={code}>{name}</option>)}
-          </select></label>
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950">Sandbox pricing · Live charging is off</p>
+        <div hidden={task!=='pricing'}>
+          <div className="pricing-section-heading"><h2 ref={overviewHeading} tabIndex={-1}>What owners pay</h2>
+            <label className="pricing-market">Market<select value={form.market} disabled={busy} onChange={changeMarket}>
+              {Object.entries(marketNames).map(([code,name])=><option key={code} value={code}>{name}</option>)}
+            </select></label>
+          </div>
+          {loading?<p role="status">Loading prices…</p>:!error&&<CurrentPrice market={form.market} version={current} count={marketVersions.length} onChange={openDraft}
+            onHistory={event=>navigate('history',event.currentTarget)}/>}
+          {available.length>0&&<section className="pricing-tasks"><h2>Workspace and billing tools</h2>
+            <div className="pricing-tool-list">{available.map(({id,label,detail,icon:Icon})=>
+              <button type="button" key={id} className="pricing-tool" onClick={event=>navigate(id,event.currentTarget)}>
+                <Icon className="tool-icon" aria-hidden="true"/><span><span className="tool-title">{label}</span><span className="tool-description">{detail}</span></span>
+                <ArrowRightIcon className="tool-arrow" aria-hidden="true"/>
+              </button>)}</div>
+          </section>}
         </div>
-        {loading?<p role="status">Loading prices…</p>:!error&&<CurrentPrice market={form.market} version={current}/>}
-        <div className="flex flex-wrap gap-3">
-          <button type="button" className={button} aria-expanded={detail==='draft'} aria-controls="price-draft" onClick={()=>navigateDetail('draft')}>Create a price draft</button>
-          <button type="button" className={secondary} aria-expanded={detail==='history'} aria-controls="price-history" onClick={()=>navigateDetail('history')}>Price history{!loading&&!error&&' ('+marketVersions.length+')'}</button>
-        </div>
-        <div id="price-draft" hidden={detail!=='draft'}>
+        <div id="price-draft" hidden={task!=='draft'}>
           <section className={panel}>
             <h2 className="text-xl font-semibold">New price for {marketNames[form.market]}</h2>
-            <p className="mt-1 text-slate-600">Save a draft, then publish it from price history when it is ready. Existing subscriptions keep their agreed price.</p>
-            <form onSubmit={onSave} className="mt-5"><fieldset disabled={busy} className="space-y-4">
+            <p className="mt-1 text-slate-600">Changes apply to new sandbox subscriptions after you publish the draft.</p>
+            <form onSubmit={async event=>{
+              if(await onSave(event)){startedDraft.current=null;setPreviewSource('');navigate('history');}
+            }} className="mt-5"><fieldset disabled={busy} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <label>Monthly fee per dwelling ({form.billingCurrency})<input aria-label={'Monthly fee per dwelling ('+form.billingCurrency+')'} className={field} inputMode="decimal" value={form.baseFee} onChange={e=>update('baseFee',e.target.value)} required/></label>
                 <label>Included monthly rent ({form.rentCurrency})<input className={field} inputMode="decimal" value={form.includedRent} onChange={e=>update('includedRent',e.target.value)}/></label>
@@ -165,6 +211,9 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
                 <label>Effective date (00:00 UTC)<input className={field} type="date" value={form.effectiveDate} onChange={e=>update('effectiveDate',e.target.value)}/></label>
               </div>
               <label className="block">Reason for the change<textarea className={field} rows={2} minLength={10} maxLength={1000} required value={form.reason} onChange={e=>update('reason',e.target.value)}/></label>
+              <div className="pricing-draft-summary"><strong>Monthly base fee per dwelling</strong>
+                <p>Current: {current?formatPrice(current.rules.baseFeeMinor,current.rules.billingCurrency):'No effective price'} · Proposed: {amountValid?formatPrice(minor(form.baseFee),form.billingCurrency):'Enter a base fee'}</p>
+              </div>
               <button className={button} disabled={loading||Boolean(error)} type="submit">Save new draft</button>
             </fieldset></form>
             <aside className="mt-6 space-y-3 border-t border-slate-200 pt-5"><h3 className="text-lg font-semibold">Preview this draft</h3>
@@ -174,7 +223,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
             </aside>
           </section>
         </div>
-        <section id="price-history" hidden={detail!=='history'} className={panel}>
+        <section id="price-history" hidden={task!=='history'} className={panel}>
           <h2 className="text-xl font-semibold">{marketNames[form.market]} price history</h2>
           {!loading&&!error&&!marketVersions.length&&<p className="mt-3">No prices have been saved for this market.</p>}
           {marketVersions.some(v=>v.status==='draft'&&v.rules.billingCurrency==='LKR')&&<div className="my-4 max-w-md">{workspacePicker}</div>}
@@ -202,7 +251,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
     </div>
     {enrollment&&<section hidden={task!=='enrollment'} className={panel}>
       <h2 className="text-xl font-semibold">Enroll a test workspace</h2><p className="mt-1 text-slate-600">Choose a workspace and the price its owner will see in sandbox checkout.</p>
-      {!loading&&!error&&!enrollment.workspaces.length?<p className="mt-4 rounded-lg bg-slate-50 p-4">No active development-testing workspaces are available. Create one in Platform Admin and add a residential dwelling before enrollment.</p>:
+      {!loading&&!error&&!enrollment.workspaces.length?<p className="mt-4 rounded-lg bg-slate-50 p-4">No active development-testing workspaces are available. Create one in <a href="/dashboard/tenant-admin" className="font-semibold underline">Platform Admin</a> and add a residential dwelling before enrollment.</p>:
       <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();enrollment.submit();}}>
         <label>Development workspace<select className={field} required value={enrollment.value.tenantId} onChange={e=>enrollment.update('tenantId',e.target.value)}><option value="">Select a workspace</option>{enrollment.workspaces.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Billing market<select className={field} value={enrollment.value.market} onChange={e=>enrollment.update('market',e.target.value)}><option value="LK">Sri Lanka</option><option value="BN">Brunei</option></select></label>
@@ -226,7 +275,7 @@ export default function ManagementPricing(){
   const load=async()=>{setLoading(true);setError('');try{const [data,tenants]=await Promise.all([requestMssqlApi('/api/management-billing/admin/pricing'),listAdminTenants({pageSize:100})]);setVersions(data.versions);setReady(data.sandboxConfigured);setWorkspaces((Array.isArray(tenants)?tenants:tenants.items||[]).filter(t=>t.plan==='development-testing'&&t.status==='active'));}catch(e){setError(e.message);}finally{setLoading(false);}};
   useEffect(()=>{if(isPlatformAdmin){load();}},[isPlatformAdmin]);
   useEffect(()=>setPreview(null),[form,quantity,previewWorkspace]);
-  const run=async(action,section='pricing')=>{setFeedbackTask(section);setBusy(true);setActionError('');setNotice('');try{await action();}catch(e){setActionError(e.message);}finally{setBusy(false);}};
+  const run=async(action,section='pricing')=>{setFeedbackTask(section);setBusy(true);setActionError('');setNotice('');try{await action();return true;}catch(e){setActionError(e.message);return false;}finally{setBusy(false);}};
   if(authorityLoading){return <p className="p-6">Checking platform access…</p>;}
   if(!isPlatformAdmin){return <p role="alert" className="p-6">Platform administrator access is required.</p>;}
   return <ManagementPricingView complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
@@ -238,6 +287,6 @@ export default function ManagementPricing(){
       setPreview(await requestMssqlApi('/api/management-billing/admin/pricing/preview',{method:'POST',body}));
     })}
     onPreviewVersion={id=>run(async()=>{setPreview(null);setPreview(await requestMssqlApi('/api/management-billing/admin/pricing/preview',{method:'POST',body:{versionId:id,workspaceId:previewWorkspace}}));})}
-    onSave={event=>{event.preventDefault();run(async()=>{await requestMssqlApi('/api/management-billing/admin/pricing',{method:'POST',body:{rules:rulesFrom(form),expectedVersion:Math.max(0,...versions.filter(v=>v.market===form.market).map(v=>v.version))}});await load();setNotice('New draft saved. Existing subscriptions are unchanged.');});}}
+    onSave={event=>{event.preventDefault();return run(async()=>{await requestMssqlApi('/api/management-billing/admin/pricing',{method:'POST',body:{rules:rulesFrom(form),expectedVersion:Math.max(0,...versions.filter(v=>v.market===form.market).map(v=>v.version))}});await load();setNotice('New draft saved. Existing subscriptions are unchanged.');});}}
     onPublish={id=>run(async()=>{await requestMssqlApi(`/api/management-billing/admin/pricing/${id}/publish-sandbox`,{method:'POST',body:{}});await load();setNotice('Published to the sandbox catalogue. Existing subscriptions retain their price.');})}/>;
 }

@@ -93,7 +93,7 @@ function Fixture(){
     billingSetup={<><MarketInvoiceIssuers request={issuerRequest}/><MarketSandboxCollectors request={collectorRequest}/></>}
     onPreviewWorkspace={setPreviewWorkspace} onPreviewVersion={previewFee} onPublish={id=>setNotice('Synthetic publication selected: '+id)}
     enrollment={{workspaces:[{id:'fixture',name:'Example test workspace'}],value:{},update:()=>{},submit:()=>{}}}
-    onPreview={previewFee} onSave={e=>e.preventDefault()} onReload={()=>{}}/>;
+    onPreview={previewFee} onSave={e=>{e.preventDefault();setNotice('Fixture draft saved.');return true;}} onReload={()=>{}}/>;
  }
  if(screen==='complimentary'){return <><h1 className="mx-auto max-w-6xl p-6 text-3xl font-semibold">Management access</h1><ManagementComplimentaryView
   workspaces={[{id:'fixture',name:'Example test workspace'}]} tenantId="fixture" status={{version:1,mode:null,entitlement:{state:'payment_pending'}}}
