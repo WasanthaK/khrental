@@ -153,6 +153,9 @@ const AgreementActions = ({ agreement, onStatusChange, signatureManagementEnable
 
       // Check every 2 minutes
       intervalId = setInterval(() => {
+        if (document.visibilityState === 'hidden') {
+          return;
+        }
         console.log('Polling signature status...');
         checkSignatureStatus();
       }, 120000); // 2 minutes
