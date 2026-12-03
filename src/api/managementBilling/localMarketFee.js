@@ -1,3 +1,4 @@
+import {dwellingRenewalFeeMinor} from '../../utils/managementDwellingFee.js';
 import {parseAgreementTerms} from '../platform/billingLifecycle.js';
 import {identifier,parsePricing,problem} from './contract.js';
 
@@ -37,9 +38,8 @@ export function localMarketFee(rules,inventory,agreements) {
     const agreement=active.get(item.key);
     if(agreement && identifier(agreement.propertyid)!==identifier(item.propertyId)){throw rentProblem();}
     const rentMinor=agreement?agreedRentMinor(agreement):0;
-    const excess=BigInt(Math.max(0,rentMinor-rules.includedRentMinor));
-    const fee=BigInt(rules.baseFeeMinor)+(excess*BigInt(rules.excessRateBasisPoints)+5000n)/10000n;
-    return {key:item.key,label:item.label,rentBasis:agreement?'active_agreement':'vacant',monthlyRentMinor:rentMinor,monthlyFeeMinor:Number(fee)};
+    const fee=dwellingRenewalFeeMinor(rules,rentMinor);
+    return {key:item.key,label:item.label,rentBasis:agreement?'active_agreement':'vacant',monthlyRentMinor:rentMinor,monthlyFeeMinor:fee};
   });
   const total=lines.reduce((sum,line)=>sum+BigInt(line.monthlyFeeMinor),0n);
   if(total>BigInt(Number.MAX_SAFE_INTEGER)){throw problem(400,'BILLING_VALUE_INVALID','The total exceeds the supported amount.');}
