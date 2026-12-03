@@ -84,7 +84,13 @@ function Fixture(){
       {key:'leased',label:'Active fixture',rentBasis:'active_agreement',monthlyRentMinor:10000000,monthlyFeeMinor:160000}]});
   const version={id:'synthetic-lkr-v2',market:'LK',version:2,status:'draft',rules:{billingCurrency:'LKR',baseFeeMinor:10000,
     rentCurrency:'LKR',includedRentMinor:2500000,effectiveAt:'2026-11-27T00:00:00.000Z'}};
-  return <ManagementPricingView {...{form,setForm,quantity,setQuantity,preview,previewWorkspace,notice}} ready versions={[version]}
+  const published={id:'current-lk',market:'LK',version:1,status:'sandbox_published',rules:{...version.rules,
+    baseFeeMinor:150000,excessPolicy:'agreed_rent_excess',excessRateBasisPoints:200,effectiveAt:'2026-11-27T00:00:00.000Z'}};
+  const later={...published,id:'future-lk',version:3,rules:{...published.rules,baseFeeMinor:200000,effectiveAt:'2099-01-01T00:00:00.000Z'}};
+  const brunei={...later,id:'future-bn',market:'BN',rules:{...later.rules,billingCurrency:'USD',rentCurrency:'BND'}};
+  return <ManagementPricingView {...{form,setForm,quantity,setQuantity,preview,previewWorkspace,notice}} ready versions={[later,version,brunei,published]}
+    complimentary={<ManagementComplimentaryView workspaces={[]} onSelect={()=>{}}/>}
+    billingSetup={<><MarketInvoiceIssuers request={issuerRequest}/><MarketSandboxCollectors request={collectorRequest}/></>}
     onPreviewWorkspace={setPreviewWorkspace} onPreviewVersion={previewFee} onPublish={id=>setNotice('Synthetic publication selected: '+id)}
     enrollment={{workspaces:[{id:'fixture',name:'Example test workspace'}],value:{},update:()=>{},submit:()=>{}}}
     onPreview={previewFee} onSave={e=>e.preventDefault()} onReload={()=>{}}/>;
