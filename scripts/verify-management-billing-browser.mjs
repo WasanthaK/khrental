@@ -114,9 +114,9 @@ try{
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-checkout-price',{waitUntil:'networkidle2'});
    const review=await page.waitForSelector('button::-p-text(Review payment in Stripe)');
    assert.equal(await page.evaluate(()=>document.querySelector('details').open),false);
-   const priceSummary=await page.$eval('dl',el=>el.innerText.replace(/\\s+/g,' '));
-   assert.match(priceSummary,/Due today LKR\\s*3,000.00/);
-   assert.match(priceSummary,/Monthly base from renewal LKR\\s*3,000.00/);
+   const priceSummary=await page.$eval('dl',el=>el.innerText.replace(/\s+/g,' '));
+   assert.match(priceSummary,/Due today LKR\s*3,000.00/);
+   assert.match(priceSummary,/Monthly base from renewal LKR\s*3,000.00/);
    await page.click('summary::-p-text(Workspace billing tools and pricing terms)');
    const baseFee=await page.waitForSelector('section[aria-labelledby="checkout-base-fee"]');
    const feeText=(await baseFee.evaluate(el=>el.innerText)).replace(/\s+/g,' ');
@@ -138,7 +138,7 @@ try{
    await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: checkout'));
    const sandboxButtons=await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className]));
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-review',{waitUntil:'networkidle2'});
-   assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\\s+/g,' ')),priceSummary);
+   assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\s+/g,' ')),priceSummary);
    assert.deepEqual(await page.$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
