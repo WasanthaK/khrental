@@ -45,15 +45,10 @@ const SplitForm=({item,busy,onAction})=>{
     </>}
   </form>;
 };
-export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
-  const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
-    &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
-  const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
-  const renewalDate=Number.isFinite(renewalTime)
-    ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
-  if(data?.mode==='live'){
-    return <div className="mx-auto max-w-3xl space-y-4 p-5">
+function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onReload}) {
+  return <div className="mx-auto max-w-3xl space-y-4 p-5">
       <h1 className="text-3xl font-semibold">Management subscription</h1>
+      {sandbox&&<p role="note" className="font-semibold text-amber-900">Sandbox test · No live charging</p>}
       <p>Issued by Quixo Inc. · Sri Lanka</p>
       <dl className="grid gap-4 rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:grid-cols-2">
         {data.status==='pending'&&data.checkoutOpen&&<div>
@@ -67,18 +62,32 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
           <dd>{formatMinor(data.baseMinor,'LKR')} per dwelling per month · {data.inventoryQuantity} managed {data.inventoryQuantity===1?'dwelling':'dwellings'}</dd>
         </div>
       </dl>
-      <p>Renewals include 2% of each dwelling’s agreed monthly rent above LKR 25,000. The current fee carries no VAT or withholding.</p>
+      <p>Renewals include {data.excessRateBasisPoints/100}% of each dwelling’s agreed monthly rent above {formatMinor(data.includedRentMinor,'LKR')}. {sandbox?'Sandbox pricing applies.':'The current fee carries no VAT or withholding.'}</p>
       <p>Removing a dwelling takes effect at renewal. The current month is payable in full. Existing owners receive at least 30 days’ notice of a renewal price change.</p>
       <p>Subscription status: {data.status.replaceAll('_',' ')}.</p>
       {data.checkoutOpen&&data.status!=='active'&&data.status!=='review_required'?
         <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-teal-900 bg-teal-900 text-white" disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
-        !data.checkoutOpen&&<p>New paid subscriptions are on hold.</p>}
+        !data.checkoutOpen&&!sandbox&&<p>New paid subscriptions are on hold.</p>}
       {(error||notice)&&<p role="status">{error||notice}</p>}
       {data.invoices.map(row=><p key={row.invoice_id}>Paid {formatMinor(Number(row.paid_minor),'LKR')} · {row.invoice_id}</p>)}
       <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-slate-600 bg-white text-slate-950" onClick={onReload} disabled={busy}>Refresh billing status</button>
     </div>;
+}
+
+export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
+  const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
+    &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
+  const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
+  const renewalDate=Number.isFinite(renewalTime)
+    ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
+  const reviewProps={busy,error,notice,onAction,onReload};
+  if(data?.mode==='live'){
+    return <OwnerCheckoutReview {...reviewProps} data={{...data,excessRateBasisPoints:200,includedRentMinor:2500000}}/>;
   }
-  return <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+  const fee=data?.checkoutBaseFee;
+  const sandboxReview=data?.enrolled && data.configured && fee?.currency==='LKR' && data.checkoutRenewalTerms;
+  const quantity=data?.status==='pending'?data.proposedInventoryQuantity:data?.inventoryQuantity;
+  const workspace=<div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
   <header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">A monthly subscription for the dwellings your organization manages.</p></header>
   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Sandbox test · No live charging</strong><p className="mt-1">This test does not change your workspace’s existing access. Rent, deposits and renter documents are separate from this subscription.</p></div>
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error} <button onClick={onReload} className="underline">Retry</button></p>}
@@ -116,7 +125,7 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
           <p>For a duplicate charge, wrong amount or tax error, contact <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a> with your invoice reference. Support investigates and Finance authorizes any correction, credit or refund through the original payment provider.</p>
         </section>}
         <div className="flex flex-wrap gap-3">
-          {data.status==='pending'&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
+          {data.status==='pending'&&!sandboxReview&&<button className={button} disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Open sandbox checkout</button>}
           {data.reactivationAvailable&&data.proposedInventoryQuantity>0&&<button className={button} disabled={busy} onClick={()=>onAction('reactivation-review',{controlId:null})}>Review new paid period</button>}
           <button className={button} disabled={busy} onClick={()=>onAction('refresh',{})}>Refresh Stripe status</button>
           {data.status!=='pending'&&<><button className={button} disabled={busy} onClick={()=>onAction('portal',{})}>Payment method & invoices</button><button className={button} disabled={busy||data.entitlement.state!=='active'} onClick={()=>onAction('quantity-preview',{})}>Review quantity change</button></>}
@@ -172,6 +181,15 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
     <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-xl font-semibold">Dwelling inventory</h2><p className="mt-1 text-sm text-slate-500">Vacant and unlisted dwellings count. A building and its separately rentable units are never counted twice.</p><ul className="mt-4 divide-y divide-slate-100">{data.inventory.map(item=><li key={item.key} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"><span>{item.label}</span>{data.splitEnabled&&!item.unitId&&<SplitForm item={item} busy={busy} onAction={onAction}/>} {data.cessationEnabled&&<button className={button} disabled={busy} onClick={()=>onAction('stock/cessation-preview',{propertyId:item.propertyId,unitId:item.unitId})}>Review ending management</button>}</li>)}</ul></section>
   </>}
 </div>;
+
+  if(!sandboxReview){return workspace;}
+  const review={...data,baseMinor:fee.perDwellingMinor,inventoryQuantity:quantity,
+    firstTotalMinor:fee.perDwellingMinor*quantity,discountMinor:0,checkoutOpen:data.status==='pending',
+    ...data.checkoutRenewalTerms,invoices:[]};
+  return <>
+    <OwnerCheckoutReview {...reviewProps} sandbox data={review}/>
+    <details className="mx-auto max-w-3xl p-5"><summary className="cursor-pointer font-semibold">Workspace billing tools and pricing terms</summary>{workspace}</details>
+  </>;
 };
 
 export default function ManagementSubscription(){
