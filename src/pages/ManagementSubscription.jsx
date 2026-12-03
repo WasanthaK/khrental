@@ -55,18 +55,27 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
     return <div className="mx-auto max-w-3xl space-y-4 p-5">
       <h1 className="text-3xl font-semibold">Management subscription</h1>
       <p>Issued by Quixo Inc. · Sri Lanka</p>
-      <p>{formatMinor(data.baseMinor,'LKR')} per dwelling per month. {data.inventoryQuantity} managed dwellings.
-        Renewals include 2% of each dwelling’s agreed monthly rent above LKR 25,000. The current fee carries no VAT or withholding.</p>
+      <dl className="grid gap-4 rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:grid-cols-2">
+        {data.status==='pending'&&data.checkoutOpen&&<div>
+          <dt className="font-semibold">Due today</dt>
+          <dd className="text-2xl font-bold">{formatMinor(data.firstTotalMinor,'LKR')}</dd>
+          {data.discountMinor>0&&<dd>First invoice includes a one-time discount of {formatMinor(data.discountMinor,'LKR')}.</dd>}
+        </div>}
+        <div>
+          <dt className="font-semibold">Monthly base from renewal</dt>
+          <dd className="text-2xl font-bold">{formatMinor(data.baseMinor*data.inventoryQuantity,'LKR')}</dd>
+          <dd>{formatMinor(data.baseMinor,'LKR')} per dwelling per month · {data.inventoryQuantity} managed {data.inventoryQuantity===1?'dwelling':'dwellings'}</dd>
+        </div>
+      </dl>
+      <p>Renewals include 2% of each dwelling’s agreed monthly rent above LKR 25,000. The current fee carries no VAT or withholding.</p>
       <p>Removing a dwelling takes effect at renewal. The current month is payable in full. Existing owners receive at least 30 days’ notice of a renewal price change.</p>
-      {data.status==='pending'&&data.checkoutOpen&&<p>First invoice <strong>{formatMinor(data.firstTotalMinor,'LKR')}</strong>
-        {data.discountMinor>0&&<> after a one-time discount of {formatMinor(data.discountMinor,'LKR')}</>}.</p>}
       <p>Subscription status: {data.status.replaceAll('_',' ')}.</p>
       {data.checkoutOpen&&data.status!=='active'&&data.status!=='review_required'?
-        <button className={button} disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
+        <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-teal-900 bg-teal-900 text-white" disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
         !data.checkoutOpen&&<p>New paid subscriptions are on hold.</p>}
       {(error||notice)&&<p role="status">{error||notice}</p>}
       {data.invoices.map(row=><p key={row.invoice_id}>Paid {formatMinor(Number(row.paid_minor),'LKR')} · {row.invoice_id}</p>)}
-      <button className={button} onClick={onReload} disabled={busy}>Refresh billing status</button>
+      <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-slate-600 bg-white text-slate-950" onClick={onReload} disabled={busy}>Refresh billing status</button>
     </div>;
   }
   return <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
