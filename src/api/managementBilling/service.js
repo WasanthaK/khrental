@@ -267,17 +267,18 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       WHERE tenant_id=@tenantId AND status='pending'`,{tenantId}))[0]||null:null;
     const pendingPayload=pending?JSON.parse(pending.payload_json):null;
     if(pendingPayload) {delete pendingPayload._subscriptionId;}
-    let checkoutBaseFee=null;
-    if(account?.market==='LK' && account.subscription_status==='pending' && account.pricing_version_id){
+    let checkoutBaseFee=null,checkoutRenewalTerms=null;
+    if(account?.market==='LK' && account.pricing_version_id){
       const version=await publishedWorkspacePrice(account);
       const rules=version && JSON.parse(version.rules_json);
       if(rules?.billingCurrency==='LKR' && rules.effectiveAt){
-        const {billingCurrency,baseFeeMinor,effectiveAt}=parsePricing(rules);
+        const {billingCurrency,baseFeeMinor,effectiveAt,excessRateBasisPoints,includedRentMinor}=parsePricing(rules);
+        checkoutRenewalTerms={excessRateBasisPoints,includedRentMinor};
         checkoutBaseFee={version:version.version,effectiveAt,currency:billingCurrency,perDwellingMinor:baseFeeMinor};
       }
     }
     return {mode:'sandbox',configured:stripe.configured(),enrolled:Boolean(account),inventory,
-      checkoutBaseFee,
+      checkoutBaseFee,checkoutRenewalTerms,
       inventoryHash:hash(proposedInventory),inventoryQuantity:inventory.length,proposedInventoryQuantity:proposedInventory.length,
       stagingEnabled:Boolean(store.stagingEnabled?.()),pendingStock:staged.map(row=>({id:row.id,kind:row.kind,
         label:JSON.parse(row.payload_json)[row.kind==='property'?'name':'unitnumber']})),
