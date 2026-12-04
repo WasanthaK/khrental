@@ -18,6 +18,35 @@ try{
  const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-setuid-sandbox']});
  fs.mkdirSync(output,{recursive:true});
+ for(const width of [390,1440]){
+  const page=await browser.newPage();
+  await page.setViewport({width,height:940});
+  await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual',{waitUntil:'networkidle2'});
+  const click=async value=>page.locator('::-p-text('+value+')').click();
+  const fill=async(name,value)=>page.locator('[name="'+name+'"]').fill(value);
+  await click('Annual price');await click('Set annual price');
+  await fill('base','123.45');
+  await page.select('form select','none');
+  await fill('issuer','Demo issuer');await fill('collector','Demo agent');await fill('accountRef','BN-TEST');
+  await click('Publish annual sandbox price');
+  await page.waitForFunction(()=>document.body.innerText.includes('Version 1'));
+  await click('Payment register');await page.select('select','11111111-1111-4111-8111-111111111111');
+  await fill('invoiceRef','TEST-INV-1');await fill('documentRef','DOC-1');await click('Record issued invoice');
+  await fill('invoiceRef','TEST-INV-1');await fill('accountRef','BN-TEST');await fill('bankRef','CREDIT-A');
+  await page.$eval('[name="settledOn"]',el=>{el.value='2026-12-04';});
+  await fill('amount','23.45');await page.select('[name="currency"]','BND');await fill('evidenceRef','STMT-1');
+  await click('Confirm verified credit');
+  await page.waitForFunction(()=>/Balance BND\s*100.00/.test(document.body.innerText));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:path.join(output,'annual-register-'+width+'.png'),fullPage:true});
+  await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual-owner',{waitUntil:'networkidle2'});
+  await page.waitForFunction(()=>document.body.innerText.includes('Management access is active'));
+  assert.match(await page.$eval('body',el=>el.innerText),/Balance due BND\s*0.00/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:path.join(output,'annual-owner-'+width+'.png'),fullPage:true});
+  await page.close();
+  console.log('PASS: annual sandbox pricing, invoice, partial credit and owner receipt at '+width+'px');
+ }
  for (const width of [390,1440]) {
   const page=await browser.newPage();
   await page.setViewport({width,height:950});

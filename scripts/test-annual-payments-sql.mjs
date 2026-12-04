@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import {annualQuote,annualRegister,publishAnnualPrice,recordAnnualInvoice,verifyAnnualReceipt,ownerAnnualSummary} from '../src/api/managementBilling/annualPayments.js';
+import {BILLING_ACCOUNT,BILLING_PRICE,entitlement} from '../src/api/managementBilling/contract.js';
+
+export async function verifyAnnualPayments(pool,store,actorId) {
+  const migration=fs.readFileSync('migrations/20261204_01_sandbox_annual_payments.sql','utf8');
+  await pool.request().batch(migration);
+  await pool.request().batch(migration);
+  const tenantId=randomUUID(),propertyId=randomUUID(),env={};
+  const authorize=async()=>{};
+  const context={store,env,actorId,authorize};
+  await store.read(`INSERT dbo.tenants(id,slug,status,[plan]) VALUES(@tenantId,@slug,'active','development-testing');
+    INSERT dbo.tenant_memberships(id,tenant_id,app_user_id,status,role) VALUES(NEWID(),@tenantId,@actorId,'active','admin');
+    INSERT dbo.properties(id,tenant_id,name,propertytype,country_code) VALUES(@propertyId,@tenantId,'Annual test','house','BN');
+    INSERT dbo.management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
+    VALUES(@tenantId,@stripeAccount,@price,'BN','[]');`,{actorId,tenantId,propertyId,slug:'annual-'+tenantId,stripeAccount:BILLING_ACCOUNT,price:BILLING_PRICE});
+  const terms={market:'BN',expectedVersion:0,baseMinor:12345,surcharge:'none',thresholdMinor:null,rateBps:0,issuer:'Sample issuer',collector:'Sample collector',accountRef:'BN-TEST'};
+  const price=await publishAnnualPrice({...context,input:terms});
+  assert.equal(price.version,1);
+  const quote=await store.locked(tenantId,async q=>annualQuote(store,q,tenantId,await store.account(tenantId,q)));
+  assert.equal(quote.totalMinor,12345);
+  const issue={...quote,tenantId,requestId:randomUUID(),invoiceRef:'SANDBOX-INV-1',documentRef:'sandbox-issued-record-1'};
+  await assert.rejects(recordAnnualInvoice({...context,input:{...issue,totalMinor:1}}),{code:'ANNUAL_PAYMENT_REVIEW'});
+  const invoice=await recordAnnualInvoice({...context,input:issue});
+  assert.deepEqual(await recordAnnualInvoice({...context,input:issue}),invoice);
+  assert.equal(entitlement(await store.account(tenantId)).management,false);
+  await assert.rejects(store.beginCommand({tenantId,id:randomUUID(),kind:'checkout',payload:{},actorId}),{code:'ANNUAL_BILLING_ACTIVE'});
+  const proof={tenantId,invoiceId:invoice.id,invoiceRef:issue.invoiceRef,accountRef:'BN-TEST',bankRef:'BN-CREDIT-A',currency:'BND',amountMinor:2345,settledOn:quote.periodStart,evidenceRef:'sandbox-statement-1'};
+  await assert.rejects(verifyAnnualReceipt({...context,input:{...proof,currency:'LKR'}}),{code:'ANNUAL_PAYMENT_REVIEW'});
+  const partial=await verifyAnnualReceipt({...context,input:proof});
+  assert.deepEqual(await verifyAnnualReceipt({...context,input:proof}),partial);
+  assert.equal(entitlement(await store.account(tenantId)).management,false);
+  await assert.rejects(verifyAnnualReceipt({...context,input:{...proof,amountMinor:1}}),{code:'ANNUAL_PAYMENT_REVIEW'});
+  const final={...proof,amountMinor:10000,bankRef:'BN-CREDIT-B'};
+  const received=await Promise.all([1,2].map(()=>verifyAnnualReceipt({...context,input:final})));
+  assert.equal(received[0].id.toLowerCase(),received[1].id.toLowerCase());
+  const paid=await store.account(tenantId);
+  assert.equal(entitlement(paid).management,true);
+  assert.equal(paid.paid_through.toISOString().slice(0,10),quote.periodEnd);
+  assert.equal(entitlement(paid,paid.paid_through.getTime()).management,false);
+  const journal=await annualRegister(store.read,tenantId);
+  assert.equal(journal.receipts.length,2);
+  assert.equal(journal.invoices[0].receivedMinor,12345);
+  assert.equal((await ownerAnnualSummary(store,tenantId)).receipts.some(row=>'bankRef' in row),false);
+  const next=await publishAnnualPrice({...context,input:{...terms,expectedVersion:1,baseMinor:14000}});
+  assert.equal(next.version,2);
+  assert.equal(journal.invoices[0].priceId.toLowerCase(),price.id.toLowerCase());
+  const renewal=await store.locked(tenantId,q=>annualQuote(store,q,tenantId,paid,journal.invoices[0]));
+  assert.equal(renewal.periodStart,quote.periodEnd);
+  assert.equal(renewal.totalMinor,14000);
+  await assert.rejects(store.read('DELETE dbo.management_sandbox_annual_receipts WHERE invoice_id=@id',{id:invoice.id}),/retained as recorded/);
+  console.log('PASS: sandbox annual invoice, local-currency binding, partial payment, concurrent duplicate, access expiry, immutable receipts and independently priced renewal');
+}

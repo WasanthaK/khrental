@@ -1,3 +1,4 @@
+import {ownerAnnualSummary} from './annualPayments.js';
 import {createReactivation, endedSubscription, requireNoOtherSubscription, requireSettledDues, restartInventory} from './reactivation.js';
 import {applyLocalRenewal,issuedLocalReceipt} from './localRenewal.js';
 import {BILLING_PORTAL, BILLING_PRODUCT, entitlement, localCessationAllowed, cessationCleanupMode, restorationPolicy, splitPolicy, splitUnits, hash, parsePricing, problem} from './contract.js';
@@ -158,6 +159,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
   };
   const requireAccount=async(tenantId,q)=>{
     const account=await store.account(tenantId,q);
+    if(account?.annual_bank_transfer){throw problem(409,'ANNUAL_BILLING_ACTIVE','This workspace uses annual bank transfers.');}
     if(!account) {throw problem(409,'BILLING_NOT_ENROLLED','A platform administrator must enroll this test workspace first.');}
     return account;
   };
@@ -283,6 +285,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
   };
   const summary=async tenantId=>{
     const account=await store.account(tenantId);
+    if(account?.annual_bank_transfer){return ownerAnnualSummary(store,tenantId);}
     const inventory=await store.inventory(tenantId);
     const proposedInventory=await store.inventory(tenantId,undefined,{includePending:true});
     const staged=await store.pendingStock?.(tenantId)||[];
@@ -475,6 +478,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       prorationDate,expiresAt:new Date((prorationDate+600)*1000).toISOString(),timing:target===0?'cancel_at_renewal':target>account.quantity?'prorated_next_invoice':target<account.quantity?'next_renewal':'unchanged'}};
   },legacyQuantityPreview);
   const refresh=async tenantId=>{
+    if((await store.account(tenantId))?.annual_bank_transfer){return ownerAnnualSummary(store,tenantId);}
     await stripe.assertAccount();
     await store.locked(tenantId,async q=>reconcileLocked(q,await requireAccount(tenantId,q)));
     return summary(tenantId);

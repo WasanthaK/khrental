@@ -1,3 +1,4 @@
+import {verifyAnnualPayments} from './test-annual-payments-sql.mjs';
 import {verifyLivePathWithSandbox} from './test-lk-live-checkout.mjs';
 import {withSandboxLkrCheckout,withSandboxLkrCycle} from './test-sandbox-lkr-cycle.mjs';
 import {verifyLocalRenewal} from './test-local-renewal.mjs';
@@ -125,6 +126,7 @@ export const verifyManagementBilling=async pool=>{
       actor.id,fixture,scenario===fixture.name ? operation : undefined,liveCase);
   }
   await verifyPricePublicationRecovery(store,actor.id);
+  await verifyAnnualPayments(pool,store,actor.id);
 };
 
 async function verifyLocalWorkspaceFee(store,actorId,fixture,operation,liveCase) {

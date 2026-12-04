@@ -2,6 +2,7 @@ import {createLiveStripe,liveWorkspace} from './liveStripe.js';
 import {createLiveCheckout,holdLiveCheckout} from './liveCheckout.js';
 import {createLiveEventHandler} from './liveWebhook.js';
 import {verifyLiveStripeDelivery} from './contract.js';
+import {annualQuote,annualRegister,currentAnnualPrice,publishAnnualPrice,recordAnnualInvoice,verifyAnnualReceipt} from './annualPayments.js';
 import {listSandboxCollectors,scheduleSandboxCollector} from './collectorAdministration.js';
 import {previewWorkspaceFee} from './localMarketFee.js';
 import {listIssuerAssignments,saveIssuerDraft,scheduleIssuer} from './issuerAdministration.js';
@@ -56,15 +57,59 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
       throw problem(409,'LIVE_ACTION_UNAVAILABLE','This action is unavailable for this live workspace.');
     })(req,res,next);
   });
-  router.get('/admin/collectors',globalAdmin,wrap(async(_req,res)=>send(res,await listSandboxCollectors(store))));
-  router.post('/admin/collectors',globalAdmin,wrap(async(req,res)=>{
-    exact(req.body,['market','provider','receivingAccount','effectiveAt','approvalReference']);
-    const authorize = async q => {
+  const authorizeAdmin=req=>async q=> {
       if (!await checkPlatformAdmin(req.user,{query:async(statement,params)=>(await q(statement,params))[0]||null,env})) {
         throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');
       }
-    };
-    send(res,await scheduleSandboxCollector(store,req.user.id,req.body,authorize));
+  };
+  router.use('/admin/annual',globalAdmin,wrap(async(_req,_res,next)=>{
+    const [schema]=await store.read("SELECT OBJECT_ID('dbo.management_sandbox_annual_receipts','U') AS ready");
+    if(!schema?.ready){throw problem(503,'ANNUAL_REGISTER_UNAVAILABLE','The annual sandbox register is awaiting database setup.');}
+    next();
+  }));
+  router.get('/admin/annual/workspaces',wrap(async(_req,res)=>send(res,await store.read(`SELECT DISTINCT t.id,t.name,t.status
+    FROM dbo.management_sandbox_annual_invoices i JOIN dbo.tenants t ON t.id=i.tenant_id ORDER BY t.name,t.id`))));
+  router.get('/admin/annual/prices/:market',wrap(async(req,res)=>send(res,{price:await currentAnnualPrice(store.read,req.params.market)})));
+  router.post('/admin/annual/prices',wrap(async(req,res)=>{
+    exact(req.body,['market','expectedVersion','baseMinor','surcharge','thresholdMinor','rateBps','issuer','collector','accountRef']);
+    send(res,await publishAnnualPrice({store,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
+  }));
+  router.get('/admin/annual/workspaces/:tenantId',wrap(async(req,res)=>{
+    const tenantId=identifier(req.params.tenantId);
+    send(res,await store.locked(tenantId,async q=>{
+      const account=await store.account(tenantId,q);
+      const register=await annualRegister(q,tenantId);
+      if(!account){return {...register,quote:null,message:'Enroll this test workspace in a billing market first.'};}
+      const [test]=await q("SELECT id FROM dbo.tenants WHERE id=@tenantId AND [plan]='development-testing' AND status='active'",{tenantId});
+      const hasActivity=account.stripe_customer_id||account.stripe_subscription_id||
+        (await q("SELECT TOP 1 id FROM dbo.management_billing_commands WHERE tenant_id=@tenantId AND (status='pending' OR kind IN ('checkout','reactivation'))",{tenantId})).length;
+      if(!test||liveWorkspace(tenantId,env)||hasActivity||account.risk_hold||account.comp_type){
+        return {...register,market:account.market,quote:null,message:'This workspace is unavailable for annual sandbox billing.'};
+      }
+      let quote;
+      try{quote=await annualQuote(store,q,tenantId,account,register.invoices[0]);}
+      catch(error){
+        if(![400,409].includes(error.status)){throw error;}
+        return {...register,market:account.market,quote:null,message:error.message};
+      }
+      const current=register.invoices[0];
+      const message=quote||current?.receivedMinor<current?.totalMinor?'':current?
+        'The dwelling count changed. Prepare the renewal when the current term ends.':'Publish an annual price for this market to prepare its first invoice.';
+      return {...register,market:account.market,quote,message};
+    }));
+  }));
+  router.post('/admin/annual/invoices',wrap(async(req,res)=>{
+    exact(req.body,['tenantId','requestId','currency','priceId','quantity','periodStart','periodEnd','quoteHash','totalMinor','invoiceRef','documentRef']);
+    send(res,await recordAnnualInvoice({store,env,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
+  }));
+  router.post('/admin/annual/receipts',wrap(async(req,res)=>{
+    exact(req.body,['tenantId','invoiceId','invoiceRef','accountRef','bankRef','currency','amountMinor','settledOn','evidenceRef']);
+    send(res,await verifyAnnualReceipt({store,env,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
+  }));
+  router.get('/admin/collectors',globalAdmin,wrap(async(_req,res)=>send(res,await listSandboxCollectors(store))));
+  router.post('/admin/collectors',globalAdmin,wrap(async(req,res)=>{
+    exact(req.body,['market','provider','receivingAccount','effectiveAt','approvalReference']);
+    send(res,await scheduleSandboxCollector(store,req.user.id,req.body,authorizeAdmin(req)));
   }));
   router.get('/admin/issuer-assignments',globalAdmin,wrap(async(_req,res)=>send(res,await listIssuerAssignments(store))));
   router.post('/admin/issuer-assignments',globalAdmin,wrap(async(req,res)=>{

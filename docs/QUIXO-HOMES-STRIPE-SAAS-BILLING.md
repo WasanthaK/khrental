@@ -211,6 +211,33 @@ This section supersedes the earlier fixed-USD-5/no-app-side-pricing-edit restric
 - Owner signup leads to adding/managing property and the governed paid subscription flow, rather than a separate pay-to-list product.
 - On 4 December 2026 the owner set the Brunei monthly management fee at **BND 10 per dwelling**, editable in Global Admin. Publish a versioned monthly Stripe price denominated in BND. For new Brunei enrollment, use the effective BND version and bind it to the workspace. Show its exact per-dwelling fee, count and first-month total in BND on the owner review. Brunei Checkout must open in BND even when the owner is travelling. Disable automatic currency conversion for that session. Historical subscriptions retain their agreed price. Annual pricing, business-payer tax treatment and live activation are separate decisions.
 
+### Annual local payments for management subscriptions — 4 December 2026
+
+The owner approved annual billing as the only interval for direct payments to a local collection agent. This applies to Sri Lanka and Brunei and to owner-initiated QR payments that require manual reconciliation. Monthly subscriptions use automatic Stripe collection. An automated bank debit under a customer mandate is a separate proposal.
+
+For a future implementation, Global Admin enables a local method for a specific market, annual price, billing currency and approved receiving account. The annual invoice identifies the issuing entity, collection agent, amount, payment reference, workspace and service dates. The owner can sign in and view the invoice while payment is pending. Finance matches a settled bank credit or authenticated provider confirmation to the invoice before activating paid management access for that workspace through the invoiced end date. A receipt upload can request review. Repeated confirmations grant the term once. A renewal requires a new annual invoice and confirmation. Switching from monthly automatic collection must prevent overlapping charges for the same service period.
+
+The owner chose a separate, editable annual price for each market with an explicit surcharge decision before publication. No annual commercial amounts have been approved. A sandbox version fixes the base fee per dwelling in LKR or BND and either no surcharge or a stated percentage and monthly rent threshold. The implemented surcharge option uses the agreed monthly rent at invoicing, rounds the excess fee per dwelling and multiplies it by 12. The published version, calculation and issuer/collector are retained on the invoice. Mid-term adjustments, live prices, bank instructions, tax and discounts need a separate decision.
+
+The sandbox implementation is under Global Admin → Management pricing → Annual bank transfers. Switch to Annual price to publish a test version. In Payment register, select an enrolled test workspace with no Stripe activity, review the server-calculated annual term and record an issued test invoice and document reference. Finance verifies each credit against its currency, account, invoice reference, bank transaction and evidence reference. The final allocation updates the billing account in the same transaction. A fresh monthly checkout is blocked for the annual workspace. Review the owner subscription page for balance, receipts and access expiry. A renewal uses its own price snapshot. Sandbox exports identify every row as test evidence. No live bank details or prices are published. Refunds, withholding, remittances, provider payout matching and a consolidated live finance export remain outside this sandbox change.
+
+#### Payment register and supporting records
+
+Finance needs a payment register for Quixo management subscriptions in each market. It must cover Stripe and local collections. Tenant rent, deposits and utilities stay in the rental accounts. Keep sandbox evidence separate from live accounting exports.
+
+| Record | What finance must be able to trace |
+| --- | --- |
+| Issued invoice or credit note | Unique document and workspace IDs, payer, issuing entity, market, billing interval, covered dates, issue and reporting dates, original currency, amount before tax, tax treatment and amount as issued, gross total, original document for a credit and a copy of the issued document. |
+| Receipt, refund or reversal | Unique movement, invoice allocation, collector, method, settled date, currency, signed customer cash, separately supported withholding, fee, bank or provider reference and supporting evidence. Record the reviewer, verification time and the original movement for a correction. |
+| Agent remittance or Stripe payout | Identify the included receipts, receiving bank statement line, sent and received dates, original and bank currencies, actual exchange rate and bank charges. Compare the expected amount with the bank credit. Preserve evidence for outstanding and disputed amounts. |
+
+Issue one receipt for a verified customer payment. A later remittance transfers funds already collected. It must never create a second sale or receipt. Multiple partial receipts may settle one invoice. A duplicate notification or statement import must leave both the register and the paid-through date unchanged. A refund or credit creates a linked entry and keeps the original evidence intact.
+
+For annual local payments, match the workspace, invoice, currency and reference against the approved agent's bank credit. Once verified allocations cover the invoice, issue the receipt and enable management access through the invoiced end date exactly once. Track subsequent agent remittance independently. Hold unmatched payments and unsupported withholding for finance review. A receipt image alone cannot activate access. Partial receipts get their own records and receipts while the invoice remains open.
+
+Finance must be able to export a reporting period by issuer, market and currency, with separate totals for issued sales and credit notes, invoice tax, receipts, refunds, documented withholding, fees, funds held by the collector and bank settlements. Keep issue, collection and remittance dates distinct. Owners can see their own invoices, receipts and paid-through date. Finance can reconcile across approved markets. Store evidence behind scoped access and retain it under the existing invoice retention schedule. A workbook can support manual reconciliation while the in-app register, automation and exports are being built.
+
+
 ### Required Global Admin settings
 
 | Setting | Configuration authority and meaning |
