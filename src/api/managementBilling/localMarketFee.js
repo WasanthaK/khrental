@@ -2,26 +2,23 @@ import {dwellingRenewalFeeMinor} from '../../utils/managementDwellingFee.js';
 import {parseAgreementTerms} from '../platform/billingLifecycle.js';
 import {identifier,parsePricing,problem} from './contract.js';
 
-const rentProblem=()=>problem(409,'BILLING_AGREED_RENT_UNCONFIRMED','Confirm the active agreement’s monthly LKR rent before calculating its fee.');
+const rentProblem=currency=>problem(409,'BILLING_AGREED_RENT_UNCONFIRMED',`Confirm the active agreement’s monthly ${currency} rent before calculating its fee.`);
 
-function agreedRentMinor(agreement) {
+function agreedRentMinor(agreement,currency) {
   const terms=parseAgreementTerms(agreement.terms);
-  if (terms.currency && terms.currency!=='LKR') {throw rentProblem();}
+  if ((terms.currency||'LKR')!==currency) {throw rentProblem(currency);}
   // Preserve the established agreement fallback when the legacy rent column is zero.
   const contractRent=terms.monthlyRent ?? terms.monthlyrent;
   const rent=agreement.rentamount==null || (Number(agreement.rentamount)===0 && contractRent!=null)
     ? contractRent : agreement.rentamount;
   const match=/^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(String(rent));
-  if (!match) {throw rentProblem();}
+  if (!match) {throw rentProblem(currency);}
   const cents=Number(match[1])*100+Number((match[2]||'').padEnd(2,'0'));
-  if (cents>100000000000) {throw rentProblem();}
+  if (cents>100000000000) {throw rentProblem(currency);}
   return cents;
 }
 
-export function localMarketFee(rules,inventory,agreements) {
-  if(rules.market!=='LK' || rules.billingCurrency!=='LKR' || rules.excessPolicy!=='agreed_rent_excess'){
-    throw problem(400,'BILLING_LOCAL_RULE_REQUIRED','Select the local LKR pricing rule.');
-  }
+export function dwellingRentLines(inventory,agreements,currency) {
   const active=new Map();
   const managedProperties=new Set(inventory.map(item=>identifier(item.propertyId)));
   const keys=new Set(inventory.map(item=>item.key));
@@ -34,13 +31,21 @@ export function localMarketFee(rules,inventory,agreements) {
     }
     active.set(key,agreement);
   }
-  const lines=inventory.map(item=>{
+  return inventory.map(item=>{
     const agreement=active.get(item.key);
-    if(agreement && identifier(agreement.propertyid)!==identifier(item.propertyId)){throw rentProblem();}
-    const rentMinor=agreement?agreedRentMinor(agreement):0;
-    const fee=dwellingRenewalFeeMinor(rules,rentMinor);
-    return {key:item.key,label:item.label,rentBasis:agreement?'active_agreement':'vacant',monthlyRentMinor:rentMinor,monthlyFeeMinor:fee};
+    if(agreement && identifier(agreement.propertyid)!==identifier(item.propertyId)){throw rentProblem(currency);}
+    const rentMinor=agreement?agreedRentMinor(agreement,currency):0;
+    return {key:item.key,label:item.label,rentBasis:agreement?'active_agreement':'vacant',monthlyRentMinor:rentMinor};
   });
+}
+
+export function localMarketFee(rules,inventory,agreements) {
+  if(rules.market!=='LK' || rules.billingCurrency!=='LKR' || rules.excessPolicy!=='agreed_rent_excess'){
+    throw problem(400,'BILLING_LOCAL_RULE_REQUIRED','Select the local LKR pricing rule.');
+  }
+  const lines=dwellingRentLines(inventory,agreements,rules.billingCurrency).map(line=>({
+    ...line,monthlyFeeMinor:dwellingRenewalFeeMinor(rules,line.monthlyRentMinor)
+  }));
   const total=lines.reduce((sum,line)=>sum+BigInt(line.monthlyFeeMinor),0n);
   if(total>BigInt(Number.MAX_SAFE_INTEGER)){throw problem(400,'BILLING_VALUE_INVALID','The total exceeds the supported amount.');}
   return {currency:rules.billingCurrency,quantity:lines.length,monthlyTotalMinor:Number(total),lines,taxIncluded:false};

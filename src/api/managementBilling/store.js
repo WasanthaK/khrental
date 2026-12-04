@@ -501,6 +501,8 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       throw problem(503,'BILLING_RECOVERY_UNAVAILABLE','Billing recovery is not available.');
     }
     await assertActor(q,tenantId,actorId);
+    const accountState=await account(tenantId,q);
+    if(accountState?.annual_bank_transfer){throw problem(409,'ANNUAL_BILLING_ACTIVE','This workspace uses annual bank transfers.');}
     const existing=(await q('SELECT * FROM dbo.management_billing_commands WHERE id=@id',{id}))[0];
     const digest=hash(payload);
     if(existing){
@@ -515,7 +517,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     if(pending) {throw problem(409,'BILLING_COMMAND_PENDING','Retry the unfinished billing operation before starting another.');}
     // Commit the provider ownership boundary before any external write. Keep
     // the caller payload hash unchanged so retries use the original binding.
-    const current=(recovery||['cancellation','quantity_apply','cessation'].includes(kind))?await account(tenantId,q):null;
+    const current=(recovery||['cancellation','quantity_apply','cessation'].includes(kind))?accountState:null;
     const storedPayload=current?{...payload,_subscriptionId:current.stripe_subscription_id}:payload;
     await q(`INSERT INTO dbo.management_billing_commands(id,tenant_id,kind,payload_hash,payload_json,status)
       VALUES(@id,@tenantId,@kind,@digest,@payload,'pending')`,{id,tenantId,kind,digest,payload:JSON.stringify(storedPayload)});

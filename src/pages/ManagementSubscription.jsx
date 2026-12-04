@@ -113,6 +113,23 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
   const renewalDate=Number.isFinite(renewalTime)
     ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
   const reviewProps={busy,error,notice,onAction,onReload};
+  if(data?.mode==='annual_sandbox'){
+    return <section className="mx-auto max-w-2xl space-y-5 p-5">
+      <h1 className="text-3xl font-semibold">Annual management subscription</h1><p className="text-amber-900">Sandbox bank transfer · Do not send money.</p>
+      <p className="text-lg font-semibold">{data.status==='active'?'Management access is active':data.status==='payment_pending'?'Awaiting verified payment':'Subscription status: '+data.status.replaceAll('_',' ')}</p>
+      {data.paidThrough&&<p>Paid until {new Date(data.paidThrough).toISOString().slice(0,10)} at 00:00 UTC.</p>}
+      {data.invoices.map(i=><article key={i.id} className="space-y-2 rounded-xl border p-5">
+        <h2 className="text-xl font-semibold">Invoice {i.invoiceRef}</h2><p>{i.issuer} · Collected by {i.collector}</p>
+        <p>Annual base for {i.quantity} {i.quantity===1?'dwelling':'dwellings'} · {formatMinor(i.baseMinor,i.currency,'code')}</p>
+        <p>Annual rent surcharge · {formatMinor(i.surchargeMinor,i.currency,'code')}</p>
+        <p className="font-semibold">Invoice total {formatMinor(i.totalMinor,i.currency,'code')}</p>
+        <p>Balance due {formatMinor(i.totalMinor-i.receivedMinor,i.currency,'code')}</p>
+        <p>{i.periodStart} to {i.periodEnd} (end date exclusive)</p>
+        {data.receipts.filter(r=>r.invoiceId===i.id).map(r=><p className="break-words text-sm" key={r.id}>Receipt {r.id} · {formatMinor(r.amountMinor,i.currency,'code')} · {r.settledOn}</p>)}
+      </article>)}
+      {error&&<p role="alert">{error}</p>}<button className={button} onClick={onReload} disabled={loading}>Refresh payment status</button>
+    </section>;
+  }
   if(data?.mode==='live'){
     return <OwnerCheckoutReview {...reviewProps} data={{...data,excessRateBasisPoints:200,includedRentMinor:2500000}}/>;
   }

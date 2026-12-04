@@ -172,6 +172,16 @@ const inspectSandboxCollectors = async pool => {
   return {satisfied:Boolean(recordset[0].ready),detail:'Dated sandbox collector assignments, immutable history and billing-account binding'};
 };
 
+const inspectAnnualPayments = async pool => {
+  const result=await pool.request().query(`SELECT CASE WHEN COL_LENGTH('dbo.management_billing_accounts','annual_bank_transfer') IS NOT NULL
+    AND COL_LENGTH('dbo.management_sandbox_annual_invoices','quote_json') IS NOT NULL
+    AND COL_LENGTH('dbo.management_sandbox_annual_receipts','verified_by') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_sandbox_annual_receipts') AND name='UQ_management_annual_bank_credit' AND is_unique=1 AND is_disabled=0)
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_sandbox_annual_prices') AND name='UQ_management_annual_price' AND is_unique=1 AND is_disabled=0)
+    THEN 1 ELSE 0 END ready`);
+  return {satisfied:result.recordset[0].ready===1,detail:'Annual sandbox prices, invoices and verified bank receipts'};
+};
+
 const inspectLiveCheckout = async pool => {
   const result = await pool.request().query(`SELECT CASE WHEN
     COL_LENGTH(N'dbo.management_live_release',N'checkout_open') IS NOT NULL
@@ -656,6 +666,12 @@ const MIGRATIONS = [
     file:'migrations/20261201_01_lk_live_checkout.sql',
     inspect:inspectLiveCheckout,
     verify:async pool=>assertSatisfied(inspectLiveCheckout(pool),'Live checkout schema verification failed.')
+  },
+  {
+    id:'20261204_01_sandbox_annual_payments',
+    file:'migrations/20261204_01_sandbox_annual_payments.sql',
+    inspect:inspectAnnualPayments,
+    verify:async pool=>assertSatisfied(inspectAnnualPayments(pool),'Annual sandbox payment register verification failed.')
   }
 ];
 

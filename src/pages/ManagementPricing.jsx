@@ -1,3 +1,4 @@
+import AnnualPaymentRegister from '../components/admin/AnnualPaymentRegister';
 import MarketSandboxCollectors from '../components/admin/MarketSandboxCollectors';
 import MarketInvoiceIssuers from '../components/admin/MarketInvoiceIssuers';
 import {ArrowLeftIcon, ArrowRightIcon, BuildingOffice2Icon, GiftIcon, CreditCardIcon, PencilSquareIcon, BeakerIcon} from '@heroicons/react/24/outline';
@@ -117,12 +118,13 @@ function PricePreview({preview}) {
 const panel='rounded-2xl border border-slate-200 bg-white p-5 sm:p-6';
 const secondary='min-h-11 rounded-lg border border-slate-400 bg-white px-4 py-2 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50';
 const billingTools=[
+  {id:'annual',label:'Annual bank transfers',detail:'Set annual prices and verify local payments.',icon:CreditCardIcon},
   {id:'enrollment', label:'Enroll a test workspace', detail:'Give an owner access to sandbox checkout.', icon:BuildingOffice2Icon},
   {id:'complimentary', label:'Manage complimentary access', detail:'Grant or end free management access.', icon:GiftIcon},
   {id:'setup', label:'Set up billing', detail:'Manage invoice issuers and payment collectors.', icon:CreditCardIcon}
 ];
 
-export const ManagementPricingView=({versions=[],ready=false,loading=false,error='',actionError='',feedbackTask='pricing',notice='',form,setForm,preview,quantity,setQuantity,busy=false,onPreview,onSave,onPublish,onReload,enrollment,previewWorkspace='',onPreviewWorkspace,onPreviewVersion,complimentary,billingSetup})=>{
+export const ManagementPricingView=({versions=[],ready=false,loading=false,error='',actionError='',feedbackTask='pricing',notice='',form,setForm,preview,quantity,setQuantity,busy=false,onPreview,onSave,onPublish,onReload,enrollment,previewWorkspace='',onPreviewWorkspace,onPreviewVersion,complimentary,billingSetup,annualPayments})=>{
   const [task,setTask]=useState('pricing');
   const screenHeading=useRef(null);
   const overviewFocus=useRef(null);
@@ -161,7 +163,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
     }
     navigate('draft',event.currentTarget);
   };
-  const toolsAvailable={enrollment,complimentary,setup:billingSetup};
+  const toolsAvailable={annual:annualPayments,enrollment,complimentary,setup:billingSetup};
   const available=billingTools.filter(item=>toolsAvailable[item.id]);
   const priceTask=['pricing','draft','history'].includes(task);
   const changeMarket=event=>{
@@ -261,6 +263,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
       </form>}
     </section>}
     {complimentary&&<div hidden={task!=='complimentary'}>{complimentary}</div>}
+    {task==='annual'&&annualPayments}
     {billingSetup&&<div hidden={task!=='setup'}><div className="space-y-4">{billingSetup}</div></div>}
   </div>;
 };
@@ -278,7 +281,7 @@ export default function ManagementPricing(){
   const run=async(action,section='pricing')=>{setFeedbackTask(section);setBusy(true);setActionError('');setNotice('');try{await action();return true;}catch(e){setActionError(e.message);return false;}finally{setBusy(false);}};
   if(authorityLoading){return <p className="p-6">Checking platform access…</p>;}
   if(!isPlatformAdmin){return <p role="alert" className="p-6">Platform administrator access is required.</p>;}
-  return <ManagementPricingView complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
+  return <ManagementPricingView annualPayments={<AnnualPaymentRegister market={form.market} workspaces={workspaces}/>} complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
     enrollment={{workspaces,value:enrollment,update:(key,value)=>setEnrollment(previous=>({...previous,[key]:value,...(key==='market'?{useApprovedSandboxBaseline:false}:{})})),submit:()=>run(async()=>{await requestMssqlApi('/api/management-billing/admin/enroll',{method:'POST',body:enrollment});setNotice('Workspace enrolled. Its administrator can open Management subscription to test checkout.');},'enrollment')}}
     onPreview={()=>run(async()=>{
       setPreview(null);
