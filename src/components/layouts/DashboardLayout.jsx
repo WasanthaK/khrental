@@ -60,7 +60,7 @@ const DashboardLayout = () => {
 
   useEffect(() => {
     setSidebarOpen(false);
-  }, [location.pathname]);
+  }, [location.key]);
 
   useEffect(() => {
     if (platformAdminLoading || !isPlatformAdmin || hasTenantAccess) {
