@@ -1,3 +1,4 @@
+import {downloadAnnualProof,pendingAnnualProofs,returnAnnualProof,submitAnnualProof} from '../src/api/managementBilling/annualTransferProofs.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
@@ -8,6 +9,8 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   const migration=fs.readFileSync('migrations/20261204_01_sandbox_annual_payments.sql','utf8');
   await pool.request().batch(migration);
   await pool.request().batch(migration);
+  const evidenceMigration=fs.readFileSync('migrations/20261204_02_sandbox_annual_transfer_proofs.sql','utf8');
+  await pool.request().batch(evidenceMigration);await pool.request().batch(evidenceMigration);
   const tenantId=randomUUID(),propertyId=randomUUID(),env={};
   const authorize=async()=>{};
   const context={store,env,actorId,authorize};
@@ -27,13 +30,30 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   assert.deepEqual(await recordAnnualInvoice({...context,input:issue}),invoice);
   assert.equal(entitlement(await store.account(tenantId)).management,false);
   await assert.rejects(store.beginCommand({tenantId,id:randomUUID(),kind:'checkout',payload:{},actorId}),{code:'ANNUAL_BILLING_ACTIVE'});
+  const bytes=Buffer.concat([Buffer.from('%PDF-1.7'),Buffer.alloc(16000,32),Buffer.from('%%EOF')]);
+  const submission={store,tenantId,actorId,invoiceId:invoice.id,proofId:randomUUID(),bytes,mediaType:'application/pdf'};
+  const sent=await submitAnnualProof(submission);
+  assert.deepEqual(await submitAnnualProof(submission),sent);
+  assert.deepEqual(await submitAnnualProof({...submission,proofId:randomUUID()}),sent);
+  await assert.rejects(submitAnnualProof({...submission,invoiceId:randomUUID()}),{code:'ANNUAL_INVOICE_MISSING'});
+  await assert.rejects(submitAnnualProof({...submission,actorId:randomUUID()}),{status:403});
+  assert.equal(entitlement(await store.account(tenantId)).management,false);
+  assert.ok((await pendingAnnualProofs(store.read)).some(p=>p.id.toLowerCase()===sent.id));
+  assert.deepEqual((await downloadAnnualProof(store.read,sent.id)).bytes,bytes);
+  const reason='Please attach the receipt showing the transfer reference.';
+  await returnAnnualProof({...context,input:{tenantId,id:sent.id,reason}});
+  assert.equal((await ownerAnnualSummary(store,tenantId)).proofs[0].reviewNote,reason);
+  const replacement=await submitAnnualProof({...submission,proofId:randomUUID()});
   const proof={tenantId,invoiceId:invoice.id,invoiceRef:issue.invoiceRef,accountRef:'BN-TEST',bankRef:'BN-CREDIT-A',currency:'BND',amountMinor:2345,settledOn:quote.periodStart,evidenceRef:'sandbox-statement-1'};
   await assert.rejects(verifyAnnualReceipt({...context,input:{...proof,currency:'LKR'}}),{code:'ANNUAL_PAYMENT_REVIEW'});
+  await assert.rejects(verifyAnnualReceipt({...context,input:proof}),{code:'ANNUAL_PROOF_REVIEW'});
+  proof.proofId=replacement.id;
   const partial=await verifyAnnualReceipt({...context,input:proof});
   assert.deepEqual(await verifyAnnualReceipt({...context,input:proof}),partial);
   assert.equal(entitlement(await store.account(tenantId)).management,false);
   await assert.rejects(verifyAnnualReceipt({...context,input:{...proof,amountMinor:1}}),{code:'ANNUAL_PAYMENT_REVIEW'});
-  const final={...proof,amountMinor:10000,bankRef:'BN-CREDIT-B'};
+  const balanceProof=await submitAnnualProof({...submission,proofId:randomUUID(),bytes:Buffer.concat([bytes,Buffer.from(' ')])});
+  const final={...proof,proofId:balanceProof.id,amountMinor:10000,bankRef:'BN-CREDIT-B'};
   const received=await Promise.all([1,2].map(()=>verifyAnnualReceipt({...context,input:final})));
   assert.equal(received[0].id.toLowerCase(),received[1].id.toLowerCase());
   const paid=await store.account(tenantId);
@@ -42,6 +62,14 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   assert.equal(entitlement(paid,paid.paid_through.getTime()).management,false);
   const journal=await annualRegister(store.read,tenantId);
   assert.equal(journal.receipts.length,2);
+  assert.equal(journal.proofs.filter(p=>p.status==='matched').length,2);
+  assert.equal(journal.proofs.find(p=>p.id.toLowerCase()===balanceProof.id).receiptId.toLowerCase(),received[0].id);
+  assert.ok(!(await pendingAnnualProofs(store.read)).some(p=>p.tenantId.toLowerCase()===tenantId));
+  await assert.rejects(submitAnnualProof({...submission,proofId:randomUUID()}),{code:'ANNUAL_PROOF_REVIEW'});
+  await assert.rejects(returnAnnualProof({...context,input:{tenantId,id:balanceProof.id,reason}}),{code:'ANNUAL_PROOF_REVIEW'});
+  await assert.rejects(store.read('UPDATE dbo.management_sandbox_annual_proofs SET file_hash=@digest WHERE id=@id',{digest:'0'.repeat(64),id:sent.id}),/retained/);
+  console.log('PASS: scoped owner proof submission, private byte retrieval, correction, partial and full bank verification and retained evidence');
+
   assert.equal(journal.invoices[0].receivedMinor,12345);
   assert.equal((await ownerAnnualSummary(store,tenantId)).receipts.some(row=>'bankRef' in row),false);
   const next=await publishAnnualPrice({...context,input:{...terms,expectedVersion:1,baseMinor:14000}});
@@ -50,6 +78,17 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   const renewal=await store.locked(tenantId,q=>annualQuote(store,q,tenantId,paid,journal.invoices[0]));
   assert.equal(renewal.periodStart,quote.periodEnd);
   assert.equal(renewal.totalMinor,14000);
-  await assert.rejects(store.read('DELETE dbo.management_sandbox_annual_receipts WHERE invoice_id=@id',{id:invoice.id}),/retained as recorded/);
+  const deleteReceipt=id=>store.read('DELETE dbo.management_sandbox_annual_receipts WHERE id=@id',{id});
+  await assert.rejects(deleteReceipt(received[0].id),{number:547});
+  const renewalRef='SANDBOX-INV-2';
+  const renewalInvoice=await recordAnnualInvoice({...context,input:{...issue,...renewal,requestId:randomUUID(),
+    invoiceRef:renewalRef,documentRef:'sandbox-issued-record-2'}});
+  const [{today}]=await store.read('SELECT CONVERT(char(10),SYSUTCDATETIME(),23) AS today');
+  const unlinked=await verifyAnnualReceipt({...context,input:{...proof,invoiceId:renewalInvoice.id,invoiceRef:renewalRef,
+    bankRef:'BN-RENEWAL-CREDIT',proofId:null,settledOn:today}});
+  await assert.rejects(deleteReceipt(unlinked.id),/retained as recorded/);
+  const retained=await annualRegister(store.read,tenantId);
+  assert.equal(retained.receipts.length,3);
+  assert.equal(retained.proofs.find(p=>p.id.toLowerCase()===balanceProof.id).receiptId.toLowerCase(),received[0].id);
   console.log('PASS: sandbox annual invoice, local-currency binding, partial payment, concurrent duplicate, access expiry, immutable receipts and independently priced renewal');
 }

@@ -47,7 +47,7 @@ test('a workspace administrator cannot read another workspace register or verify
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');
   try{
     const origin='http://127.0.0.1:'+server.address().port+'/admin/annual';
-    for(const [route,method] of [['/workspaces/'+other,'GET'],['/receipts','POST'],['/prices','POST']]){
+    for(const [route,method] of [['/workspaces/'+other,'GET'],['/receipts','POST'],['/prices','POST'],['/proofs','GET'],['/proofs/'+other+'/file','GET'],['/proofs/'+other+'/return','POST']]){
       const response=await fetch(origin+route,{method});
       assert.equal(response.status,403);
     }
@@ -59,4 +59,48 @@ test('legacy Sri Lanka agreements retain their local currency fallback and Brune
   const agreements=[{propertyid:id,rentamount:'100.00',terms:{currency:''}}];
   assert.equal(dwellingRentLines(inventory,agreements,'LKR')[0].monthlyRentMinor,10000);
   assert.throws(()=>dwellingRentLines(inventory,agreements,'BND'),{code:'BILLING_AGREED_RENT_UNCONFIRMED'});
+});
+
+test('annual proof upload checks the file format and size before starting a transaction',async()=>{
+  const {submitAnnualProof}=await import('../src/api/managementBilling/annualTransferProofs.js');
+  for(const [mediaType,bytes,code] of [
+    ['image/gif',Buffer.from('GIF89a'),'ANNUAL_PROOF_TYPE'],
+    ['image/png',Buffer.from('%PDF-1.7'),'PAYMENT_PROOF_INVALID_BYTES'],
+    ['image/jpeg',Buffer.alloc(5*1024*1024+1),'PAYMENT_PROOF_INVALID_BYTES']]){
+    assert.throws(()=>submitAnnualProof({invoiceId:id,proofId:other,bytes,mediaType}),{code});
+  }
+});
+
+test('an authenticated owner sends raw proof bytes and only Global Admin can download the private attachment',async()=>{
+  const [{default:express},{once},{createManagementBillingRouter}]=await Promise.all([
+    import('express'),import('node:events'),import('../src/api/managementBilling/router.js')]);
+  const app=express();
+  const file=Buffer.from('%PDF-1.7 sample proof');
+  let saved,global=false,role='admin';
+  const q=async(statement,params)=>{
+    if(statement.includes('OBJECT_ID')){return [{ready:1,proofTable:1}];}
+    if(statement.includes('a.annual_bank_transfer=1')){return [{totalMinor:10000,receivedMinor:0}];}
+    if(statement.startsWith('INSERT dbo.management_sandbox_annual_proofs')){saved=params;return [];}
+    if(statement.startsWith('SELECT media_type AS mediaType')){return [{mediaType:saved.mediaType,bytes:saved.bytes}];}
+    if(statement.includes('FROM dbo.management_sandbox_annual_proofs')){return [];}
+    assert.fail(statement);
+  };
+  const store={read:q,locked:async(tenant,action)=>{assert.equal(tenant,id);return action(q);},assertActor:async()=>{},audit:async()=>{}};
+  app.use(createManagementBillingRouter({store,env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
+    resolveContext:(req,_res,next)=>{req.user={id};req.authSession={};req.tenantId=id;req.membership={role,tenant_id:id,status:'active'};next();},
+    checkPlatformAdmin:async()=>global}));
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+  try{
+    const origin='http://127.0.0.1:'+server.address().port;
+    const send=()=>fetch(origin+'/annual/invoices/'+id+'/proofs/'+other,{method:'PUT',body:file,headers:{'Content-Type':'application/pdf'}});
+    role='rentee';assert.equal((await send()).status,403);
+    role='admin';assert.equal((await send()).status,200);assert.deepEqual(saved.bytes,file);
+    const url=origin+'/admin/annual/proofs/'+other+'/file';
+    assert.equal((await fetch(url)).status,403);
+    global=true;const download=await fetch(url);
+    assert.equal(download.status,200);
+    assert.match(download.headers.get('content-disposition'),/^attachment;/);
+    assert.match(download.headers.get('cache-control'),/no-store/);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()),file);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

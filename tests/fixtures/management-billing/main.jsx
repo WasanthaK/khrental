@@ -35,7 +35,7 @@ function Fixture(){
  const params=new URLSearchParams(location.search),screen=params.get('screen'),scenario=params.get('scenario');
  const data={enrolled:true,configured:true,inventoryQuantity:12,billedQuantity:12,status:'active',entitlement:{state:'active'},cancelAtPeriodEnd:false,
    inventory:Array.from({length:12},(_,i)=>({key:`unit:${i}`,label:`Example residence · Unit ${i+1}`}))};
- if(screen==='annual'||screen==='annual-owner'){return <AnnualPaymentsFixture owner={screen==='annual-owner'}/>;}
+ if(screen==='annual'||screen==='annual-owner'||screen==='annual-proof'){return <AnnualPaymentsFixture owner={screen==='annual-owner'} journey={screen==='annual-proof'}/>;}
  if(screen==='issuers'){return <MarketInvoiceIssuers request={issuerRequest}/>;}
  if(screen==='collectors'){return <MarketSandboxCollectors request={collectorRequest}/>;}
  if(screen==='subscription'){

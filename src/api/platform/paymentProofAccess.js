@@ -34,20 +34,22 @@ export const parseSubmittedPaymentProof = (url, tenantId, invoiceId) => {
   return parsed;
 };
 
+export function validatePaymentProofBytes(b,type) {
+  if (!Buffer.isBuffer(b) || b.length < 5 || b.length > 5 * 1024 * 1024) {
+    throw err(409, 'PAYMENT_PROOF_INVALID_BYTES', 'Payment proof is empty or exceeds the size limit.');
+  }
+  const valid = type === 'pdf' ? b.subarray(0,5).toString('ascii') === '%PDF-'
+    : type === 'png' ? b.length >= 8 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
+    : (type === 'jpg' || type === 'jpeg') && b[0] === 255 && b[1] === 216 && b[2] === 255;
+  if (!valid) {throw err(409, 'PAYMENT_PROOF_INVALID_BYTES', 'Payment proof is not a valid image or PDF.');}
+}
+
 export const verifyStoredPaymentProof = async ({ proofUrl, tenantId, invoiceId, readObject }) => {
   const parsed = parseSubmittedPaymentProof(proofUrl, tenantId, invoiceId);
   let object;
   try { object = await readObject('invoices', parsed.path); }
   catch { throw err(409, 'PAYMENT_PROOF_NOT_STORED', 'The uploaded payment proof cannot be found.'); }
-  const b = object?.body;
-  if (!Buffer.isBuffer(b) || b.length < 5 || b.length > 5 * 1024 * 1024) {
-    throw err(409, 'PAYMENT_PROOF_INVALID_BYTES', 'Payment proof is empty or exceeds the size limit.');
-  }
-  const type = parsed.path.split('.').pop().toLowerCase();
-  const valid = type === 'pdf' ? b.subarray(0,5).toString('ascii') === '%PDF-'
-    : type === 'png' ? b.length >= 8 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
-    : (type === 'jpg' || type === 'jpeg') && b[0] === 255 && b[1] === 216 && b[2] === 255;
-  if (!valid) {throw err(409, 'PAYMENT_PROOF_INVALID_BYTES', 'Payment proof is not a valid image or PDF.');}
+  validatePaymentProofBytes(object?.body,parsed.path.split('.').pop().toLowerCase());
   return parsed;
 };
 

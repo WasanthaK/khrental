@@ -1,11 +1,20 @@
-import React from 'react';
+import React,{useState} from 'react';
 import AnnualPaymentRegister from '../../../src/components/admin/AnnualPaymentRegister';
 import {ManagementSubscriptionView} from '../../../src/pages/ManagementSubscription';
 
 const workspace={id:'11111111-1111-4111-8111-111111111111',name:'Bandar test workspace'};
 let price=null;
-const invoices=[],receipts=[];
+const invoices=[],receipts=[],proofs=[];
 const request=async(path,options)=>{
+  if(path.endsWith('/proofs')){return proofs.filter(p=>p.status==='pending').map(p=>({...p,tenantId:workspace.id,workspace:workspace.name,invoiceRef:invoices[0].invoiceRef}));}
+  if(options?.method==='PUT'){
+    const id=path.split('/').pop();
+    proofs.unshift({id,invoiceId:invoices[0].id,status:'pending',mediaType:options.body.type});
+    return {id};
+  }
+  if(path.endsWith('/return')){
+    Object.assign(proofs.find(p=>p.id===path.split('/').at(-2)),{status:'returned',reviewNote:options.body.reason});return {};
+  }
   if(path.endsWith('/workspaces')){return [workspace];}
   if(path.includes('/prices/')&&!options){return {price};}
   const body=options?.body;
@@ -13,10 +22,19 @@ const request=async(path,options)=>{
   const quote={quantity:1,baseMinor:12345,surchargeMinor:0,totalMinor:12345,periodStart:'2026-12-04',periodEnd:'2027-12-04',
     priceId:'price-demo',priceVersion:1,quoteHash:'test-hash',issuer:'Demo issuer',collector:'Demo agent',accountRef:'BN-TEST',currency:'BND'};
   if(path.endsWith('/invoices')){invoices.push({...quote,...body,market:'BN',id:'invoice-demo',receivedMinor:0});return {};}
-  if(path.endsWith('/receipts')){receipts.push({...body,id:'receipt-'+(receipts.length+1)});invoices[0].receivedMinor+=body.amountMinor;return {};}
-  return {invoices:[...invoices],receipts:[...receipts],quote:invoices.length?null:quote};
+  if(path.endsWith('/receipts')){if(body.proofId){proofs.find(p=>p.id===body.proofId).status='matched';}receipts.push({...body,id:'receipt-'+(receipts.length+1)});invoices[0].receivedMinor+=body.amountMinor;return {};}
+  return {invoices:[...invoices],receipts:[...receipts],proofEnabled:true,proofs:[...proofs],quote:invoices.length?null:quote};
 };
-export default function AnnualPaymentsFixture({owner=false}){
+export default function AnnualPaymentsFixture({owner=false,journey=false}){
+  const [role,setRole]=useState('owner'),[,refresh]=useState(0);
+  if(journey){
+    if(!invoices.length){invoices.push({id:'test-invoice',invoiceRef:'QA-ANNUAL',issuer:'Sample issuer',collector:'Sample agent',accountRef:'BN-TEST',currency:'BND',quantity:1,baseMinor:10000,surchargeMinor:0,totalMinor:10000,receivedMinor:0,periodStart:'2026-12-04',periodEnd:'2027-12-04'});}
+    const paid=invoices[0].receivedMinor===10000;
+    return <><button onClick={()=>setRole(role==='owner'?'admin':'owner')}>{role==='owner'?'Switch to admin fixture':'Switch to owner fixture'}</button>
+      {role==='owner'?<ManagementSubscriptionView tenantId={workspace.id} proofRequest={request} onReload={()=>refresh(r=>r+1)}
+        data={{mode:'annual_sandbox',status:paid?'active':'payment_pending',proofEnabled:true,proofs,invoices,receipts}}/>:
+        <AnnualPaymentRegister workspaces={[workspace]} market="BN" request={request}/>}</>;
+  }
   if(owner){return <ManagementSubscriptionView data={{mode:'annual_sandbox',status:'active',paidThrough:'2027-12-04',
     invoices:[{id:'invoice-demo',issuer:'Sample issuer',collector:'Sample agent',invoiceRef:'TEST-INV-1',currency:'BND',quantity:1,
       baseMinor:12345,surchargeMinor:0,totalMinor:12345,receivedMinor:12345,periodStart:'2026-12-04',periodEnd:'2027-12-04'}],

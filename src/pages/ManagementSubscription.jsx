@@ -1,3 +1,4 @@
+import AnnualTransferProof from '../components/invoices/AnnualTransferProof';
 import React,{useEffect,useRef,useState} from 'react';
 import StockImportForm from '../components/properties/StockImportForm';
 import {buildRequestContextHeaders} from '../services/requestContext';
@@ -106,7 +107,7 @@ function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
   </section>;
 }
 
-export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
+export const ManagementSubscriptionView=({tenantId,proofRequest,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
   const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
     &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
   const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
@@ -126,6 +127,7 @@ export const ManagementSubscriptionView=({tenantId,data,loading,error,busy,notic
         <p>Balance due {formatMinor(i.totalMinor-i.receivedMinor,i.currency,'code')}</p>
         <p>{i.periodStart} to {i.periodEnd} (end date exclusive)</p>
         {data.receipts.filter(r=>r.invoiceId===i.id).map(r=><p className="break-words text-sm" key={r.id}>Receipt {r.id} · {formatMinor(r.amountMinor,i.currency,'code')} · {r.settledOn}</p>)}
+        {data.proofEnabled&&<AnnualTransferProof key={i.id} invoice={i} tenantId={tenantId} proofs={data.proofs.filter(p=>p.invoiceId===i.id)} onReload={onReload} request={proofRequest}/>}
       </article>)}
       {error&&<p role="alert">{error}</p>}<button className={button} onClick={onReload} disabled={loading}>Refresh payment status</button>
     </section>;
