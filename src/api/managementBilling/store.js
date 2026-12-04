@@ -112,7 +112,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     {tenantId,actorId,action,resourceId,previous:previous === null ? null : hash(previous),current:hash(current),reason});
   const preferenceSchemaReady=async q=>Boolean((await q(
     "SELECT COL_LENGTH('dbo.management_owner_enrollment_preferences','payment_plan') AS available"))[0]?.available);
-  const readPreference=async(tenantId,q)=>(await q(`SELECT market,payment_plan AS plan,version
+  const readPreference=async(tenantId,q)=>(await q(`SELECT market,payment_plan AS [plan],version
     FROM dbo.management_owner_enrollment_preferences WHERE tenant_id=@tenantId`,{tenantId}))[0]??null;
   const ownerEnrollment=async tenantId=>{
     if(!await preferenceSchemaReady(read)){return null;}
