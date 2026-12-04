@@ -1,0 +1,81 @@
+name: Sri Lanka annual transfer QA agreement
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Seed or remove the single approved Sri Lanka QA agreement
+        required: true
+        type: choice
+        default: cleanup
+        options:
+          - cleanup
+          - seed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: khrental-production
+  cancel-in-progress: false
+
+jobs:
+  fixture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Production
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      OPERATION: ${{ inputs.operation }}
+      EXPECTED_IMAGE: ecf90858983132360da3dc18d5d67c1c31346ad9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check the reviewed fixture
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in seed|cleanup) ;; *) exit 1 ;; esac
+          node --check scripts/verify-lk-annual-agreed-rent.mjs
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: 3d42a180-fda5-4013-afcc-fdba10266f9b
+      - name: Run the selected operation in the scoped QA workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade --yes >/dev/null
+          app=(--resource-group khrental-prod-rg --name khrental-app)
+          az containerapp show "${app[@]}" --output json > "$RUNNER_TEMP/app.json"
+          revision=$(jq -er '.properties | select(.latestReadyRevisionName == .latestRevisionName and .configuration.activeRevisionsMode == "Single") | .latestReadyRevisionName' "$RUNNER_TEMP/app.json")
+          image=$(jq -er '.properties.template.containers[0].image' "$RUNNER_TEMP/app.json")
+          test "${image##*:}" = "$EXPECTED_IMAGE"
+          file=scripts/verify-lk-annual-agreed-rent.mjs
+          digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+          # Pin the source to the dispatched commit and verify its bytes in the serving container.
+          runner=$(cat <<'JS'
+          const fs=await import('node:fs/promises');
+          const crypto=await import('node:crypto');
+          const r=await fetch('SRC_URL',{signal:AbortSignal.timeout(30000)});
+          if(!r.ok)throw Error('Fixture source unavailable');
+          const src=await r.text();
+          if(crypto.createHash('sha256').update(src).digest('hex')!=='SRC_DIGEST')throw Error('Fixture source mismatch');
+          const path='/tmp/lk-annual-RUN_ID.mjs';
+          await fs.writeFile(path,src,{flag:'wx'});
+          try {process.argv[2]='FIXTURE_OP';await import('file://'+path)} finally {await fs.unlink(path)}
+          JS
+          )
+          runner=${runner//$'\n'/ }
+          runner=${runner/SRC_URL/https:\/\/raw.githubusercontent.com\/WasanthaK\/khrental\/$GITHUB_SHA\/$file}
+          runner=${runner/SRC_DIGEST/$digest}
+          runner=${runner/RUN_ID/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}
+          runner=${runner/FIXTURE_OP/$OPERATION}
+          remote="node --input-type=module -e \"$runner\""
+          printf -v invocation '%q ' az containerapp exec "${app[@]}" --revision "$revision" --command "$remote"
+          script -q -e -c "$invocation" /dev/null | tee "$RUNNER_TEMP/fixture.log"
+          result=$(sed -nE 's/^.*LK_ANNUAL_FIXTURE_PASS=(\{[^}]+\}).*$/\1/p' "$RUNNER_TEMP/fixture.log")
+          test -n "$result"
+          jq -se --arg op "$OPERATION" 'length == 1 and (.[0] | .mode == $op and (if $op == "seed" then .totalMinor == 1920000 else .remainingAgreements == 0 end))' <<< "$result"
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
