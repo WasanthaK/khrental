@@ -38,6 +38,15 @@ function Fixture(){
  if(screen==='collectors'){return <MarketSandboxCollectors request={collectorRequest}/>;}
  if(screen==='subscription'){
   if(scenario){Object.assign(data,{inventoryQuantity:1,billedQuantity:2,pendingQuantity:1,paidThrough:'2026-12-06T12:00:00.000Z',inventory:[data.inventory[0]]});}
+  if(scenario?.startsWith('bn-')){
+    const quantity=scenario==='bn-empty'?0:2;
+    Object.assign(data,{mode:'sandbox',market:'BN',status:'pending',billedQuantity:0,pendingQuantity:null,paidThrough:null,
+      inventoryQuantity:quantity?1:0,inventory:quantity?data.inventory:[],proposedInventoryQuantity:quantity,inventoryHash:'b'.repeat(64),
+      checkoutQuote:scenario==='bn-unpriced'&&!notice?null:{currency:'USD',perDwellingMinor:725,quantity,totalMinor:725*quantity}});
+    if(scenario==='bn-resume'||scenario==='bn-stale'){
+      data.pendingOperation={kind:'checkout',id:'previous-checkout',payload:{inventoryHash:scenario==='bn-resume'?data.inventoryHash:'previous-inventory'}};
+    }
+  }
   if(scenario==='lk-checkout-price'){Object.assign(data,{status:'pending',billedQuantity:0,pendingQuantity:null,proposedInventoryQuantity:2,
     checkoutRenewalTerms:{excessRateBasisPoints:200,includedRentMinor:2500000},checkoutBaseFee:{version:2,effectiveAt:'2026-11-27T04:30:00.000Z',currency:'LKR',perDwellingMinor:150000}});}
   if(scenario==='lk-live-review'){Object.assign(data,{mode:'live',status:'pending',checkoutOpen:true,inventoryQuantity:2,baseMinor:150000,discountMinor:0,firstTotalMinor:300000,invoices:[]});}
@@ -68,7 +77,8 @@ function Fixture(){
   return <ManagementSubscriptionView data={data} preview={quantityPreview} notice={notice} loading={loading} reactivation={reactivation}
     restoration={restoration} restorationReason={restorationReason} onRestorationReason={setRestorationReason}
     stockDraft={stockDraft} onStockDraftChange={setStockDraft} cessation={cessation} cessationReason={cessationReason} onCessationReason={setCessationReason}
-    onAction={async(kind,payload)=>{
+    onAction={async(kind,payload,resumeId)=>{
+      if(kind==='checkout'){window.checkoutAttempt={payload,resumeId};}
       if(scenario==='staged-stock-failure'&&kind==='stock/prepare'){
         window.stockAttempts=[...(window.stockAttempts||[]),payload];setLoading(true);
         setTimeout(()=>{setLoading(false);setNotice('Please retry your prepared addition.');},100);return false;
@@ -76,7 +86,7 @@ function Fixture(){
       setNotice(`Fixture action: ${kind}`);
       if(kind==='stock/split-preview'){return {to:2,from:1,mode:scenario==='split-complimentary'?'complimentary':'active',inventoryHash:'a'.repeat(64)};}
       if(kind==='stock/split'){window.splitPayload=payload;return {splitCompleted:true};}
-    }} onReload={()=>{}}/>;
+    }} onReload={()=>setNotice('Billing status refreshed.')}/>;
  }
  if(screen==='local-pricing'){
   const previewFee=()=>setPreview({currency:'LKR',quantity:2,monthlyTotalMinor:170000,

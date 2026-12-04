@@ -20,6 +20,11 @@ const assertPortalConfiguration=async stripe=>{
       throw problem(409,'BILLING_PORTAL_UNSAFE','Portal subscription controls must remain disabled.');
     }
 };
+const checkoutLinesMatch=async(stripe,sessionId,priceId,quantity)=>{
+  const lines=await stripe.request('GET',`/v1/checkout/sessions/${sessionId}/line_items`,{limit:100});
+  return Array.isArray(lines?.data)&&lines.has_more===false&&lines.data.length===1&&
+    objectId(lines.data[0]?.price)===priceId&&lines.data[0]?.quantity===quantity;
+};
 // Exposed for the same process-interruption harness used by other recovery types.
 export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=billingClock})=>{
   const recoveryBinding=async job=>{
@@ -32,10 +37,8 @@ export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=
   };
   const checkoutSession=async(intent,sessionId,customerId)=>{
     const session=await stripe.request('GET',`/v1/checkout/sessions/${sessionId}`);
-    const lines=await stripe.request('GET',`/v1/checkout/sessions/${sessionId}/line_items`,{limit:100});
     if(session.id!==sessionId||session.livemode!==false||session.mode!=='subscription'||objectId(session.customer)!==customerId||
-      !Array.isArray(lines.data)||lines.has_more!==false||lines.data.length!==1||
-      objectId(lines.data[0].price)!==intent.priceId||lines.data[0].quantity!==intent.inventory.length){
+      !await checkoutLinesMatch(stripe,sessionId,intent.priceId,intent.inventory.length)){
       throw problem(409,'BILLING_CHECKOUT_MISMATCH','Checkout ownership or inventory needs reconciliation.');
     }
     return session;
@@ -277,8 +280,19 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
         checkoutBaseFee={version:version.version,effectiveAt,currency:billingCurrency,perDwellingMinor:baseFeeMinor};
       }
     }
-    return {mode:'sandbox',configured:stripe.configured(),enrolled:Boolean(account),inventory,
-      checkoutBaseFee,checkoutRenewalTerms,
+    const configured=stripe.configured();
+    let checkoutQuote=null;
+    if(configured && account?.market==='BN' && account.subscription_status==='pending'){
+      // A price lookup failure leaves the workspace accessible and the checkout review unavailable.
+      const assignedPrice=await checkoutPrice(account).catch(()=>null);
+      if(assignedPrice){
+        const quantity=proposedInventory.length;
+        checkoutQuote={currency:assignedPrice.currency.toUpperCase(),perDwellingMinor:assignedPrice.unit_amount,
+          quantity,totalMinor:assignedPrice.unit_amount*quantity};
+      }
+    }
+    return {mode:'sandbox',configured,enrolled:Boolean(account),market:account?.market??null,inventory,
+      checkoutBaseFee,checkoutRenewalTerms,checkoutQuote,
       inventoryHash:hash(proposedInventory),inventoryQuantity:inventory.length,proposedInventoryQuantity:proposedInventory.length,
       stagingEnabled:Boolean(store.stagingEnabled?.()),pendingStock:staged.map(row=>({id:row.id,kind:row.kind,
         label:JSON.parse(row.payload_json)[row.kind==='property'?'name':'unitnumber']})),
@@ -311,7 +325,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
     });}catch(error){
       // These checks occur before a provider write. Do not let a rejected preview or stale form
       // strand a workspace. Ambiguous provider outcomes and resumed commands remain pending.
-      const noRemoteChange=new Set(['BILLING_INVENTORY_CHANGED','BILLING_SUBSCRIPTION_EXISTS','BILLING_CUSTOMER_REQUIRED',
+      const noRemoteChange=new Set(['BILLING_INVENTORY_CHANGED','BILLING_CHECKOUT_REVIEW_CHANGED','BILLING_SUBSCRIPTION_EXISTS','BILLING_CUSTOMER_REQUIRED',
         'BILLING_PORTAL_UNSAFE','BILLING_CANCELLATION_UNAVAILABLE','BILLING_GOOD_STANDING_REQUIRED','BILLING_INVENTORY_EMPTY',
         'BILLING_PREVIEW_REQUIRED','BILLING_PREVIEW_EXPIRED','BILLING_PREVIEW_STALE','BILLING_CESSATION_BLOCKED','BILLING_CESSATION_QUANTITY_REVIEW']);
       if(started.createdNow&&noRemoteChange.has(error.code)){await store.locked(tenantId,async q=>{
@@ -320,6 +334,11 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
         await store.audit(q,{tenantId,actorId,action:`sandbox.${kind}.rejected`,resourceId:id,current:{code:error.code},reason:'Operation rejected before any provider write.'});
       });}
       throw error;
+    }
+  };
+  const verifyBruneiOpenCheckout=async(account,sessionId,inventory)=>{
+    if(account.market==='BN'&&!await checkoutLinesMatch(stripe,sessionId,account.stripe_price_id,inventory.length)){
+      throw problem(409,'BILLING_CHECKOUT_REVIEW_CHANGED','An earlier Stripe checkout has different billing details. Once it expires, review your total again to continue.');
     }
   };
   const legacyCheckout=async({tenantId,id,actorId,inventoryHash})=>{
@@ -339,7 +358,10 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       for(const command of existing){
         const saved=JSON.parse(command.result_json);
         const session=await stripe.request('GET',`/v1/checkout/sessions/${saved.sessionId}`);
-        if(session.status==='open') {return {...saved,url:safeUrl(session.url,'checkout.stripe.com')};}
+        if(session.status==='open'){
+          await verifyBruneiOpenCheckout(account,saved.sessionId,items);
+          return {...saved,url:safeUrl(session.url,'checkout.stripe.com')};
+        }
       }
       if(!account.stripe_customer_id){
         const customer=await stripe.request('POST','/v1/customers',{description:'Quixo.Homes organization sandbox subscription'},`${key}:customer`);
@@ -398,6 +420,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       if(session.status==='complete'){throw problem(409,'BILLING_CHECKOUT_PENDING','Refresh subscription status before starting another checkout.');}
       if(session.status==='open'){
         if(existingSessionId&&existingSessionId!==session.id){throw problem(409,'BILLING_CHECKOUT_MISMATCH','Multiple open checkouts need review.');}
+        await verifyBruneiOpenCheckout(account,saved.sessionId,inventory);
         existingSessionId=session.id;
       }
     }

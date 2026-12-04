@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import express from 'express';
-import {BILLING_ACCOUNT,parsePricing,pricingPreview,draftExcessPriceQuote,dwellingInventory,stagedStock,assertInventoryMutation,cessationBlockers,entitlement,verifyStripeSignature,complimentaryChange,managementWriteEnforced} from '../src/api/managementBilling/contract.js';
+import {BILLING_ACCOUNT,BILLING_PRICE,BILLING_PRODUCT,hash,parsePricing,pricingPreview,draftExcessPriceQuote,dwellingInventory,stagedStock,assertInventoryMutation,cessationBlockers,entitlement,verifyStripeSignature,complimentaryChange,managementWriteEnforced} from '../src/api/managementBilling/contract.js';
 import {assertManagementWrite} from '../src/api/managementBilling/store.js';
 import {sql} from '../src/api/mssql/pool.js';
 import {runQuery} from '../src/api/mssql/query.js';
@@ -13,6 +13,108 @@ import {createBillingService} from '../src/api/managementBilling/service.js';
 
 const tenant='11111111-1111-4111-8111-111111111111';
 const other='22222222-2222-4222-8222-222222222222';
+
+test('Brunei owner reviews the assigned sandbox price for the exact checkout inventory',async()=>{
+  const rules={market:'BN',billingCurrency:'USD',rentCurrency:'BND',baseFeeMinor:725,includedRentMinor:0,
+    excessPolicy:'none',effectiveAt:'2026-01-01T00:00:00Z',reason:'Synthetic sandbox pricing test.'};
+  const account={tenant_id:tenant,market:'BN',pricing_version_id:other,stripe_price_id:'price_fixture',
+    subscription_status:'pending'};
+  const proposed=[{key:'property:one'},{key:'unit:prepared'}];
+  const price={product:BILLING_PRODUCT,currency:'usd',unit_amount:725,active:true,livemode:false,type:'recurring',
+    billing_scheme:'per_unit',recurring:{interval:'month',interval_count:1,usage_type:'licensed'}};
+  const queries=[],requests=[];
+  let published=true,configured=true;
+  const service=createBillingService({store:{
+    account:async()=>account,inventory:async(_tenant,_q,options)=>options?.includePending?proposed:proposed.slice(0,1),
+    read:async(sql,params)=>{
+      if(sql.includes('management_billing_commands')){return [];}
+      queries.push(params);
+      return published?[{version:4,rules_json:JSON.stringify(rules)}]:[];
+    }
+  },stripe:{configured:()=>configured,request:async(method,path)=>{requests.push([method,path]);return price;}}});
+
+  const review=await service.summary(tenant);
+  assert.equal(review.market,'BN');
+  assert.deepEqual(review.checkoutQuote,{currency:'USD',perDwellingMinor:725,quantity:2,totalMinor:1450});
+  assert.equal(review.inventoryHash,hash(proposed));
+  assert.deepEqual(queries,[{id:other,market:'BN',price:'price_fixture'}]);
+  assert.deepEqual(requests,[['GET','/v1/prices/price_fixture']]);
+
+  price.unit_amount=500;
+  assert.equal((await service.summary(tenant)).checkoutQuote,null,'A mismatched provider amount cannot replace the assigned price');
+  published=false;
+  const reads=requests.length;
+  assert.equal((await service.summary(tenant)).checkoutQuote,null);
+  assert.equal(requests.length,reads,'A missing version cannot fall back to the baseline');
+
+  account.pricing_version_id=null;account.stripe_price_id=BILLING_PRICE;
+  assert.equal((await service.summary(tenant)).checkoutQuote.totalMinor,1000);
+  assert.deepEqual(requests.at(-1),['GET','/v1/prices/'+BILLING_PRICE]);
+  price.livemode=true;
+  assert.equal((await service.summary(tenant)).checkoutQuote,null,'A live price is never shown in the sandbox');
+  const afterBaseline=requests.length;
+  configured=false;
+  assert.equal((await service.summary(tenant)).checkoutQuote,null);
+  configured=true;account.subscription_status='active';
+  assert.equal((await service.summary(tenant)).checkoutQuote,null);
+  account.subscription_status='pending';account.market='LK';
+  assert.equal((await service.summary(tenant)).checkoutQuote,null);
+  assert.equal(requests.length,afterBaseline,'Only pending Brunei checkouts look up their price');
+});
+
+test('Brunei checkout reuses an open session only for the reviewed price and dwelling count',async()=>{
+  const inventory=[{key:'property:first'},{key:'property:second'}];
+  const account={tenant_id:tenant,market:'BN',stripe_customer_id:'cus_fixture',stripe_price_id:BILLING_PRICE};
+  const price={id:BILLING_PRICE,product:BILLING_PRODUCT,currency:'usd',unit_amount:725,active:true,livemode:false,
+    type:'recurring',billing_scheme:'per_unit',recurring:{interval:'month',interval_count:1,usage_type:'licensed'}};
+  const session={id:'cs_test_existing',mode:'subscription',customer:account.stripe_customer_id,livemode:false,
+    status:'open',url:'https://checkout.stripe.com/test-existing'};
+  const line={price:BILLING_PRICE,quantity:1};
+  const commands=new Map(),newSessions=[];
+  const query=async(sql,params)=>{
+    if(sql.includes('SELECT result_json')){return [{result_json:JSON.stringify({sessionId:session.id})}];}
+    if(sql.startsWith('SELECT * FROM dbo.management_billing_commands')){return [commands.get(params.id)];}
+    if(sql.includes("SET status='failed'")){commands.get(params.id).status='failed';return [];}
+    if(sql.includes('SET inventory_json')){return [];}
+    assert.fail(sql);
+  };
+  const store={account:async()=>account,inventory:async()=>inventory,locked:async(_tenant,action)=>action(query),
+    beginCommand:async({id,payload,prepareRecovery})=>{
+      if(prepareRecovery){await prepareRecovery(query,account);}
+      commands.set(id,{status:'pending',payload_json:JSON.stringify(payload)});return {createdNow:true};
+    },
+    assertActor:async()=>{},audit:async()=>{},
+    completeCommand:async(_q,id)=>{commands.get(id).status='completed';}};
+  const stripe={assertAccount:async()=>{},request:async(method,path,body)=>{
+    if(method==='GET'){
+      if(path==='/v1/prices/'+BILLING_PRICE){return price;}
+      if(path==='/v1/checkout/sessions/'+session.id){return session;}
+      if(path==='/v1/checkout/sessions/'+session.id+'/line_items'){return {has_more:false,data:[line]};}
+    }
+    if(method==='POST'&&path==='/v1/checkout/sessions'){
+      newSessions.push(body.line_items);return {id:'cs_test_new',url:'https://checkout.stripe.com/test-new'};
+    }
+    assert.fail(method+' '+path);
+  }};
+  const env={PUBLIC_APP_URL:'https://example.invalid'};
+  const service=createBillingService({store,stripe,env});
+  const checkout=id=>service.checkout({tenantId:tenant,id,actorId:tenant,inventoryHash:hash(inventory)});
+  for(const journal of [false,true]){
+    env.MANAGEMENT_RECOVERY_SCHEMA_READY=String(journal);
+    const id=crypto.randomUUID();
+    await assert.rejects(checkout(id),{code:'BILLING_CHECKOUT_REVIEW_CHANGED'});
+    assert.equal(commands.get(id)?.status,journal?undefined:'failed','A stale checkout must not leave a new pending command');
+  }
+  env.MANAGEMENT_RECOVERY_SCHEMA_READY='false';
+  line.quantity=inventory.length;line.price='price_earlier';
+  await assert.rejects(checkout(crypto.randomUUID()),{code:'BILLING_CHECKOUT_REVIEW_CHANGED'});
+  line.price=BILLING_PRICE;
+  assert.equal((await checkout(crypto.randomUUID())).url,session.url);
+  assert.equal(newSessions.length,0,'Reviewing an open session creates no second checkout');
+  session.status='expired';
+  assert.equal((await checkout(crypto.randomUUID())).sessionId,'cs_test_new');
+  assert.deepEqual(newSessions,[[{price:BILLING_PRICE,quantity:2}]]);
+});
 
 test('prepared stock has immutable validated identities and accepts no billing or tenancy authority',()=>{
   const record={kind:'property',payload:{id:tenant.toUpperCase(),name:'  Prepared condominium  ',propertytype:'condo',country_code:'LK',rentalvalues:{listingCategory:'residential'}}};
