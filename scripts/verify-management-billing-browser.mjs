@@ -322,6 +322,21 @@ try{
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-review',{waitUntil:'networkidle2'});
    assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\s+/g,' ')),priceSummary);
    assert.deepEqual(await page.$$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
+   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-renewal',{waitUntil:'networkidle2'});
+   await page.evaluate(()=>sessionStorage.removeItem('fixture-live-renewal'));await page.reload();
+   await page.click('button::-p-text(Cancel at end of billing period)');
+   await page.click('button::-p-text(Keep monthly renewal)');
+   assert.equal(await page.evaluate(()=>window.cancelledTerm),undefined);
+   await page.click('button::-p-text(Cancel at end of billing period)');
+   await page.screenshot({path:path.join(output,'lk-live-cancel-review-'+width+'.png'),fullPage:true});
+   await page.focus('button::-p-text(Confirm cancellation)');await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.body.innerText.includes('Renewal is off.'));
+   assert.equal(await page.evaluate(()=>window.cancelledTerm.periodEnd),Date.UTC(2027,0,4,4,30)/1000);
+   await page.reload({waitUntil:'networkidle2'});
+   assert.match(await page.$eval('body',el=>el.innerText),/Renewal is off\. Your subscription ends on 4 January 2027(?: at|,)? 10:00/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.screenshot({path:path.join(output,'lk-live-cancel-confirmed-'+width+'.png'),fullPage:true});
+   console.log('PASS: owner reviewed, backed out, and confirmed the same renewal date at '+width+'px; reload kept the paid access date.');
    for(const scenario of ['pending','missing-date','invalid-date','applied','cancelled']){
     await page.goto(`${origin}/tests/fixtures/management-billing/index.html?screen=subscription&scenario=${scenario}`,{waitUntil:'networkidle2'});
     const scheduled=await page.$('section[aria-labelledby="scheduled-quantity-title"]');

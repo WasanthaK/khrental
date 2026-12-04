@@ -56,15 +56,46 @@ export function checkSession(session,order,stripe) {
   }
 }
 
+async function readLiveRenewal(order,stripe) {
+  checkOrderBinding(order,stripe);
+  if (!/^sub_[A-Za-z0-9]+$/.test(order.subscription_id) || !order.customer_id) {throw liveMismatch();}
+  await stripe.merchant();
+  const sub=await stripe.request('GET','/v1/subscriptions/'+order.subscription_id);
+  const item=sub.items?.data?.[0];
+  const periodEnd=item?.current_period_end ?? sub.current_period_end;
+  if (sub.object!=='subscription' || sub.id!==order.subscription_id || sub.livemode!==stripe.livemode ||
+      objectId(sub.customer)!==order.customer_id || sub.metadata?.quixo_tenant!==identifier(order.tenant_id) ||
+      sub.metadata?.quixo_operation!==identifier(order.id) || sub.items?.data?.length!==1 || sub.items.has_more ||
+      objectId(item?.price)!==order.price_id || !Number.isSafeInteger(periodEnd) || periodEnd<=0) {throw liveMismatch();}
+  const orderId=identifier(order.id);
+  if (sub.status==='canceled') {return {state:'ended',orderId};}
+  if (sub.cancel_at || sub.cancel_at_period_end===true) {
+    const endsAt=sub.cancel_at ?? periodEnd;
+    if (!Number.isSafeInteger(endsAt) || endsAt<=0) {throw liveMismatch();}
+    return {state:'ending',orderId,periodEnd,endsAt};
+  }
+  if (sub.schedule || sub.cancel_at_period_end!==false || !['active','past_due','unpaid','trialing'].includes(sub.status)) {
+    return {state:'unavailable'};
+  }
+  return {state:'renewing',orderId,periodEnd};
+}
+
 export function createLiveCheckout({store,stripe,env,now=Date.now}) {
   const receiptSummary=async tenantId=>store.locked(tenantId,async q=>{
     const admission=await release(q,tenantId);
     const order=await liveOrder(q,tenantId);
-    const items=await reviewedInventory(store,q,tenantId);
-    const invoices=order?await q('SELECT invoice_id,paid_minor,currency,period_end FROM dbo.management_live_invoices WHERE order_id=@id ORDER BY period_end DESC',{id:order.id}):[];
+    const items=order?.subscription_id?await store.inventory(tenantId,q):await reviewedInventory(store,q,tenantId);
+    const lastOrder=order || (await q(`SELECT TOP 1 id FROM dbo.management_live_orders
+      WHERE tenant_id=@tenantId AND closed_at IS NOT NULL AND subscription_id IS NOT NULL ORDER BY closed_at DESC,id`,{tenantId}))[0];
+    const invoices=lastOrder?await q('SELECT invoice_id,paid_minor,currency,period_end FROM dbo.management_live_invoices WHERE order_id=@id ORDER BY period_end DESC',{id:lastOrder.id}):[];
     const discount=order?Number(order.discount_minor):admission?.checkout_open?
       await quotedDiscount(stripe,env.QUIXO_LK_LIVE_PROMOTION_ID,items.length):0;
-    return {mode:'live',discountMinor:discount,firstTotalMinor:items.length*baseMinor-discount,checkoutOpen:Boolean(admission?.checkout_open&&env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED==='true'&&stripe.configured()&&env.STRIPE_LIVE_WEBHOOK_SECRET),
+    let renewal=null;
+    if (order?.subscription_id) {
+      // A provider outage must not hide previously verified receipts or paid access.
+      try {renewal=await readLiveRenewal(order,stripe);} catch {renewal={state:'unavailable'};}
+    } else if (!order && lastOrder) {renewal={state:'ended'};}
+    return {mode:'live',renewal,discountMinor:discount,firstTotalMinor:items.length*baseMinor-discount,checkoutOpen:Boolean(admission?.checkout_open&&env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED==='true'&&stripe.configured()&&env.STRIPE_LIVE_WEBHOOK_SECRET),
       inventoryHash:hash(items),inventoryQuantity:items.length,baseMinor,status:order?.risk_hold?'review_required':
         order?.paid_through&&new Date(order.paid_through).getTime()>now()?'active':order?.grace_started_at&&new Date(order.grace_started_at).getTime()+7*86400000>now()?'grace':order?'awaiting_payment':'pending',
       paidThrough:order?.paid_through??null,invoices};
@@ -135,7 +166,35 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
       return {url:session.url,sessionId:session.id};
     });
   };
-  return {summary:receiptSummary,checkout};
+  const cancelRenewal=async({tenantId,actorId,orderId,periodEnd,requestId})=>{
+    tenantId=identifier(tenantId);actorId=identifier(actorId);orderId=identifier(orderId);requestId=identifier(requestId);
+    if (!liveWorkspace(tenantId,env)) {throw liveMismatch();}
+    if (!Number.isSafeInteger(periodEnd) || periodEnd<=0) {throw problem(400,'LIVE_PERIOD_INVALID','Review the renewal date again.');}
+    return store.locked(tenantId,async q=>{
+      await store.assertActor(q,tenantId,actorId);
+      const order=await liveOrder(q,tenantId);
+      const changed=()=>problem(409,'LIVE_RENEWAL_CHANGED','The subscription or renewal date has changed. Refresh and review it again.');
+      if (!order?.subscription_id || identifier(order.id)!==orderId) {throw changed();}
+      let renewal=await readLiveRenewal(order,stripe);
+      if (renewal.periodEnd!==periodEnd || periodEnd*1000<=now()) {throw changed();}
+      if (renewal.state==='renewing') {
+        // Pin the reviewed instant so a retry at rollover cannot cancel a different month.
+        await stripe.request('POST','/v1/subscriptions/'+order.subscription_id,
+          {cancel_at:periodEnd,proration_behavior:'none'},'quixo-lk-cancel-'+orderId+'-'+periodEnd+'-'+requestId);
+        renewal=await readLiveRenewal(order,stripe);
+      }
+      if (renewal.state!=='ending' || renewal.endsAt!==periodEnd) {throw changed();}
+      const [logged]=await q(`SELECT TOP 1 resource_id FROM dbo.management_billing_audit
+        WHERE tenant_id=@tenantId AND action='live.renewal_ending' AND resource_id=@orderId AND current_hash=@digest`,
+        {tenantId,orderId,digest:hash({periodEnd})});
+      if (!logged) {
+        await store.audit(q,{tenantId,actorId,action:'live.renewal_ending',resourceId:orderId,current:{periodEnd},
+          reason:'Workspace administrator confirmed the subscription end date with Stripe.'});
+      }
+      return renewal;
+    });
+  };
+  return {summary:receiptSummary,checkout,cancelRenewal};
 }
 
 export async function recordLiveSession(q,order,session,stripe) {

@@ -52,6 +52,12 @@ function Fixture(){
   }
   if(scenario==='lk-checkout-price'){Object.assign(data,{status:'pending',billedQuantity:0,pendingQuantity:null,proposedInventoryQuantity:2,
     checkoutRenewalTerms:{excessRateBasisPoints:200,includedRentMinor:2500000},checkoutBaseFee:{version:2,effectiveAt:'2026-11-27T04:30:00.000Z',currency:'LKR',perDwellingMinor:150000}});}
+  if(scenario==='lk-live-renewal'){
+    const periodEnd=Date.UTC(2027,0,4,4,30)/1000;
+    const ending=sessionStorage.getItem('fixture-live-renewal')==='ending';
+    Object.assign(data,{mode:'live',checkoutOpen:false,baseMinor:150000,invoices:[],paidThrough:new Date(periodEnd*1000).toISOString(),
+      renewal:{state:ending?'ending':'renewing',orderId:'11111111-1111-4111-8111-111111111111',periodEnd,endsAt:ending?periodEnd:null}});
+  }
   if(scenario==='lk-live-review'){Object.assign(data,{mode:'live',status:'pending',checkoutOpen:true,inventoryQuantity:2,baseMinor:150000,discountMinor:0,firstTotalMinor:300000,invoices:[]});}
   if(['cessation-grace','cessation-trial'].includes(scenario)){Object.assign(data,{status:scenario==='cessation-grace'?'past_due':'trialing',entitlement:{state:scenario==='cessation-grace'?'grace':'payment_pending'},pendingQuantity:null});}
   if(scenario==='cessation-grace'){data.inventoryQuantity=2;data.inventory=[data.inventory[0],{key:'unit:2',label:'Second example residence'}];}
@@ -81,6 +87,7 @@ function Fixture(){
     restoration={restoration} restorationReason={restorationReason} onRestorationReason={setRestorationReason}
     stockDraft={stockDraft} onStockDraftChange={setStockDraft} cessation={cessation} cessationReason={cessationReason} onCessationReason={setCessationReason}
     onAction={async(kind,payload,resumeId)=>{
+      if(kind==='cancel-renewal'){sessionStorage.setItem('fixture-live-renewal','ending');window.cancelledTerm=payload;}
       if(kind==='checkout'){window.checkoutAttempt={payload,resumeId};}
       if(scenario==='staged-stock-failure'&&kind==='stock/prepare'){
         window.stockAttempts=[...(window.stockAttempts||[]),payload];setLoading(true);

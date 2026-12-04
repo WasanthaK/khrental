@@ -56,6 +56,10 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
         exact(req.body,['requestId','inventoryHash']);
         return send(res,await live.checkout({tenantId:req.tenantId,actorId:req.user.id,id:req.body.requestId,inventoryHash:req.body.inventoryHash}));
       }
+      if(req.method==='POST'&&req.path==='/cancel-renewal'){
+        exact(req.body,['requestId','orderId','periodEnd']);
+        return send(res,await live.cancelRenewal({...req.body,tenantId:req.tenantId,actorId:req.user.id}));
+      }
       throw problem(409,'LIVE_ACTION_UNAVAILABLE','This action is unavailable for this live workspace.');
     })(req,res,next);
   });
