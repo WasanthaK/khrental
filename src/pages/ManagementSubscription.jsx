@@ -75,7 +75,7 @@ function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onRe
 }
 
 function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
-  const quote=data.checkoutQuote;
+  const quote=data.checkoutQuote?.currency==='BND'?data.checkoutQuote:null;
   const pending=data.pendingOperation;
   const canContinue=!pending||(pending.kind==='checkout'&&pending.payload.inventoryHash===data.inventoryHash);
   return <section aria-labelledby="brunei-review-title" className="mx-auto max-w-2xl px-4 pb-2 pt-6 sm:px-6 sm:pt-10">
@@ -98,7 +98,7 @@ function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
         {quote.quantity===0&&<p className="mt-4 text-sm font-semibold">Add a managed dwelling to continue.</p>}
         {!canContinue&&<p className="mt-4 text-sm">An earlier billing change needs review. Open workspace billing tools to check its status.</p>}
         {quote.quantity>0&&canContinue&&<button className="mt-6 min-h-12 w-full rounded-lg bg-teal-900 px-4 py-3 font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60" disabled={busy} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash},pending?.id)}>Review payment in Stripe</button>}
-      </> : <p role="status">The subscription fee is unavailable. Refresh the price to continue.</p>}
+      </> : <p role="status">The BND subscription fee is unavailable. Refresh the price or contact support.</p>}
       {error&&<p role="alert" className="mt-3 text-red-800">{error}</p>}
       {notice&&<p role="status" className="mt-3">{notice}</p>}
       {(!quote||error)&&<button className={`${button} mt-3 min-h-12`} disabled={busy} onClick={onReload}>Refresh price</button>}

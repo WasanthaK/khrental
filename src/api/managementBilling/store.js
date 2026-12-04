@@ -446,8 +446,17 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     return {id,version:expectedVersion+1};
   });
   const enroll = ({tenantId,actorId,reason,market,useApprovedSandboxBaseline=false}) => locked(tenantId,async q => {
+    if(market==='BN'&&useApprovedSandboxBaseline){throw problem(400,'BILLING_CURRENCY_INVALID','Choose a published BND price for Brunei.');}
     const existing = await account(tenantId,q);
-    if (existing) {return existing;}
+    if (existing) {
+      if(market!=='BN'||existing.market!=='BN'||existing.subscription_status!=='pending'){return existing;}
+      const [bound]=await q("SELECT JSON_VALUE(rules_json,'$.billingCurrency') AS currency FROM dbo.management_pricing_versions WHERE id=@id",{id:existing.pricing_version_id});
+      if(bound?.currency==='BND'){return existing;}
+      if(existing.stripe_customer_id||existing.stripe_subscription_id||
+        (await q("SELECT TOP 1 id FROM dbo.management_billing_commands WHERE tenant_id=@tenantId AND kind='checkout' AND status IN ('pending','completed')",{tenantId})).length){
+        throw problem(409,'BILLING_CHECKOUT_PENDING','Review the earlier Stripe checkout before changing this workspace to BND.');
+      }
+    }
     const tenant = (await q('SELECT id,[plan],status FROM dbo.tenants WHERE id=@tenantId',{tenantId}))[0];
     if (!tenant || tenant.plan !== 'development-testing' || tenant.status !== 'active')
       {throw problem(409,'BILLING_SANDBOX_WORKSPACE_REQUIRED','Sandbox billing is limited to an active development-testing workspace.');}
@@ -457,10 +466,18 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     if (!items.length) {throw problem(409,'BILLING_INVENTORY_EMPTY','Add residential inventory before enrolling this sandbox workspace.');}
     const selected=(await q(`SELECT TOP 1 id,stripe_price_id FROM dbo.management_pricing_versions
       WHERE market=@market AND status='sandbox_published' AND TRY_CONVERT(DATETIMEOFFSET,JSON_VALUE(rules_json,'$.effectiveAt'))<=SYSUTCDATETIME()
+      AND (@market<>'BN' OR JSON_VALUE(rules_json,'$.billingCurrency')='BND')
       ORDER BY TRY_CONVERT(DATETIMEOFFSET,JSON_VALUE(rules_json,'$.effectiveAt')) DESC,version DESC`,{market}))[0];
+    if(!selected&&market==='BN'){throw problem(409,'BILLING_MARKET_UNCONFIGURED','Publish an effective BND monthly price before enrolling a Brunei workspace.');}
     if(!selected && !useApprovedSandboxBaseline) {throw problem(409,'BILLING_MARKET_UNCONFIGURED','Publish an effective market rule, or explicitly select the approved sandbox baseline.');}
     const selectedPrice=useApprovedSandboxBaseline?BILLING_PRICE:selected.stripe_price_id;
     const pricingVersion=useApprovedSandboxBaseline?null:selected.id;
+    if(existing){
+      await q('UPDATE dbo.management_billing_accounts SET stripe_price_id=@price,pricing_version_id=@pricingVersion,version=version+1,updated_at=SYSUTCDATETIME() WHERE tenant_id=@tenantId',
+        {tenantId,price:selectedPrice,pricingVersion});
+      await audit(q,{tenantId,actorId,action:'sandbox.enrollment_price_changed',resourceId:tenantId,previous:{price:existing.stripe_price_id},current:{price:selectedPrice,pricingVersion},reason});
+      return account(tenantId,q);
+    }
     await q(`INSERT INTO dbo.management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,pricing_version_id,market,inventory_json)
       VALUES(@tenantId,@stripeAccount,@price,@pricingVersion,@market,@inventory)`,
       {tenantId,stripeAccount:BILLING_ACCOUNT,price:selectedPrice,pricingVersion,market,inventory:JSON.stringify(items)});

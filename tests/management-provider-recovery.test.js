@@ -97,6 +97,35 @@ test('sandbox checkout requires the bound LK currency, amount, version and desig
     await assert.rejects(service.checkout({tenantId:id,inventoryHash:hash(inventory)}),{code});
   }
 });
+test('Brunei publication creates the edited BND price even when a USD price has the same amount',async()=>{
+  const f=fixture({market:'BN',billingCurrency:'BND',rentCurrency:'BND',baseFeeMinor:1250});
+  f.prices.push({id:'price_usd',currency:'usd',unit_amount:1250,livemode:false,active:true,metadata:{}});
+  await run(f,async post=>{
+    assert.equal((await post()).status,200);
+    assert.equal((await post()).status,200);
+    assert.equal(f.writes.length,1);
+    const {body}=f.writes[0];
+    assert.equal(body.currency,'bnd');assert.equal(body.unit_amount,1250);
+    assert.deepEqual(body.metadata,{market:'BN',pricing_version:id});
+  });
+});
+test('recoverable Brunei checkout pins the currency and rejects a previous floating-currency intent',async()=>{
+  const account={market:'BN',stripe_customer_id:'cus_bound',stripe_subscription_id:null,stripe_price_id:'price_bnd'};
+  const intent={customerId:'cus_bound',_subscriptionId:null,priceId:'price_bnd',inventory:[{},{}],inventoryHash:'snapshot',origin:'https://example.invalid',currency:'bnd'};
+  const job={id,tenant_id:'brunei',kind:'checkout',intent};
+  const handlers=createProviderRecoveryHandlers({store:{},stripe:{assertAccount:async()=>{}},requireAccount:async()=>account});
+  let steps=0;
+  const step=async(name,{input})=>{
+    steps++;assert.equal(name,'create_checkout');assert.equal(input.currency,'bnd');
+    assert.deepEqual(input.adaptive_pricing,{enabled:false});
+    assert.deepEqual(input.line_items,[{price:'price_bnd',quantity:2}]);
+    return {sessionId:'cs_test_bnd'};
+  };
+  assert.equal((await handlers.checkout({job,step})).sessionId,'cs_test_bnd');
+  delete intent.currency;
+  await assert.rejects(handlers.checkout({job,step}),{code:'BILLING_CHECKOUT_REVIEW_CHANGED'});
+  assert.equal(steps,1);
+});
 test('price publication audit rollback preserves prepared intent and recovers provider effect once',async()=>{
   const f=fixture();f.failAudit();await run(f,async post=>{
     assert.equal((await post()).status,500);assert.equal(f.record().status,'draft');assert.equal(f.audits().length,1);

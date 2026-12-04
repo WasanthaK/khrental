@@ -10,7 +10,7 @@ import {listAdminTenants} from '../services/tenantAdminService';
 
 const marketDefaults=market=>market==='LK'
   ? {market,billingCurrency:'LKR',rentCurrency:'LKR',baseFee:'',includedRent:'25000',excessPolicy:'agreed_rent_excess',excessRate:'2.00'}
-  : {market,billingCurrency:'USD',rentCurrency:'BND',baseFee:'5.00',includedRent:'',excessPolicy:'pending'};
+  : {market,billingCurrency:'BND',rentCurrency:'BND',baseFee:'10.00',includedRent:'0',excessPolicy:'none'};
 const initial={...marketDefaults('LK'),effectiveDate:'',reason:''};
 const money=(minor,currency='USD')=>new Intl.NumberFormat('en',{style:'currency',currency}).format(minor/100);
 const minor=value=>{
@@ -144,7 +144,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
   const update=(key,value)=>setForm(previous=>({...previous,[key]:value}));
   const marketVersions=versions.filter(version=>version.market===form.market);
   const now=Date.now();
-  const current=effectivePrice(marketVersions,now);
+  const current=effectivePrice(marketVersions.filter(v=>form.market!=='BN'||v.rules.billingCurrency==='BND'),now);
   const workspacePicker=<label className="block font-medium">Workspace for the fee preview
     <select className={field} value={previewWorkspace} disabled={busy} onChange={e=>onPreviewWorkspace?.(e.target.value)}>
       <option value="">{enrollment?.workspaces?.length?'Choose a test workspace':'No active test workspaces'}</option>{(enrollment?.workspaces||[]).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
@@ -241,7 +241,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
               <p className="text-sm text-slate-700">Version {version.version} · {rules.effectiveAt?'Effective '+formatDate(rules.effectiveAt):'Effective date pending'} · Included rent {rules.includedRentMinor==null?'pending':money(rules.includedRentMinor,rules.rentCurrency)}</p>
               {version.status==='draft'&&<div className="flex flex-wrap gap-2">
                 {rules.billingCurrency==='LKR'&&<button className={secondary} disabled={busy||!previewWorkspace} onClick={()=>{setPreviewSource(version.id);onPreviewVersion(version.id);}}>Preview saved fee</button>}
-                <button className={secondary} disabled={busy||!ready||loading||Boolean(error)} onClick={()=>onPublish(version.id)}>Publish to sandbox</button>
+                {(version.market!=='BN'||rules.billingCurrency==='BND')&&<button className={secondary} disabled={busy||!ready||loading||Boolean(error)} onClick={()=>onPublish(version.id)}>Publish to sandbox</button>}
               </div>}
               {previewSource===version.id&&<PricePreview preview={preview}/>}
             </li>;})}</ul>
@@ -255,7 +255,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
       <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();enrollment.submit();}}>
         <label>Development workspace<select className={field} required value={enrollment.value.tenantId} onChange={e=>enrollment.update('tenantId',e.target.value)}><option value="">Select a workspace</option>{enrollment.workspaces.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Billing market<select className={field} value={enrollment.value.market} onChange={e=>enrollment.update('market',e.target.value)}><option value="LK">Sri Lanka</option><option value="BN">Brunei</option></select></label>
-        <label>Sandbox pricing<select className={field} value={enrollment.value.useApprovedSandboxBaseline?'baseline':'market'} onChange={e=>enrollment.update('useApprovedSandboxBaseline',e.target.value==='baseline')}><option value="market">Current published market price</option><option value="baseline">Approved USD 5 sandbox baseline</option></select></label>
+        <label>Sandbox pricing<select className={field} value={enrollment.value.useApprovedSandboxBaseline?'baseline':'market'} onChange={e=>enrollment.update('useApprovedSandboxBaseline',e.target.value==='baseline')}><option value="market">{enrollment.value.market==='BN'?'Current published BND price':'Current published market price'}</option>{enrollment.value.market!=='BN'&&<option value="baseline">Approved USD 5 sandbox baseline</option>}</select></label>
         <label>Enrollment reason<input className={field} required minLength={10} maxLength={1000} value={enrollment.value.reason} onChange={e=>enrollment.update('reason',e.target.value)}/></label>
         <div><button type="submit" className={button} disabled={busy||loading||Boolean(error)}>Enroll for sandbox testing</button></div>
       </form>}
@@ -279,7 +279,7 @@ export default function ManagementPricing(){
   if(authorityLoading){return <p className="p-6">Checking platform access…</p>;}
   if(!isPlatformAdmin){return <p role="alert" className="p-6">Platform administrator access is required.</p>;}
   return <ManagementPricingView complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
-    enrollment={{workspaces,value:enrollment,update:(key,value)=>setEnrollment(previous=>({...previous,[key]:value})),submit:()=>run(async()=>{await requestMssqlApi('/api/management-billing/admin/enroll',{method:'POST',body:enrollment});setNotice('Workspace enrolled. Its administrator can open Management subscription to test checkout.');},'enrollment')}}
+    enrollment={{workspaces,value:enrollment,update:(key,value)=>setEnrollment(previous=>({...previous,[key]:value,...(key==='market'?{useApprovedSandboxBaseline:false}:{})})),submit:()=>run(async()=>{await requestMssqlApi('/api/management-billing/admin/enroll',{method:'POST',body:enrollment});setNotice('Workspace enrolled. Its administrator can open Management subscription to test checkout.');},'enrollment')}}
     onPreview={()=>run(async()=>{
       setPreview(null);
       if (form.billingCurrency==='LKR' && !previewWorkspace){throw new Error('Choose a sandbox workspace to preview its managed dwellings.');}
