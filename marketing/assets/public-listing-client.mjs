@@ -210,25 +210,35 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     const loading=previewArea.querySelector('[data-public-listing-cards]');
     if(loading){loading.textContent='Loading available properties…';loading.setAttribute('aria-live','polite');}
     const loadFeed=async()=>{
-      for(let attempt=0;attempt<3;attempt+=1){
+      // Fast failures can arrive while the service is still starting. Space
+      // retries across a bounded window, only while this page needs the feed.
+      const deadline=performance.now()+90000;
+      let retryDelay=3000;
+      while(performance.now()<deadline){
         const controller=new AbortController();
-        const timeout=setTimeout(()=>controller.abort(),18000);
+        const timeout=setTimeout(()=>controller.abort(),Math.min(18000,deadline-performance.now()));
         try{
           const response=await fetch(endpoint.toString(),{
             method:'GET',mode:'cors',credentials:'omit',cache:'no-store',
             headers:{Accept:'application/json'},signal:controller.signal
           });
-          if(response.ok||response.status<500)return response;
-        }catch{/* Retry only this read-only public request. */}
+          if(response.ok){return await response.json();}
+          if(response.status<500){break;}
+        }catch(error){
+          if(error instanceof SyntaxError){throw error;}
+        }
         finally{clearTimeout(timeout);}
-        if(attempt<2)await new Promise(resolve=>setTimeout(resolve,3000));
+        if(performance.now()+retryDelay>=deadline){break;}
+        if(loading&&retryDelay===3000){
+          loading.textContent='Listings are taking longer to load. We’ll keep trying automatically.';
+        }
+        await new Promise(resolve=>setTimeout(resolve,retryDelay));
+        retryDelay=Math.min(retryDelay*2,15000);
       }
       throw new Error('Listing feed unavailable');
     };
     const feed=detailPage&&!validDetailId?Promise.reject(new Error('Choose a property from search')):loadFeed();
-    feed.then(async response=>{
-      if(!response.ok)throw new Error('Listing feed unavailable');
-      const data=await response.json();
+    feed.then(data=>{
       if(detailPage){
         if(!data?.data||data.data.country!==market||data.data.id?.toLowerCase()!==detailId.toLowerCase())throw new Error('Property unavailable');
         render([data.data]);

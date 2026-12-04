@@ -53,6 +53,8 @@ Use the [Copilot execution handoff](R5-COPILOT-HANDOFF.md) for the work batches,
 | 27 | Done | OP10.1 | QA | 19 | Complete the mobile seeker journey from public search to an eligible listing and its enquiry action. Verify readable controls and preservation of the selected property. Live Chromium at 390 px opened a real LK search result, its detail and the enquiry action. The enquiry page showed the same listing and carried its ID into sign-in. Ten desktop/mobile screenshots were retained by the run. [Browser run, harness `1a59ec0b`](https://github.com/WasanthaK/khrental/actions/runs/41312362953/job/124865224480). |
 | 28 | Done | OP10.1 | QA | 10 | Keyboard navigation reached property name, country, property type and Prepare dwelling in order. Empty input triggered required-field validation and no write. Enter submitted the named dwelling, the confirmation reported one prepared record, and reload showed it exactly once. [Owner browser evidence](evidence/r5-owner-inventory-20261127.json) · [protected run #5](https://github.com/WasanthaK/khrental/actions/runs/46018883819/job/140573033545). |
 
+**5 December 2026 follow-up to row 27.** On the first production visit, Sri Lanka residential search showed “Rental listings are temporarily unavailable.” One manual retry displayed seven homes. Water Fall Villa opened at LKR 100,000 per month, and the signed-in enquiry form retained that property and rent. The tester left the form unsubmitted. The database state at the time of the first request was unknown. Automatic recovery on the deployed search page still needs verification.
+
 ## Sri Lanka pricing, invoicing and paid launch
 
 | ID | State | Ledger | Owner | After | Action and evidence required to close |
