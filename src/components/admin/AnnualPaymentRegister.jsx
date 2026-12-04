@@ -61,13 +61,13 @@ function AnnualPrice({market,request}) {
 }
 
 function exportRegister(data,tenantId) {
-  const headers=['Sandbox record','Workspace','Market','Currency','Issuer','Collector','Receiving account','Invoice','Invoice document','Service start','Service end (exclusive)','Receipt','Bank reference','Evidence','Invoice total (minor)','Receipt (minor)','Settled date','Recorded UTC','Recorded by'];
+  const headers=['Sandbox record','Workspace','Market','Currency','Issuer','Collector','Receiving account','Invoice','Invoice document','Service start','Service end (exclusive)','Receipt','Bank reference','Evidence','Invoice total (minor)','Receipt (minor)','Settled date','Recorded UTC','Recorded by','Owner proof ID'];
   const rows=[];
   for(const i of data.invoices){
     const base=[tenantId,i.market,i.currency,i.issuer,i.collector,i.accountRef,i.invoiceRef,i.documentRef,i.periodStart,i.periodEnd];
-    rows.push(['Invoice',...base,'','','',i.totalMinor,'','',i.recordedAt,i.recordedBy]);
+    rows.push(['Invoice',...base,'','','',i.totalMinor,'','',i.recordedAt,i.recordedBy,'']);
     for(const r of data.receipts.filter(row=>row.invoiceId===i.id)){
-      rows.push(['Receipt',...base,r.id,r.bankRef,r.evidenceRef,'',r.amountMinor,r.settledOn,r.verifiedAt,r.verifiedBy]);
+      rows.push(['Receipt',...base,r.id,r.bankRef,r.evidenceRef,'',r.amountMinor,r.settledOn,r.verifiedAt,r.verifiedBy,data.proofs?.find(p=>p.receiptId===r.id)?.id??'']);
     }
   }
   const cell=value=>{
@@ -80,7 +80,7 @@ function exportRegister(data,tenantId) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-function WorkspaceRegister({tenantId,request}) {
+function WorkspaceRegister({tenantId,request,onDecision}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [revision,setRevision]=useState(0),[requestId,setRequestId]=useState(()=>crypto.randomUUID());
   useEffect(()=>{let active=true;
@@ -88,12 +88,29 @@ function WorkspaceRegister({tenantId,request}) {
     return ()=>{active=false;};
   },[request,tenantId,revision]);
   const reload=()=>{setData(null);setRevision(r=>r+1);};
+  const download=async proof=>{
+    setBusy(true);setError('');
+    try{
+      const blob=await request(root+'/proofs/'+proof.id+'/file',{responseType:'blob'});
+      const url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;link.download='transfer-proof-'+proof.id+'.'+({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'}[proof.mediaType]);
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  };
+  const returnProof=async(event,proof)=>{
+    event.preventDefault();const {reason}=values(event);
+    setBusy(true);setError('');setNotice('');
+    try{
+      await request(root+'/proofs/'+proof.id+'/return',{method:'POST',body:{tenantId,reason}});
+      setNotice('The owner can now see your reason and submit another proof.');reload();onDecision();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  };
   const submit=async(event,invoice)=>{
     event.preventDefault();const form=values(event);
     setBusy(true);setError('');setNotice('');
     try{
       if(invoice){
-        await request(root+'/receipts',{method:'POST',body:{tenantId,invoiceId:invoice.id,
+        await request(root+'/receipts',{method:'POST',body:{tenantId,invoiceId:invoice.id,proofId:pending?.id??null,
           invoiceRef:form.invoiceRef,accountRef:form.accountRef,currency:form.currency,bankRef:form.bankRef,
           amountMinor:decimal(form.amount),settledOn:form.settledOn,evidenceRef:form.evidenceRef}});
       }else{
@@ -101,11 +118,12 @@ function WorkspaceRegister({tenantId,request}) {
         await request(root+'/invoices',{method:'POST',body:{tenantId,requestId,priceId,quantity,totalMinor,currency,periodStart,periodEnd,quoteHash,...form}});
         setRequestId(crypto.randomUUID());
       }
-      setNotice(invoice?'Bank credit recorded.':'Annual invoice recorded.');reload();
+      setNotice(invoice?'Bank credit recorded.':'Annual invoice recorded.');reload();if(invoice){onDecision();}
     }catch(e){setError(e.message);}finally{setBusy(false);}
   };
   const open=data?.invoices.find(i=>i.totalMinor>i.receivedMinor);
   const quote=data?.quote;
+  const pending=data?.proofs?.find(p=>p.status==='pending'&&p.invoiceId===open?.id);
   return <div className="space-y-4">
     {error&&<p role="alert">{error} <button className="underline" onClick={reload}>Reload register</button></p>}
     {notice&&<p role="status">{notice}</p>}
@@ -114,6 +132,15 @@ function WorkspaceRegister({tenantId,request}) {
     {data?.invoices.length>0&&<section className={box}><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold">Invoices and receipts</h3><button className="min-h-11 underline" onClick={()=>exportRegister(data,tenantId)}>Export sandbox CSV</button></div>
       {data.invoices.map(i=><div key={i.id} className="border-t pt-3"><p className="font-semibold">{i.invoiceRef} · {money(i.totalMinor,i.currency)}</p>
         <p>{i.periodStart} to {i.periodEnd} (end date exclusive)</p><p>Received {money(i.receivedMinor,i.currency)} · Balance {money(i.totalMinor-i.receivedMinor,i.currency)}</p>
+        {data.proofs?.filter(p=>p.invoiceId===i.id).map(p=><div className="mt-2 border-l-2 border-teal-700 pl-3" key={p.id}>
+          <p className="font-medium">Owner transfer proof · {{pending:'Awaiting review',matched:'Verified',returned:'Returned'}[p.status]}</p>
+          <button type="button" disabled={busy} onClick={()=>download(p)} className="min-h-11 underline">Download proof</button>
+          {p.reviewNote&&<p className="text-sm">{p.reviewNote}</p>}
+          {p.status==='pending'&&<details><summary className="cursor-pointer">Request a correction</summary>
+            <form className="space-y-2 py-2" onSubmit={event=>returnProof(event,p)}>
+              {input('Reason shown to owner','reason',{maxLength:500})}<button disabled={busy} className={action}>Return to owner</button>
+            </form></details>}
+        </div>)}
         {data.receipts.filter(r=>r.invoiceId===i.id).map(r=><p className="break-words text-sm" key={r.id}>{r.settledOn} · {money(r.amountMinor,i.currency)} · Bank reference {r.bankRef}</p>)}</div>)}
     </section>}
     {open&&!data.message&&<form className={box} onSubmit={event=>submit(event,open)}><h3 className="text-lg font-semibold">Verify a settled bank credit</h3>
@@ -123,7 +150,7 @@ function WorkspaceRegister({tenantId,request}) {
         {input('Settled amount','amount',{inputMode:'decimal'})}
         <label className="block font-medium">Statement currency<select required className={field} name="currency" defaultValue=""><option value="">Choose currency</option><option>LKR</option><option>BND</option></select></label></div>
       {input('Bank evidence record reference','evidenceRef',{maxLength:200})}
-      <button className={action} disabled={busy}>Confirm verified credit</button></form>}
+      <button className={action} disabled={busy}>{pending?'Match proof and record bank credit':'Confirm verified credit'}</button></form>}
     {quote&&<details className={box} open={!data.invoices.length}><summary className="cursor-pointer font-semibold">{data.invoices.length?'Prepare annual renewal':'Record an annual invoice'}</summary>
       <form className="space-y-4" onSubmit={event=>submit(event,null)}><p>Annual base {money(quote.baseMinor,quote.currency)} for {quote.quantity} dwelling(s) + rent surcharge {money(quote.surchargeMinor,quote.currency)}.</p>
         <p className="text-xl font-semibold">Invoice total {money(quote.totalMinor,quote.currency)}</p>
@@ -142,6 +169,13 @@ export default function AnnualPaymentRegister({workspaces=[],market,request=requ
     request(root+'/workspaces').then(rows=>{if(active){setHistory(rows);}}).catch(e=>{if(active){setHistoryError(e.message);}});
     return ()=>{active=false;};
   },[request]);
+  const [queue,setQueue]=useState(null),[queueError,setQueueError]=useState(''),[revision,setRevision]=useState(0);
+  const [opened,setOpened]=useState(0);
+  const refreshQueue=()=>setRevision(r=>r+1);
+  useEffect(()=>{let active=true;
+    request(root+'/proofs').then(rows=>{if(active){setQueue(rows);setQueueError('');}}).catch(e=>{if(active){setQueueError(e.message);}});
+    return ()=>{active=false;};
+  },[request,revision]);
   const choices=new Map(workspaces.map(w=>[w.id.toLowerCase(),w]));
   for(const w of history){choices.set(w.id.toLowerCase(),w);}
   return <section className="space-y-5">
@@ -149,9 +183,16 @@ export default function AnnualPaymentRegister({workspaces=[],market,request=requ
     <p>Sandbox only. Use test invoices and bank statement references. No money should be transferred.</p>
     <div className="flex gap-4">{[['register','Payment register'],['price','Annual price']].map(([id,title])=><button key={id} aria-pressed={area===id} className={'min-h-11 rounded-lg border px-4 '+(area===id?'bg-slate-900 text-white':'bg-white')} onClick={()=>setArea(id)}>{title}</button>)}</div>
     {area==='price'?<><label className="block font-medium">Pricing market<select className={field} value={priceMarket} onChange={e=>setPriceMarket(e.target.value)}><option value="LK">Sri Lanka · LKR</option><option value="BN">Brunei · BND</option></select></label><AnnualPrice key={priceMarket} market={priceMarket} request={request}/></>:<>
+      <section className={box}><div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold">Owner proofs awaiting review</h3>
+        <button className="min-h-11 underline" onClick={refreshQueue}>Refresh inbox</button></div>
+        {queueError?<p role="alert">{queueError}</p>:queue===null?<p>Loading transfer proofs…</p>:queue.length?queue.map(item=><button type="button" key={item.id}
+          className="block min-h-11 text-left font-semibold text-teal-900 underline" onClick={()=>{setTenantId(item.tenantId);setOpened(r=>r+1);}}>
+          Review {item.invoiceRef} · {item.workspace}</button>):<p>No proofs awaiting review.</p>}
+      </section>
       <label className="block font-medium">Test workspace<select className={field} value={tenantId} onChange={e=>setTenantId(e.target.value)}>
         <option value="">Choose a workspace</option>{[...choices.values()].map(w=><option key={w.id} value={w.id}>{w.name}{w.status==='inactive'?' (inactive)':''}</option>)}</select></label>
       {historyError&&<p role="alert">{historyError}</p>}
-      {tenantId&&<WorkspaceRegister key={tenantId} tenantId={tenantId} request={request}/>}</>}
+      {tenantId&&<WorkspaceRegister key={tenantId+':'+opened} tenantId={tenantId} request={request} onDecision={refreshQueue}/>}</>}
   </section>;
 }

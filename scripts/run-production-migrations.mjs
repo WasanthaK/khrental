@@ -172,6 +172,15 @@ const inspectSandboxCollectors = async pool => {
   return {satisfied:Boolean(recordset[0].ready),detail:'Dated sandbox collector assignments, immutable history and billing-account binding'};
 };
 
+const inspectAnnualTransferProofs=async pool=>{
+  const {recordset}=await pool.request().query(`SELECT CASE WHEN COL_LENGTH('dbo.management_sandbox_annual_proofs','file_bytes') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_sandbox_annual_proofs') AND name='UX_management_annual_proof_pending' AND is_unique=1 AND has_filter=1 AND is_disabled=0)
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_sandbox_annual_proofs') AND name='UX_management_annual_proof_receipt' AND is_unique=1 AND has_filter=1 AND is_disabled=0)
+    AND EXISTS(SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID('dbo.management_annual_proof_history') AND is_disabled=0)
+    THEN 1 ELSE 0 END ready`);
+  return {satisfied:recordset[0].ready===1,detail:'Private annual transfer proofs, receipt link and review history'};
+};
+
 const inspectAnnualPayments = async pool => {
   const result=await pool.request().query(`SELECT CASE WHEN COL_LENGTH('dbo.management_billing_accounts','annual_bank_transfer') IS NOT NULL
     AND COL_LENGTH('dbo.management_sandbox_annual_invoices','quote_json') IS NOT NULL
@@ -672,6 +681,12 @@ const MIGRATIONS = [
     file:'migrations/20261204_01_sandbox_annual_payments.sql',
     inspect:inspectAnnualPayments,
     verify:async pool=>assertSatisfied(inspectAnnualPayments(pool),'Annual sandbox payment register verification failed.')
+  },
+  {
+    id:'20261204_02_sandbox_annual_transfer_proofs',
+    file:'migrations/20261204_02_sandbox_annual_transfer_proofs.sql',
+    inspect:inspectAnnualTransferProofs,
+    verify:async pool=>assertSatisfied(inspectAnnualTransferProofs(pool),'Annual transfer proof schema verification failed.')
   }
 ];
 

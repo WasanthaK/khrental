@@ -30,15 +30,16 @@ export const requestMssqlApi = async (path, options = {}) => {
     ...rest
   } = options;
 
+  const binary=typeof Blob!=='undefined' && body instanceof Blob;
   await ensureDatabaseReady();
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method,
     headers: {
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(body !== undefined ? { 'Content-Type': binary ? body.type : 'application/json' } : {}),
       ...buildRequestContextHeaders(headers)
     },
     ...(body !== undefined
-      ? { body: typeof body === 'string' ? body : JSON.stringify(body) }
+      ? { body: binary || typeof body === 'string' ? body : JSON.stringify(body) }
       : {}),
     ...rest
   });

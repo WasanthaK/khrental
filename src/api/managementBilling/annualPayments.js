@@ -1,3 +1,4 @@
+import {checkReceiptProof,proofSchemaReady,workspaceProofs} from './annualTransferProofs.js';
 import {randomUUID} from 'node:crypto';
 import {entitlement,hash,identifier,problem} from './contract.js';
 import {dwellingRentLines} from './localMarketFee.js';
@@ -51,16 +52,18 @@ const receiptFields=`SELECT r.id,i.id AS invoiceId,i.invoice_reference AS invoic
 export async function annualRegister(q,tenantId) {
   const invoices=await q(invoiceFields+' WHERE i.tenant_id=@tenantId ORDER BY i.period_start DESC',{tenantId});
   const receipts=await q(receiptFields+' WHERE i.tenant_id=@tenantId ORDER BY r.verified_at DESC,r.id',{tenantId});
-  return {invoices,receipts};
+  const proofEnabled=await proofSchemaReady(q);
+  const proofs=proofEnabled?await workspaceProofs(q,tenantId):[];
+  return {invoices,receipts,proofEnabled,proofs};
 }
 
 export function ownerAnnualSummary(store,tenantId) {
   return store.locked(tenantId,async q=>{
     const account=await store.account(tenantId,q);
-    const {invoices,receipts}=await annualRegister(q,tenantId);
+    const {invoices,receipts,proofEnabled,proofs}=await annualRegister(q,tenantId);
     const paidThrough=account.paid_through;
 
-    return {mode:'annual_sandbox',status:entitlement(account).state,paidThrough,
+    return {mode:'annual_sandbox',status:entitlement(account).state,paidThrough,proofEnabled,proofs,
       invoices:invoices.map(({id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})=>
         ({id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})),
       receipts:receipts.map(({id,invoiceId,amountMinor,settledOn})=>({id,invoiceId,amountMinor,settledOn}))};
@@ -124,6 +127,7 @@ export async function verifyAnnualReceipt({store,env,actorId,input,authorize}) {
   const proof={invoiceId,currency:input.currency,accountRef:reference(input.accountRef,80),bankRef:reference(input.bankRef,100),
     amountMinor:amount(input.amountMinor),settledOn:calendarDate(input.settledOn),evidenceRef:label(input.evidenceRef,200)};
   const invoiceRef=reference(input.invoiceRef,80);
+  const proofId=input.proofId==null?null:identifier(input.proofId);
   return store.locked(tenantId,async q=>{
     await authorize(q);
     const account=await workspace(q,store,tenantId,env);
@@ -137,8 +141,10 @@ export async function verifyAnnualReceipt({store,env,actorId,input,authorize}) {
       if(identifier(previous.invoiceId)!==invoiceId||previous.amountMinor!==proof.amountMinor||previous.settledOn!==proof.settledOn||previous.evidenceRef!==proof.evidenceRef){
         throw conflict('That bank credit is already registered. Review its original allocation.');
       }
+      await checkReceiptProof(q,invoiceId,proofId,previous.id);
       return {id:identifier(previous.id)};
     }
+    await checkReceiptProof(q,invoiceId,proofId,null);
     const remaining=invoice.totalMinor-invoice.receivedMinor;
     if(proof.amountMinor>remaining){throw conflict('The bank credit exceeds the outstanding balance. Review its allocation.');}
     const [dates]=await q('SELECT CONVERT(char(10),SYSUTCDATETIME(),23) AS today');
@@ -148,13 +154,18 @@ export async function verifyAnnualReceipt({store,env,actorId,input,authorize}) {
     await q(`INSERT dbo.management_sandbox_annual_receipts
       (id,invoice_id,receiving_account_ref,bank_reference,amount_minor,settled_on,evidence_ref,verified_by)
       VALUES (@id,@invoiceId,@accountRef,@bankRef,@amountMinor,@settledOn,@evidenceRef,@actorId)`,{...proof,id,actorId});
+    if(proofId){
+      await q(`UPDATE dbo.management_sandbox_annual_proofs SET status='matched',receipt_id=@id,
+        reviewed_by=@actorId,reviewed_at=SYSUTCDATETIME() WHERE id=@proofId AND invoice_id=@invoiceId AND status='pending'`,
+      {id,proofId,invoiceId,actorId});
+    }
     if(proof.amountMinor===remaining){
       await q(`UPDATE dbo.management_billing_accounts SET initial_payment_verified=1,subscription_status='active',
         paid_through=CONVERT(datetime2,@periodEnd),quantity=@quantity,version=version+1,updated_at=SYSUTCDATETIME()
         WHERE tenant_id=@tenantId AND annual_bank_transfer=1 AND (paid_through IS NULL OR paid_through<CONVERT(datetime2,@periodEnd))`,
       {tenantId,periodEnd:invoice.periodEnd,quantity:invoice.quantity});
     }
-    await store.audit(q,{tenantId,actorId,action:'sandbox.annual.receipt',resourceId:id,current:{...proof,invoiceRef},reason:'Matched a settled sandbox bank credit to the annual invoice.'});
+    await store.audit(q,{tenantId,actorId,action:'sandbox.annual.receipt',resourceId:id,current:{...proof,invoiceRef,proofId},reason:'Matched a settled sandbox bank credit to the annual invoice.'});
     return {id};
   });
 }

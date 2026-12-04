@@ -1,3 +1,4 @@
+import {downloadAnnualProof,pendingAnnualProofs,proofExtensions,proofSchemaReady,requireProofSchema,returnAnnualProof,submitAnnualProof} from './annualTransferProofs.js';
 import {createLiveStripe,liveWorkspace} from './liveStripe.js';
 import {createLiveCheckout,holdLiveCheckout} from './liveCheckout.js';
 import {createLiveEventHandler} from './liveWebhook.js';
@@ -67,6 +68,28 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     if(!schema?.ready){throw problem(503,'ANNUAL_REGISTER_UNAVAILABLE','The annual sandbox register is awaiting database setup.');}
     next();
   }));
+  router.put('/annual/invoices/:invoiceId/proofs/:proofId',orgAdmin,
+    express.raw({type:Object.keys(proofExtensions),limit:'5mb',inflate:false}),wrap(async(req,res)=>{
+      send(res,await submitAnnualProof({store,tenantId:req.tenantId,actorId:req.user.id,invoiceId:req.params.invoiceId,
+        proofId:req.params.proofId,bytes:req.body,mediaType:req.get('Content-Type')?.split(';')[0].trim().toLowerCase()}));
+    }));
+  router.get('/admin/annual/proofs',wrap(async(_req,res)=>{
+    send(res,await proofSchemaReady(store.read)?await pendingAnnualProofs(store.read):[]);
+  }));
+  router.get('/admin/annual/proofs/:id/file',wrap(async(req,res)=>{
+    await requireProofSchema(store.read);
+    const id=identifier(req.params.id);
+    const file=await downloadAnnualProof(store.read,id);
+    res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"sandbox; default-src 'none'",'Content-Type':file.mediaType,
+      'Content-Disposition':'attachment; filename="transfer-proof-'+id+'.'+proofExtensions[file.mediaType]+'"'});
+    res.send(file.bytes);
+  }));
+  router.post('/admin/annual/proofs/:id/return',wrap(async(req,res)=>{
+    exact(req.body,['tenantId','reason']);
+    await requireProofSchema(store.read);
+    send(res,await returnAnnualProof({store,actorId:req.user.id,authorize:authorizeAdmin(req),input:{...req.body,id:req.params.id}}));
+  }));
   router.get('/admin/annual/workspaces',wrap(async(_req,res)=>send(res,await store.read(`SELECT DISTINCT t.id,t.name,t.status
     FROM dbo.management_sandbox_annual_invoices i JOIN dbo.tenants t ON t.id=i.tenant_id ORDER BY t.name,t.id`))));
   router.get('/admin/annual/prices/:market',wrap(async(req,res)=>send(res,{price:await currentAnnualPrice(store.read,req.params.market)})));
@@ -103,7 +126,7 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     send(res,await recordAnnualInvoice({store,env,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
   }));
   router.post('/admin/annual/receipts',wrap(async(req,res)=>{
-    exact(req.body,['tenantId','invoiceId','invoiceRef','accountRef','bankRef','currency','amountMinor','settledOn','evidenceRef']);
+    exact(req.body,['tenantId','invoiceId','invoiceRef','accountRef','bankRef','currency','amountMinor','settledOn','evidenceRef','proofId']);
     send(res,await verifyAnnualReceipt({store,env,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
   }));
   router.get('/admin/collectors',globalAdmin,wrap(async(_req,res)=>send(res,await listSandboxCollectors(store))));

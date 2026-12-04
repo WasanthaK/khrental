@@ -128,10 +128,10 @@ jobs:
 
           # Both entrypoints are read-only and require the isolated identity.
           verification_script="scripts/run-production-migration-verify.sh"
-          verification_marker="Strict read-only migration verification passed for 29 managed migrations;"
+          verification_marker="Strict read-only migration verification passed for 30 managed migrations;"
           if [ "$VERIFICATION_MODE" = "preflight" ]; then
             verification_script="scripts/run-production-migration-preflight.sh"
-            verification_marker="Read-only executor preflight passed for 29 managed migrations;"
+            verification_marker="Read-only executor preflight passed for 30 managed migrations;"
           fi
 
           # Per-execution overrides do not change the resting job definition.
@@ -204,7 +204,8 @@ jobs:
             20261128_01_cleanup_r5_lk_issuer_fixture
             20261128_02_market_tax_rules
             20261201_01_lk_live_checkout
-            20261204_01_sandbox_annual_payments"
+            20261204_01_sandbox_annual_payments
+            20261204_02_sandbox_annual_transfer_proofs"
 
             local -a preflight_rows=()
             local state
@@ -245,7 +246,7 @@ jobs:
                   echo "| $migration_id | LEDGERED | SCHEMA_OK |"
                 done
                 echo
-                echo "**29/29 ledger/schema checks passed.** Raw Azure logs are not published."
+                echo "**30/30 ledger/schema checks passed.** Raw Azure logs are not published."
               else
                 echo "| Migration | Preflight state |"
                 echo "| --- | --- |"
