@@ -78,6 +78,17 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   const renewal=await store.locked(tenantId,q=>annualQuote(store,q,tenantId,paid,journal.invoices[0]));
   assert.equal(renewal.periodStart,quote.periodEnd);
   assert.equal(renewal.totalMinor,14000);
-  await assert.rejects(store.read('DELETE dbo.management_sandbox_annual_receipts WHERE invoice_id=@id',{id:invoice.id}),/retained as recorded/);
+  const deleteReceipt=id=>store.read('DELETE dbo.management_sandbox_annual_receipts WHERE id=@id',{id});
+  await assert.rejects(deleteReceipt(received[0].id),{number:547});
+  const renewalRef='SANDBOX-INV-2';
+  const renewalInvoice=await recordAnnualInvoice({...context,input:{...issue,...renewal,requestId:randomUUID(),
+    invoiceRef:renewalRef,documentRef:'sandbox-issued-record-2'}});
+  const [{today}]=await store.read('SELECT CONVERT(char(10),SYSUTCDATETIME(),23) AS today');
+  const unlinked=await verifyAnnualReceipt({...context,input:{...proof,invoiceId:renewalInvoice.id,invoiceRef:renewalRef,
+    bankRef:'BN-RENEWAL-CREDIT',proofId:null,settledOn:today}});
+  await assert.rejects(deleteReceipt(unlinked.id),/retained as recorded/);
+  const retained=await annualRegister(store.read,tenantId);
+  assert.equal(retained.receipts.length,3);
+  assert.equal(retained.proofs.find(p=>p.id.toLowerCase()===balanceProof.id).receiptId.toLowerCase(),received[0].id);
   console.log('PASS: sandbox annual invoice, local-currency binding, partial payment, concurrent duplicate, access expiry, immutable receipts and independently priced renewal');
 }
