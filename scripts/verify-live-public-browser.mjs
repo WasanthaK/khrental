@@ -7,6 +7,7 @@ const market='https://quixo.homes';
 const app='https://app.quixo.homes';
 const widths=[1440,390];
 const label='LIVE_PUBLIC_BROWSER';
+const catalogTimeout=95000;
 let browser;
 try{
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -49,7 +50,7 @@ try{
     // Wait for the actual terminal structure instead of obsolete loading copy.
     await page.waitForFunction(()=>!!document.querySelector(
       '[data-public-listing-cards] article.listing, [data-public-listing-cards] > p, [data-public-listing-cards] [data-catalog-retry]'
-    ),{timeout:65000});
+    ),{timeout:catalogTimeout});
     const before=await page.$$eval('[data-public-listing-cards] article.listing',cards=>cards.length);
     if(!before){
       await page.screenshot({path:'live-public-browser-proof/lk-missing-inventory-'+width+'.png',fullPage:true});
@@ -66,20 +67,20 @@ try{
     await page.type('input[name=location]','NoSuchLocation99999');
     await page.focus('input[name=location]');
     await Promise.all([page.waitForNavigation({waitUntil:'networkidle2'}),page.keyboard.press('Enter')]);
-    await page.waitForSelector('[data-public-listing-cards] > p',{timeout:65000});
+    await page.waitForSelector('[data-public-listing-cards] > p',{timeout:catalogTimeout});
     const after=await page.$$eval('[data-public-listing-cards] article.listing',cards=>cards.length);
     assert.equal(after,0,'Non-matching location filters all cards');
     assert.match(await page.$eval('[data-public-listing-cards]',n=>n.innerText),/No properties match these filters/,'Clear no-results state');
     await page.screenshot({path:'live-public-browser-proof/lk-no-results-'+width+'.png',fullPage:true});
     await Promise.all([page.waitForNavigation({waitUntil:'networkidle2'}),page.click('[data-clear-rental-filters]')]);
-    await page.waitForSelector('[data-public-listing-cards] article.listing',{timeout:65000});
+    await page.waitForSelector('[data-public-listing-cards] article.listing',{timeout:catalogTimeout});
     assert.ok(await page.$$eval('[data-public-listing-cards] article.listing',cards=>cards.length)>0,'Clear restores catalog');
     // Click the actual rendered card using keyboard activation; a direct URL
     // alone would not prove the customer can continue from discovery.
     await page.focus('[data-public-listing-cards] article.listing a');
     await Promise.all([page.waitForNavigation({waitUntil:'networkidle2'}),page.keyboard.press('Enter')]);
     assert.equal(page.url(),market+detailHref,'Actual listing card retains selected property');
-    await page.waitForFunction(()=>!!document.querySelector('[data-public-listing-cards] .listing'),{timeout:22000});
+    await page.waitForFunction(()=>!!document.querySelector('[data-public-listing-cards] .listing'),{timeout:catalogTimeout});
     const title=await page.$eval('[data-public-listing-cards] h3',e=>e.textContent);
     assert.ok(title.trim().length>0,'Public property detail has name');
     await page.waitForSelector('a[href*="/enquire?listingId="]',{timeout:12000});

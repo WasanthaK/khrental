@@ -199,9 +199,20 @@ try{
   // Country changes retain the selected rental category, without carrying arbitrary query data.
   for(const [from,to] of [['lk','bn'],['bn','lk']]){
     const tab=await browser.newPage();
+    const country=from.toUpperCase();
+    let failuresBeforeRecovery=from==='lk'?3:Infinity;
+    let feedCalls=0;
+    await tab.setViewport({width:from==='lk'?390:1280,height:900});
     await tab.setRequestInterception(true);
-    tab.on('request',r=>r.url().startsWith(origin+'/')?void r.continue():void r.respond({
-      status:503,contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin},body:'{}'}));
+    tab.on('request',r=>{
+      if(r.url().startsWith(origin+'/')){return void r.continue();}
+      if(r.url()!==apiOrigin+'/api/public-listings?country='+country){return void r.abort();}
+      feedCalls++;
+      const ready=feedCalls>failuresBeforeRecovery;
+      const row={id:fixtureId,country,category:'office',title:'Available office',monthlyRent:100,images:[]};
+      return void r.respond({status:ready?200:503,contentType:'application/json',
+        headers:{'Access-Control-Allow-Origin':origin},body:JSON.stringify(ready?{country,data:[row]}:{})});
+    });
     await tab.goto(origin+'/'+from+'/search/?type=commercial&privateKey=never',{waitUntil:'networkidle0'});
     const targets=await tab.evaluate(()=>({
       explicit:document.querySelector('[data-country-switch="'+document.body.dataset.country+'"]')?.getAttribute('aria-current'),
@@ -214,8 +225,21 @@ try{
     assert.ok(!targets.other.includes('privateKey'),from+' cross-market query privacy');
     if((lkLive&&from==='lk')||(bnLive&&from==='bn')){
       assert.equal(await tab.evaluate(()=>!document.querySelector('.results .cards:not([data-public-listing-cards])')||document.querySelector('.results .cards:not([data-public-listing-cards])').hidden),true,'API failure must not show example cards as real inventory');
-      await tab.waitForSelector('[data-catalog-retry]',{timeout:15000});
-      assert.ok(await tab.$eval('[data-public-listing-cards]',n=>n.textContent.includes('Rental listings are temporarily unavailable')),'Show a friendly unavailable state after bounded retries');
+      await tab.waitForFunction(()=>document.querySelector('[data-public-listing-cards]').textContent.includes('keep trying automatically'));
+      assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Loading message fits the viewport');
+      await tab.screenshot({path:'verification-browse-proof/catalog-recovering-'+from+'.png'});
+      if(from==='bn'){
+        await tab.waitForSelector('[data-catalog-retry]',{timeout:95000});
+        assert.match(await tab.$eval('[data-public-listing-cards]',n=>n.textContent),/Rental listings are temporarily unavailable/);
+        assert.ok(feedCalls<=8,'A persistent outage has a bounded request count');
+        failuresBeforeRecovery=0;
+        await tab.focus('[data-catalog-retry]');
+        await Promise.all([tab.waitForNavigation(),tab.keyboard.press('Enter')]);
+      }
+      await tab.waitForSelector('[data-public-listing-cards] h3',{timeout:30000});
+      assert.equal(await tab.$eval('[data-public-listing-cards] h3',n=>n.textContent),'Available office');
+      if(from==='lk'){assert.equal(feedCalls,4,'Recover after three fast failures without manual retry');}
+      assert.equal(new URL(tab.url()).searchParams.get('type'),'commercial','Recovery preserves the category');
     }
     await tab.goto(origin+targets.other,{waitUntil:'domcontentloaded'});
     assert.equal(await tab.$eval('body',node=>node.dataset.country),to.toUpperCase());
