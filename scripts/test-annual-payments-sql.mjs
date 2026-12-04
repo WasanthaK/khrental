@@ -1,3 +1,4 @@
+import {currentDestination,saveDestination,withdrawDestination} from '../src/api/managementBilling/annualDestinations.js';
 import {downloadAnnualProof,pendingAnnualProofs,returnAnnualProof,submitAnnualProof} from '../src/api/managementBilling/annualTransferProofs.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -11,6 +12,8 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   await pool.request().batch(migration);
   const evidenceMigration=fs.readFileSync('migrations/20261204_02_sandbox_annual_transfer_proofs.sql','utf8');
   await pool.request().batch(evidenceMigration);await pool.request().batch(evidenceMigration);
+  const destinationsSql=fs.readFileSync('migrations/20261204_03_annual_payment_destinations.sql','utf8');
+  await pool.request().batch(destinationsSql);await pool.request().batch(destinationsSql);
   const tenantId=randomUUID(),propertyId=randomUUID(),env={};
   const authorize=async()=>{};
   const context={store,env,actorId,authorize};
@@ -22,14 +25,33 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   const terms={market:'BN',expectedVersion:0,baseMinor:12345,surcharge:'none',thresholdMinor:null,rateBps:0,issuer:'Sample issuer',collector:'Sample collector',accountRef:'BN-TEST'};
   const price=await publishAnnualPrice({...context,input:terms});
   assert.equal(price.version,1);
-  const quote=await store.locked(tenantId,async q=>annualQuote(store,q,tenantId,await store.account(tenantId,q)));
+  const getQuote=()=>store.locked(tenantId,async q=>annualQuote(store,q,tenantId,await store.account(tenantId,q)));
+  const oldQuote=await getQuote();
+  const input={payee:'QA payee',bankName:'QA Bank',accountNumber:'TEST-001',accountRef:'BN-TEST',expectedVersion:0,
+    qrImage:'data:image/png;base64,'+fs.readFileSync('tests/fixtures/management-billing/sandbox-qr.png').toString('base64')};
+  const setup=await saveDestination({...context,market:'BN',input});
+  assert.ok(setup.qrImage.startsWith('data:image/png;base64,'));
+  assert.equal(await currentDestination(store.read,'LK'),null);
+  const quote=await getQuote();
+  assert.notEqual(quote.quoteHash,oldQuote.quoteHash);
   assert.equal(quote.totalMinor,12345);
   const issue={...quote,tenantId,requestId:randomUUID(),invoiceRef:'SANDBOX-INV-1',documentRef:'sandbox-issued-record-1'};
   await assert.rejects(recordAnnualInvoice({...context,input:{...issue,totalMinor:1}}),{code:'ANNUAL_PAYMENT_REVIEW'});
+  await assert.rejects(recordAnnualInvoice({...context,input:{...issue,quoteHash:oldQuote.quoteHash}}),{code:'ANNUAL_PAYMENT_REVIEW'});
   const invoice=await recordAnnualInvoice({...context,input:issue});
   assert.deepEqual(await recordAnnualInvoice({...context,input:issue}),invoice);
   assert.equal(entitlement(await store.account(tenantId)).management,false);
   await assert.rejects(store.beginCommand({tenantId,id:randomUUID(),kind:'checkout',payload:{},actorId}),{code:'ANNUAL_BILLING_ACTIVE'});
+  const instructions=async()=>(await ownerAnnualSummary(store,tenantId)).invoices[0].paymentInstructions;
+  assert.equal((await instructions()).accountNumber,'TEST-001');
+  assert.equal((await instructions()).qrImage,setup.qrImage);
+  const changed=await saveDestination({...context,market:'BN',input:{...input,bankName:'',accountNumber:'',expectedVersion:1}});
+  assert.equal(changed.version,2);
+  assert.equal((await instructions()).accountNumber,'TEST-001');
+  await withdrawDestination({...context,market:'BN',expectedVersion:2});
+  assert.equal((await instructions()).qrImage,setup.qrImage);
+  await assert.rejects(store.read('DELETE dbo.management_sandbox_annual_destinations WHERE id=@id',{id:setup.id}),/retained/);
+  console.log('PASS: market-scoped bank and QR setup, frozen issued instructions and withdrawal');
   const bytes=Buffer.concat([Buffer.from('%PDF-1.7'),Buffer.alloc(16000,32),Buffer.from('%%EOF')]);
   const submission={store,tenantId,actorId,invoiceId:invoice.id,proofId:randomUUID(),bytes,mediaType:'application/pdf'};
   const sent=await submitAnnualProof(submission);

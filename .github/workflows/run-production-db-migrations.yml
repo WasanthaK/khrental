@@ -48,6 +48,7 @@ on:
           - 20261201_01_lk_live_checkout
           - 20261204_01_sandbox_annual_payments
           - 20261204_02_sandbox_annual_transfer_proofs
+          - 20261204_03_annual_payment_destinations
       confirmation:
         description: For apply mode, type APPLY-PRODUCTION exactly
         required: false

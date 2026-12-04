@@ -1,3 +1,4 @@
+import {currentDestination,destinationSchemaReady,displayDestination,saveDestination,withdrawDestination} from './annualDestinations.js';
 import {downloadAnnualProof,pendingAnnualProofs,proofExtensions,proofSchemaReady,requireProofSchema,returnAnnualProof,submitAnnualProof} from './annualTransferProofs.js';
 import {createLiveStripe,liveWorkspace} from './liveStripe.js';
 import {createLiveCheckout,holdLiveCheckout} from './liveCheckout.js';
@@ -92,6 +93,22 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   }));
   router.get('/admin/annual/workspaces',wrap(async(_req,res)=>send(res,await store.read(`SELECT DISTINCT t.id,t.name,t.status
     FROM dbo.management_sandbox_annual_invoices i JOIN dbo.tenants t ON t.id=i.tenant_id ORDER BY t.name,t.id`))));
+  router.use('/admin/annual/destinations',wrap(async(_req,res,next)=>{
+    res.set('Cache-Control','private, no-store');
+    if (!await destinationSchemaReady(store.read)) {throw problem(503,'ANNUAL_DESTINATION_SETUP','Bank account and QR setup is awaiting a database update.');}
+    next();
+  }));
+  router.get('/admin/annual/destinations/:market',wrap(async(req,res)=>{
+    send(res,{destination:displayDestination(await currentDestination(store.read,req.params.market))});
+  }));
+  router.put('/admin/annual/destinations/:market',wrap(async(req,res)=>{
+    exact(req.body,['expectedVersion','accountRef','payee','bankName','accountNumber','qrImage']);
+    send(res,await saveDestination({store,market:req.params.market,actorId:req.user.id,input:req.body,authorize:authorizeAdmin(req)}));
+  }));
+  router.post('/admin/annual/destinations/:market/withdraw',wrap(async(req,res)=>{
+    exact(req.body,['expectedVersion']);
+    send(res,await withdrawDestination({store,actorId:req.user.id,market:req.params.market,expectedVersion:req.body.expectedVersion,authorize:authorizeAdmin(req)}));
+  }));
   router.get('/admin/annual/prices/:market',wrap(async(req,res)=>send(res,{price:await currentAnnualPrice(store.read,req.params.market)})));
   router.post('/admin/annual/prices',wrap(async(req,res)=>{
     exact(req.body,['market','expectedVersion','baseMinor','surcharge','thresholdMinor','rateBps','issuer','collector','accountRef']);

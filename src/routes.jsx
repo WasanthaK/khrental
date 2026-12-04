@@ -478,6 +478,18 @@ const routes = [
             element: permissionRoute([PERMISSIONS.MEMBERSHIPS_MANAGE], <ManagementPricing />)
           },
           {
+            path: 'payment-methods',
+            element: <ManagementPricing paymentTool="methods"/>
+          },
+          {
+            path: 'payment-register',
+            element: <ManagementPricing paymentTool="register"/>
+          },
+          {
+            path: 'payment-proofs',
+            element: adminRoute(<ManagementSubscription proofsOnly/>)
+          },
+          {
             path: 'subscription',
             element: permissionRoute([PERMISSIONS.TENANT_SETTINGS_MANAGE], <ManagementSubscription />)
           },

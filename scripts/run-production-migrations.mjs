@@ -687,8 +687,24 @@ const MIGRATIONS = [
     file:'migrations/20261204_02_sandbox_annual_transfer_proofs.sql',
     inspect:inspectAnnualTransferProofs,
     verify:async pool=>assertSatisfied(inspectAnnualTransferProofs(pool),'Annual transfer proof schema verification failed.')
+  },
+  {
+    id:'20261204_03_annual_payment_destinations',
+    file:'migrations/20261204_03_annual_payment_destinations.sql',
+    inspect:inspectAnnualDestinations,
+    verify:async pool=>assertSatisfied(inspectAnnualDestinations(pool),'Annual payment destination schema verification failed.')
   }
 ];
+
+async function inspectAnnualDestinations(pool) {
+  const {recordset} = await pool.request().query(`SELECT CASE WHEN COL_LENGTH('dbo.management_sandbox_annual_destinations','qr_png') IS NOT NULL
+    AND COL_LENGTH('dbo.management_sandbox_annual_destinations','enabled') IS NOT NULL
+    AND COL_LENGTH('dbo.management_sandbox_annual_destinations','account_number') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_sandbox_annual_destinations') AND name='UQ_management_annual_destination' AND is_unique=1 AND is_disabled=0)
+    AND EXISTS(SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID('dbo.management_annual_destination_history') AND is_disabled=0)
+    THEN 1 ELSE 0 END AS ready`);
+  return {satisfied:recordset[0].ready===1,detail:'Versioned bank accounts and QR instructions for annual sandbox invoices'};
+}
 
 const LEDGER_TABLE = 'dbo.schema_migrations';
 

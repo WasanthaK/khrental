@@ -16,6 +16,7 @@ test('annual quote prices each dwelling at the annual rate plus twelve rounded m
   for(const [market,currency] of [['LK','LKR'],['BN','BND']]){
     const store={inventory:async()=>[{key:'property:'+id,propertyId:id},{key:'property:'+other,propertyId:other}],pendingStock:async()=>[]};
     const q=async sql=>{
+      if(sql.includes('OBJECT_ID')){return [{ready:0}];}
       if(sql.includes('annual_prices')){return [{id,version:1,baseMinor:10000,rateBps:200,thresholdMinor:2500000}];}
       if(sql.includes('dbo.properties')){return [id,other].map(id=>({id,country_code:market}));}
       if(sql.includes('dbo.agreements')){return [{propertyid:id,rentamount:'25000.25',terms:JSON.stringify({currency})}];}
@@ -47,7 +48,7 @@ test('a workspace administrator cannot read another workspace register or verify
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');
   try{
     const origin='http://127.0.0.1:'+server.address().port+'/admin/annual';
-    for(const [route,method] of [['/workspaces/'+other,'GET'],['/receipts','POST'],['/prices','POST'],['/proofs','GET'],['/proofs/'+other+'/file','GET'],['/proofs/'+other+'/return','POST']]){
+    for(const [route,method] of [['/destinations/BN','GET'],['/destinations/BN','PUT'],['/destinations/BN/withdraw','POST'],['/workspaces/'+other,'GET'],['/receipts','POST'],['/prices','POST'],['/proofs','GET'],['/proofs/'+other+'/file','GET'],['/proofs/'+other+'/return','POST']]){
       const response=await fetch(origin+route,{method});
       assert.equal(response.status,403);
     }
@@ -103,4 +104,33 @@ test('an authenticated owner sends raw proof bytes and only Global Admin can dow
     assert.match(download.headers.get('cache-control'),/no-store/);
     assert.deepEqual(Buffer.from(await download.arrayBuffer()),file);
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+
+test('payment instructions accept bank only, QR only or both and keep earlier versions',async()=>{
+  const {saveDestination,withdrawDestination,normalizeQr}=await import('../src/api/managementBilling/annualDestinations.js');
+  const {readFile}=await import('node:fs/promises');
+  const fixture=await readFile(new URL('./fixtures/management-billing/sandbox-qr.png',import.meta.url));
+  const image='data:image/png;base64,'+fixture.toString('base64');
+  const rows=[];
+  const query=async (sql,params)=>{
+    if(sql.startsWith('SELECT TOP 1')){return rows.slice(-1);}
+    if(sql.startsWith('INSERT')){rows.push(params);return [];}
+    assert.fail(sql);
+  };
+  const store={locked:(_,fn)=>fn(query),audit:async()=>{}};
+  const input={accountRef:'QA-1',payee:'QA agent',bankName:'Sandbox Bank',accountNumber:'QA-001',expectedVersion:0,qrImage:null};
+  const context={store,actorId:id,market:'BN',authorize:async()=>{}};
+  await assert.rejects(saveDestination({...context,input:{...input,bankName:''}}),{status:400});
+  await assert.rejects(saveDestination({...context,input:{...input,bankName:'',accountNumber:''}}),{status:400});
+  await assert.rejects(normalizeQr('data:image/png;base64,AA=='),{status:400});
+  const first=await saveDestination({...context,input});
+  assert.equal(first.version,1);assert.equal(first.accountNumber,'QA-001');
+  const both=await saveDestination({...context,input:{...input,expectedVersion:1,qrImage:image}});
+  assert.equal(both.version,2);assert.equal(both.accountNumber,'QA-001');
+  await assert.rejects(saveDestination({...context,input:{...input,expectedVersion:0,payee:'Changed'}}),{status:409});
+  const qrOnly=await saveDestination({...context,input:{...input,expectedVersion:2,bankName:'',accountNumber:'',qrImage:image}});
+  assert.equal(qrOnly.version,3);assert.equal(qrOnly.bankName,null);assert.ok(qrOnly.qrImage);
+  const withdrawn=await withdrawDestination({...context,expectedVersion:3});
+  assert.equal(withdrawn.enabled,false);assert.equal(rows[0].accountNumber,'QA-001');
 });
