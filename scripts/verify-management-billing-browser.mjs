@@ -71,8 +71,16 @@ try{
   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual-owner',{waitUntil:'networkidle2'});
   await page.waitForFunction(()=>document.body.innerText.includes('Management access is active'));
   assert.match(await page.$eval('body',el=>el.innerText),/Balance due BND\s*0.00/);
+  assert.match(await page.$eval('body',el=>el.innerText),/No additional fee based on rent\./);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:path.join(output,'annual-owner-'+width+'.png'),fullPage:true});
+  for (const [scenario, fee] of [['lk-above', '1,200.00'], ['lk-at-threshold', '0.00']]) {
+    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual-owner&scenario='+scenario,{waitUntil:'networkidle2'});
+    const text=await page.$eval('article',el=>el.innerText.replace(/\s+/g,' '));
+    assert.ok(text.includes('2% on the portion of each dwelling’s agreed monthly rent above LKR 25,000.00, for 12 months · LKR '+fee));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  console.log('PASS: issued annual fee wording with a positive fee, a zero fee at the threshold, and a no-surcharge price at '+width+'px');
   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual-setup-journey',{waitUntil:'networkidle2'});
   await page.waitForFunction(()=>document.body.innerText.includes('No annual bank-transfer invoice'));
   assert.equal(await page.$('input[type=file]'),null);

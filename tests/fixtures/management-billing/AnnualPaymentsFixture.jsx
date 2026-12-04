@@ -34,7 +34,7 @@ const request=async(path,options)=>{
   if(path.endsWith('/receipts')){if(body.proofId){proofs.find(p=>p.id===body.proofId).status='matched';}receipts.push({...body,id:'receipt-'+(receipts.length+1)});invoices[0].receivedMinor+=body.amountMinor;return {};}
   return {invoices:[...invoices],receipts:[...receipts],proofEnabled:true,proofs:[...proofs],quote:invoices.length?null:quote};
 };
-export default function AnnualPaymentsFixture({owner=false,journey=false,setupJourney=false}){
+export default function AnnualPaymentsFixture({owner=false,journey=false,setupJourney=false,scenario}){
   const [role,setRole]=useState('owner'),[,refresh]=useState(0);
   if(setupJourney){
     return <><nav aria-label="Test journey">
@@ -56,9 +56,16 @@ export default function AnnualPaymentsFixture({owner=false,journey=false,setupJo
         data={{mode:'annual_sandbox',status:paid?'active':'payment_pending',proofEnabled:true,proofs,invoices,receipts}}/>:
         <AnnualPaymentRegister workspaces={[workspace]} market="BN" request={request}/>}</>;
   }
-  if(owner){return <ManagementSubscriptionView data={{mode:'annual_sandbox',status:'active',paidThrough:'2027-12-04',
-    invoices:[{id:'invoice-demo',issuer:'Sample issuer',collector:'Sample agent',invoiceRef:'TEST-INV-1',currency:'BND',quantity:1,
-      baseMinor:12345,surchargeMinor:0,totalMinor:12345,receivedMinor:12345,periodStart:'2026-12-04',periodEnd:'2027-12-04'}],
-    receipts:[{id:'receipt-demo',invoiceId:'invoice-demo',amountMinor:12345,settledOn:'2026-12-04'}]}}/>;}
+  if(owner){
+    const pricing = {currency:'BND',baseMinor:12345,surchargeMinor:0,rateBps:0,thresholdMinor:null};
+    if (scenario==='lk-above' || scenario==='lk-at-threshold') {
+      Object.assign(pricing,{currency:'LKR',baseMinor:1800000,surchargeMinor:scenario==='lk-above'?120000:0,rateBps:200,thresholdMinor:2500000});
+    }
+    const totalMinor=pricing.baseMinor+pricing.surchargeMinor;
+    return <ManagementSubscriptionView data={{mode:'annual_sandbox',status:'active',paidThrough:'2027-12-04',
+      invoices:[{...pricing,id:'invoice-demo',issuer:'Sample issuer',collector:'Sample agent',invoiceRef:'TEST-INV-1',quantity:1,
+        totalMinor,receivedMinor:totalMinor,periodStart:'2026-12-04',periodEnd:'2027-12-04'}],
+      receipts:[{id:'receipt-demo',invoiceId:'invoice-demo',amountMinor:totalMinor,settledOn:'2026-12-04'}]}}/>;
+  }
   return <AnnualPaymentRegister workspaces={[workspace]} market="BN" request={request}/>;
 }

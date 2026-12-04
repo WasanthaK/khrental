@@ -133,7 +133,11 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest
       {data.invoices.map(i=><article key={i.id} className="space-y-2 rounded-xl border p-5">
         <h2 className="text-xl font-semibold">Invoice {i.invoiceRef}</h2><p>{i.issuer} · Collected by {i.collector}</p>
         <p>Annual base for {i.quantity} {i.quantity===1?'dwelling':'dwellings'} · {formatMinor(i.baseMinor,i.currency,'code')}</p>
-        <p>Annual rent surcharge · {formatMinor(i.surchargeMinor,i.currency,'code')}</p>
+        {i.rateBps > 0 && Number.isInteger(i.thresholdMinor) ? (
+          <p>{i.rateBps / 100}% on the portion of each dwelling’s agreed monthly rent above {formatMinor(i.thresholdMinor,i.currency,'code')}, for 12 months · <strong>{formatMinor(i.surchargeMinor,i.currency,'code')}</strong></p>
+        ) : i.surchargeMinor === 0 ? <p>No additional fee based on rent.</p> : (
+          <p>Additional fee based on rent · {formatMinor(i.surchargeMinor,i.currency,'code')}</p>
+        )}
         <p className="font-semibold">Invoice total {formatMinor(i.totalMinor,i.currency,'code')}</p>
         <p>Balance due {formatMinor(i.totalMinor-i.receivedMinor,i.currency,'code')}</p>
         <p>{i.periodStart} to {i.periodEnd} (end date exclusive)</p>

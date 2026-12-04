@@ -94,7 +94,8 @@ export async function verifyAnnualPayments(pool,store,actorId) {
 
   assert.equal(journal.invoices[0].receivedMinor,12345);
   assert.equal((await ownerAnnualSummary(store,tenantId)).receipts.some(row=>'bankRef' in row),false);
-  const next=await publishAnnualPrice({...context,input:{...terms,expectedVersion:1,baseMinor:14000}});
+  const next=await publishAnnualPrice({...context,input:{...terms,expectedVersion:1,baseMinor:14000,
+    surcharge:'rent_excess',rateBps:125,thresholdMinor:30000}});
   assert.equal(next.version,2);
   assert.equal(journal.invoices[0].priceId.toLowerCase(),price.id.toLowerCase());
   const renewal=await store.locked(tenantId,q=>annualQuote(store,q,tenantId,paid,journal.invoices[0]));
@@ -105,6 +106,10 @@ export async function verifyAnnualPayments(pool,store,actorId) {
   const renewalRef='SANDBOX-INV-2';
   const renewalInvoice=await recordAnnualInvoice({...context,input:{...issue,...renewal,requestId:randomUUID(),
     invoiceRef:renewalRef,documentRef:'sandbox-issued-record-2'}});
+  const ownerInvoices=(await ownerAnnualSummary(store,tenantId)).invoices;
+  const feesByInvoice=Object.fromEntries(ownerInvoices.map(row=>[row.invoiceRef,[row.rateBps,row.thresholdMinor]]));
+  assert.deepEqual(feesByInvoice,{[issue.invoiceRef]:[0,null],[renewalRef]:[125,30000]});
+  console.log('PASS: owner annual invoices retain the fee rate and threshold of their issued price version');
   const [{today}]=await store.read('SELECT CONVERT(char(10),SYSUTCDATETIME(),23) AS today');
   const unlinked=await verifyAnnualReceipt({...context,input:{...proof,invoiceId:renewalInvoice.id,invoiceRef:renewalRef,
     bankRef:'BN-RENEWAL-CREDIT',proofId:null,settledOn:today}});

@@ -40,10 +40,12 @@ const invoiceFields=`SELECT i.id,i.tenant_id AS tenantId,i.market,i.currency,i.i
   i.receiving_account_ref AS accountRef,i.invoice_reference AS invoiceRef,i.document_ref AS documentRef,
   JSON_VALUE(i.quote_json,'$.destinationId') AS destinationId,
   i.price_id AS priceId,i.base_minor AS baseMinor,i.surcharge_minor AS surchargeMinor,
+  price.rate_bps AS rateBps,price.threshold_minor AS thresholdMinor,
   i.quantity,i.total_minor AS totalMinor,CONVERT(char(10),i.period_start,23) AS periodStart,
   CONVERT(char(10),i.period_end,23) AS periodEnd,i.recorded_at AS recordedAt,
   i.recorded_by AS recordedBy,COALESCE(p.received,0) AS receivedMinor
   FROM dbo.management_sandbox_annual_invoices i
+  JOIN dbo.management_sandbox_annual_prices price ON price.id=i.price_id
   OUTER APPLY (SELECT SUM(r.amount_minor) AS received FROM dbo.management_sandbox_annual_receipts r WHERE r.invoice_id=i.id) p`;
 
 const receiptFields=`SELECT r.id,i.id AS invoiceId,i.invoice_reference AS invoiceRef,r.bank_reference AS bankRef,
@@ -71,8 +73,8 @@ export function ownerAnnualSummary(store,tenantId) {
     const paidThrough=account.paid_through;
 
     return {mode:'annual_sandbox',status:entitlement(account).state,paidThrough,proofEnabled,proofs,
-      invoices:invoices.map(({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})=>
-        ({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})),
+      invoices:invoices.map(({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,rateBps,thresholdMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})=>
+        ({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,rateBps,thresholdMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})),
       receipts:receipts.map(({id,invoiceId,amountMinor,settledOn})=>({id,invoiceId,amountMinor,settledOn}))};
   });
 }
