@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {dwellingRentLines} from '../src/api/managementBilling/localMarketFee.js';
 import {annualQuote,publishAnnualPrice,verifyAnnualReceipt} from '../src/api/managementBilling/annualPayments.js';
 
 const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -51,4 +52,11 @@ test('a workspace administrator cannot read another workspace register or verify
       assert.equal(response.status,403);
     }
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('legacy Sri Lanka agreements retain their local currency fallback and Brunei requires a BND rent basis',()=>{
+  const inventory=[{key:'property:'+id,propertyId:id}];
+  const agreements=[{propertyid:id,rentamount:'100.00',terms:{currency:''}}];
+  assert.equal(dwellingRentLines(inventory,agreements,'LKR')[0].monthlyRentMinor,10000);
+  assert.throws(()=>dwellingRentLines(inventory,agreements,'BND'),{code:'BILLING_AGREED_RENT_UNCONFIRMED'});
 });

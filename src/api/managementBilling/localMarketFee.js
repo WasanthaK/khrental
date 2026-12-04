@@ -6,7 +6,7 @@ const rentProblem=currency=>problem(409,'BILLING_AGREED_RENT_UNCONFIRMED',`Confi
 
 function agreedRentMinor(agreement,currency) {
   const terms=parseAgreementTerms(agreement.terms);
-  if ((terms.currency??'LKR')!==currency) {throw rentProblem(currency);}
+  if ((terms.currency||'LKR')!==currency) {throw rentProblem(currency);}
   // Preserve the established agreement fallback when the legacy rent column is zero.
   const contractRent=terms.monthlyRent ?? terms.monthlyrent;
   const rent=agreement.rentamount==null || (Number(agreement.rentamount)===0 && contractRent!=null)
