@@ -25,6 +25,12 @@ const checkoutLinesMatch=async(stripe,sessionId,priceId,quantity)=>{
   return Array.isArray(lines?.data)&&lines.has_more===false&&lines.data.length===1&&
     objectId(lines.data[0]?.price)===priceId&&lines.data[0]?.quantity===quantity;
 };
+const fixedBndCheckout={currency:'bnd',adaptive_pricing:{enabled:false}};
+const assertBndSession=session=>{
+  if(session.currency!=='bnd'||session.adaptive_pricing?.enabled!==false){
+    throw problem(409,'BILLING_CHECKOUT_REVIEW_CHANGED','This Stripe checkout does not use the reviewed BND price. Review the workspace billing settings before continuing.');
+  }
+};
 // Exposed for the same process-interruption harness used by other recovery types.
 export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=billingClock})=>{
   const recoveryBinding=async job=>{
@@ -37,6 +43,7 @@ export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=
   };
   const checkoutSession=async(intent,sessionId,customerId)=>{
     const session=await stripe.request('GET',`/v1/checkout/sessions/${sessionId}`);
+    if(intent.currency==='bnd'){assertBndSession(session);}
     if(session.id!==sessionId||session.livemode!==false||session.mode!=='subscription'||objectId(session.customer)!==customerId||
       !await checkoutLinesMatch(stripe,sessionId,intent.priceId,intent.inventory.length)){
       throw problem(409,'BILLING_CHECKOUT_MISMATCH','Checkout ownership or inventory needs reconciliation.');
@@ -46,6 +53,9 @@ export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=
   const recoverCheckout=async({job,step})=>{
     const {intent,tenant_id:tenantId,id}=job;const account=await recoveryBinding(job);
     const restart=job.kind==='reactivation';
+    if(account.market==='BN'&&intent.currency!=='bnd'){
+      throw problem(409,'BILLING_CHECKOUT_REVIEW_CHANGED','Review the Brunei price in BND before starting checkout.');
+    }
     const key=`quixo:${tenantId}:${id}`;
     let customerId=intent.customerId;
     if(intent.existingSessionId){await checkoutSession(intent,intent.existingSessionId,customerId);return {sessionId:intent.existingSessionId,customerId};}
@@ -65,6 +75,7 @@ export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=
     }
     const metadata={quixo_operation:id,quixo_tenant:tenantId,inventory_hash:intent.inventoryHash};
     const body={mode:'subscription',customer:customerId,line_items:[{price:intent.priceId,quantity:intent.inventory.length}],
+      ...(intent.currency==='bnd'?fixedBndCheckout:{}),
       integration_identifier:'quixo_homes_management_xmptkrva',metadata,
       success_url:`${intent.origin}/dashboard/subscription?checkout=returned`,cancel_url:`${intent.origin}/dashboard/subscription?checkout=cancelled`,
       automatic_tax:{enabled:false},allow_promotion_codes:false,
@@ -119,14 +130,15 @@ export const createProviderRecoveryHandlers=({store,stripe,requireAccount,clock=
     if(hash(await store.inventory(job.tenant_id,undefined,{includePending:true}))!==intent.preview.inventoryHash||account.quantity!==intent.preview.from){
       throw problem(409,'BILLING_PREVIEW_STALE','Inventory or subscription changed. Request a new preview.');
     }
-    let invoice={nextInvoiceTotalMinor:null,currency:'usd'};
+    const currency=intent.currency||'usd';
+    let invoice={nextInvoiceTotalMinor:null,currency};
     if(intent.preview.to>intent.preview.from){
       invoice=await step('preview_invoice',{input:{customer:intent.customerId,subscription:intent._subscriptionId,
         subscription_details:{items:[{id:intent.itemId,quantity:intent.preview.to}],proration_behavior:'create_prorations',proration_date:intent.preview.prorationDate}},
       key:`quixo:${job.tenant_id}:${job.id}`,read:async()=>({confirmed:false}),
       write:(input,stepKey)=>stripe.request('POST','/v1/invoices/create_preview',input,stepKey),
       confirmResponse:async value=>{
-        if(value.livemode!==false||objectId(value.customer)!==intent.customerId||!Number.isSafeInteger(value.total)||value.currency!=='usd'){
+        if(value.livemode!==false||objectId(value.customer)!==intent.customerId||!Number.isSafeInteger(value.total)||value.currency!==currency){
           throw problem(409,'BILLING_PREVIEW_MISMATCH','The provider preview needs review.');
         }
         return {confirmed:true,result:{nextInvoiceTotalMinor:value.total,currency:value.currency}};
@@ -151,11 +163,12 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
   };
   const price=async (id,rules,versionId)=>{
     const result=await stripe.request('GET',`/v1/prices/${id}`);
+    const localMarket={lkr:'LK',bnd:'BN'}[result.currency];
     if(!result.active || result.livemode!==false || objectId(result.product)!==BILLING_PRODUCT || result.type!=='recurring' ||
       result.billing_scheme!=='per_unit' || result.recurring?.interval!=='month' || result.recurring.interval_count!==1 ||
       result.recurring.usage_type!=='licensed' || result.recurring.trial_period_days || result.currency!==(rules?.billingCurrency || 'USD').toLowerCase() ||
       (rules && result.unit_amount!==rules.baseFeeMinor) ||
-      (result.currency==='lkr' && (rules?.market!=='LK' || !versionId || result.metadata?.pricing_version?.toLowerCase()!==versionId.toLowerCase() || result.metadata?.market!=='LK')) ||
+      (localMarket && (!versionId || rules?.market!==localMarket || result.metadata?.pricing_version?.toLowerCase()!==versionId.toLowerCase() || result.metadata?.market!==localMarket)) ||
       !Number.isSafeInteger(result.unit_amount) || result.unit_amount<1 || result.transform_quantity)
       {throw problem(409,'BILLING_PRICE_MISMATCH','The selected sandbox price does not match the approved monthly contract.');}
     return result;
@@ -166,7 +179,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       {id:account.pricing_version_id,market:account.market,price:account.stripe_price_id});
     return version;
   };
-  const checkoutPrice=async (account,q=store.read)=>{
+  const assignedPrice=async (account,q=store.read)=>{
     if(!account.pricing_version_id){return price(account.stripe_price_id);}
     const version=await publishedWorkspacePrice(account,q);
     if(!version){throw problem(409,'BILLING_PRICE_MISMATCH','The workspace price version could not be verified.');}
@@ -175,6 +188,13 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       throw problem(409,'BILLING_LOCAL_INVOICE_SCOPE','Select the designated sandbox invoice workspace for LKR checkout.');
     }
     return price(account.stripe_price_id,rules,account.pricing_version_id);
+  };
+  const checkoutPrice=async(account,q)=>{
+    const selected=await assignedPrice(account,q);
+    if(account.market==='BN'&&selected.currency!=='bnd'){
+      throw problem(409,'BILLING_PRICE_MISMATCH','A platform administrator must assign a published BND price before Brunei checkout.');
+    }
+    return selected;
   };
   const saveProjection=async(q,tenantId,projection)=>{
     await q(`UPDATE dbo.management_billing_accounts SET subscription_status=@subscription_status,stripe_item_id=@stripe_item_id,
@@ -305,14 +325,17 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       reactivationAvailable:Boolean(account?.market==='LK' && store.recoveryEnabled?.() && endedSubscription(account.subscription_status) && !account.risk_hold && entitlement(account,clock.now()).state!=='complimentary'),
       liveChargingEnabled:false,applicationEnforcementEnabled:false};
   };
-  const runCommand=async({tenantId,id,kind,payload,actorId,action})=>{
+  const runCommand=async({tenantId,id,kind,payload,actorId,action,replay})=>{
     await stripe.assertAccount();
     await requireAccount(tenantId);
     const started=await store.beginCommand({tenantId,id,kind,payload,actorId});
     try {return await store.locked(tenantId,async q=>{
       await store.assertActor(q,tenantId,actorId);
       const command=(await q('SELECT * FROM dbo.management_billing_commands WHERE id=@id',{id}))[0];
-      if(command.status==='completed') {return JSON.parse(command.result_json);}
+      if(command.status==='completed') {
+        const saved=JSON.parse(command.result_json);
+        return replay?replay(q,saved):saved;
+      }
       if(command.status==='failed') {const failure=JSON.parse(command.result_json);throw problem(failure.status,failure.code,failure.error);}
       const account=await requireAccount(tenantId,q);
       const binding=JSON.parse(command.payload_json)._subscriptionId;
@@ -336,8 +359,10 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       throw error;
     }
   };
-  const verifyBruneiOpenCheckout=async(account,sessionId,inventory)=>{
-    if(account.market==='BN'&&!await checkoutLinesMatch(stripe,sessionId,account.stripe_price_id,inventory.length)){
+  const verifyBruneiOpenCheckout=async(account,session,inventory)=>{
+    if(account.market!=='BN'){return;}
+    assertBndSession(session);
+    if(!await checkoutLinesMatch(stripe,session.id,account.stripe_price_id,inventory.length)){
       throw problem(409,'BILLING_CHECKOUT_REVIEW_CHANGED','An earlier Stripe checkout has different billing details. Once it expires, review your total again to continue.');
     }
   };
@@ -348,7 +373,13 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
     const inventory=await store.inventory(tenantId,undefined,{includePending:true});
     if(!inventory.length || hash(inventory)!==inventoryHash) {throw problem(409,'BILLING_INVENTORY_CHANGED','Reload the dwelling preview before continuing.');}
     await checkoutPrice(current);
-    return runCommand({tenantId,id,actorId,kind:'checkout',payload:{inventoryHash},action:async(q,account,key)=>{
+    return runCommand({tenantId,id,actorId,kind:'checkout',payload:{inventoryHash},replay:async(q,saved)=>{
+      if(current.market!=='BN'){return saved;}
+      const account=await requireAccount(tenantId,q);
+      const session=await checkoutSession({currency:'bnd',priceId:account.stripe_price_id,inventory},saved.sessionId,account.stripe_customer_id);
+      if(session.status!=='open'){throw problem(409,'BILLING_REVIEW_EXPIRED','Refresh the subscription before continuing.');}
+      return {...saved,url:safeUrl(session.url,'checkout.stripe.com')};
+    },action:async(q,account,key)=>{
       const items=await store.inventory(tenantId,q,{includePending:true});
       if(hash(items)!==inventoryHash) {throw problem(409,'BILLING_INVENTORY_CHANGED','Inventory changed during checkout.');}
       account=await reconcileLocked(q,account);
@@ -359,7 +390,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
         const saved=JSON.parse(command.result_json);
         const session=await stripe.request('GET',`/v1/checkout/sessions/${saved.sessionId}`);
         if(session.status==='open'){
-          await verifyBruneiOpenCheckout(account,saved.sessionId,items);
+          await verifyBruneiOpenCheckout(account,session,items);
           return {...saved,url:safeUrl(session.url,'checkout.stripe.com')};
         }
       }
@@ -370,11 +401,13 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       }
       const session=await stripe.request('POST','/v1/checkout/sessions',{
         mode:'subscription',customer:account.stripe_customer_id,line_items:[{price:account.stripe_price_id,quantity:items.length}],
+        ...(account.market==='BN'?fixedBndCheckout:{}),
         integration_identifier:'quixo_homes_management_xmptkrva',
         success_url:`${origin}/dashboard/subscription?checkout=returned`,cancel_url:`${origin}/dashboard/subscription?checkout=cancelled`,
         automatic_tax:{enabled:false},allow_promotion_codes:false,
         custom_text:{submit:{message:'Sandbox test only. Monthly management subscription, no trial. Rent and deposits are separate.'}}
       },`${key}:checkout`);
+      if(account.market==='BN'){assertBndSession(session);}
       await q('UPDATE dbo.management_billing_accounts SET inventory_json=@inventory WHERE tenant_id=@tenantId',{tenantId,inventory:JSON.stringify(items)});
       return {sessionId:session.id,url:safeUrl(session.url,'checkout.stripe.com')};
     }});
@@ -390,6 +423,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
     if(kind==='checkout'){
       const saved=(await store.read('SELECT intent_json FROM dbo.management_billing_recovery WHERE command_id=@id',{id:args.id}))[0];
       const intent=JSON.parse(saved.intent_json),account=await requireAccount(args.tenantId);
+      if(account.market==='BN'&&intent.currency!=='bnd'){throw problem(409,'BILLING_CHECKOUT_REVIEW_CHANGED','Review the workspace price in BND before continuing.');}
       if(hash(await store.inventory(args.tenantId,undefined,{includePending:true}))!==intent.inventoryHash){
         throw problem(409,'BILLING_INVENTORY_CHANGED','Checkout inventory changed. Review the existing checkout before continuing.');
       }
@@ -420,12 +454,12 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
       if(session.status==='complete'){throw problem(409,'BILLING_CHECKOUT_PENDING','Refresh subscription status before starting another checkout.');}
       if(session.status==='open'){
         if(existingSessionId&&existingSessionId!==session.id){throw problem(409,'BILLING_CHECKOUT_MISMATCH','Multiple open checkouts need review.');}
-        await verifyBruneiOpenCheckout(account,saved.sessionId,inventory);
+        await verifyBruneiOpenCheckout(account,session,inventory);
         existingSessionId=session.id;
       }
     }
-    await checkoutPrice(account,q);
-    return {origin:configuredOrigin(),priceId:account.stripe_price_id,inventory,existingSessionId};
+    const selected=await checkoutPrice(account,q);
+    return {origin:configuredOrigin(),priceId:account.stripe_price_id,inventory,existingSessionId,...(account.market==='BN'?{currency:selected.currency}:{})};
   },legacyCheckout);
   const portal=async args=>journalCommand(args,'portal',{},async(_q,account)=>{
     if(!account.stripe_customer_id){throw problem(409,'BILLING_CUSTOMER_REQUIRED','Start checkout before opening billing management.');}
@@ -436,7 +470,8 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
     const account=await reconcileLocked(q,current);
     if(entitlement(account,clock.now()).state!=='active'){throw problem(409,'BILLING_GOOD_STANDING_REQUIRED','Quantity changes require a paid subscription in good standing.');}
     const inventory=await store.inventory(args.tenantId,q,{includePending:true}),prorationDate=Math.floor(clock.now()/1000),target=inventory.length;
-    return {priceId:account.stripe_price_id,itemId:account.stripe_item_id,preview:{previewId:args.id,inventoryHash:hash(inventory),from:account.quantity,to:target,
+    const currency=account.market==='BN'?(await assignedPrice(account,q)).currency:undefined;
+    return {priceId:account.stripe_price_id,itemId:account.stripe_item_id,...(currency?{currency}:{}),preview:{previewId:args.id,inventoryHash:hash(inventory),from:account.quantity,to:target,
       prorationDate,expiresAt:new Date((prorationDate+600)*1000).toISOString(),timing:target===0?'cancel_at_renewal':target>account.quantity?'prorated_next_invoice':target<account.quantity?'next_renewal':'unchanged'}};
   },legacyQuantityPreview);
   const refresh=async tenantId=>{
@@ -734,7 +769,7 @@ export const createBillingService = ({store,stripe,env=process.env,clock=billing
     },key);}
     return {previewId:id,inventoryHash:hash(inventory),from:account.quantity,to:target,
       prorationDate,expiresAt:new Date((prorationDate+600)*1000).toISOString(),
-      nextInvoiceTotalMinor:invoice?.total ?? null,currency:invoice?.currency || 'usd',
+      nextInvoiceTotalMinor:invoice?.total ?? null,currency:invoice?.currency || (account.market==='BN'?(await assignedPrice(account,q)).currency:'usd'),
       timing:target===0?'cancel_at_renewal':target>account.quantity?'prorated_next_invoice':target<account.quantity?'next_renewal':'unchanged'};
   }});
   const applyQuantityLocked=async(q,{tenantId,id,account,key,resuming,preview,inventory})=>{

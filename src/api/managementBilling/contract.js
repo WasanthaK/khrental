@@ -31,7 +31,8 @@ export const parsePricing = input => {
     {throw problem(400,'BILLING_FIELDS_INVALID','Submit the complete pricing rule without additional fields.');}
   if (!input || !['LK','BN'].includes(input.market))
     {throw problem(400, 'BILLING_MARKET_INVALID', 'Select Sri Lanka or Brunei.');}
-  if ((!localRate && input.billingCurrency !== 'USD') || input.rentCurrency !== ({LK:'LKR',BN:'BND'})[input.market])
+  const bruneiRate=input.market==='BN' && input.billingCurrency==='BND';
+  if ((!localRate && !bruneiRate && input.billingCurrency !== 'USD') || input.rentCurrency !== ({LK:'LKR',BN:'BND'})[input.market])
     {throw problem(400, 'BILLING_CURRENCY_INVALID', 'Select a supported billing and rent currency for this market.');}
   if (localRate) {
     if (input.excessPolicy !== 'agreed_rent_excess' || input.includedRentMinor === null)

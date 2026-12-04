@@ -42,7 +42,7 @@ function Fixture(){
     const quantity=scenario==='bn-empty'?0:2;
     Object.assign(data,{mode:'sandbox',market:'BN',status:'pending',billedQuantity:0,pendingQuantity:null,paidThrough:null,
       inventoryQuantity:quantity?1:0,inventory:quantity?data.inventory:[],proposedInventoryQuantity:quantity,inventoryHash:'b'.repeat(64),
-      checkoutQuote:scenario==='bn-unpriced'&&!notice?null:{currency:'USD',perDwellingMinor:725,quantity,totalMinor:725*quantity}});
+      checkoutQuote:scenario==='bn-unpriced'&&!notice?null:{currency:'BND',perDwellingMinor:1000,quantity,totalMinor:1000*quantity}});
     if(scenario==='bn-resume'||scenario==='bn-stale'){
       data.pendingOperation={kind:'checkout',id:'previous-checkout',payload:{inventoryHash:scenario==='bn-resume'?data.inventoryHash:'previous-inventory'}};
     }
@@ -111,7 +111,7 @@ function Fixture(){
   onSave={()=>setNotice(`Fixture access saved: ${compMode}`)} onReload={()=>{}}/></>;}
  return <ManagementPricingView form={form} setForm={setForm} quantity={quantity} setQuantity={setQuantity} preview={preview} notice={notice} ready
   versions={[{id:'fixture',market:'LK',version:1,status:'draft',rules:{baseFeeMinor:500,includedRentMinor:null,rentCurrency:'LKR',effectiveAt:null}}]}
-  onPreview={()=>setPreview({quantity:Number(quantity),monthlyBaseMinor:Math.round(Number(form.baseFee)*100)*Number(quantity),currency:'USD',ready:false})}
+  onPreview={()=>setPreview({quantity:Number(quantity),monthlyBaseMinor:Math.round(Number(form.baseFee)*100)*Number(quantity),currency:form.billingCurrency,ready:false})}
   onSave={e=>{e.preventDefault();setNotice('Fixture draft saved.');}} onPublish={()=>setNotice('Fixture publication selected.')} onReload={()=>{}}/>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);

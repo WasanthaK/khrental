@@ -88,7 +88,9 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   router.post('/admin/pricing',globalAdmin,wrap(async(req,res)=>{
     exact(req.body,['rules','expectedVersion']);
     if(!Number.isInteger(req.body.expectedVersion)||req.body.expectedVersion<0) {throw problem(400,'BILLING_VERSION_INVALID','The current pricing version is required.');}
-    send(res,await store.savePricing({rules:parsePricing(req.body.rules),expectedVersion:req.body.expectedVersion,actorId:req.user.id}));
+    const rules=parsePricing(req.body.rules);
+    if(rules.market==='BN'&&rules.billingCurrency!=='BND'){throw problem(400,'BILLING_CURRENCY_INVALID','Enter the Brunei monthly fee in BND.');}
+    send(res,await store.savePricing({rules,expectedVersion:req.body.expectedVersion,actorId:req.user.id}));
   }));
   router.post('/admin/pricing/:id/publish-sandbox',globalAdmin,wrap(async(req,res)=>{
     exact(req.body,[]);const id=identifier(req.params.id);await stripe.assertAccount();
@@ -104,6 +106,7 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
         if(!record){throw problem(404,'BILLING_PRICING_NOT_FOUND','Pricing version not found.');}
         if(record.status==='sandbox_published'){return {completed:true,stripePriceId:record.stripe_price_id};}
         const rules=parsePricing(JSON.parse(record.rules_json));
+        if(rules.market==='BN'&&rules.billingCurrency!=='BND'){throw problem(409,'BILLING_CURRENCY_INVALID','Create a Brunei price in BND before publishing.');}
         if(!pricingPreview(rules,1).ready){throw problem(409,'BILLING_PRICING_INCOMPLETE','Complete the pricing decision before sandbox publication.');}
         const attempts=await q("SELECT current_hash,created_at FROM dbo.management_billing_audit WHERE resource_id=@id AND action='pricing.publication.attempt' ORDER BY created_at",{id});
         if(attempts.some(row=>row.current_hash!==hash(rules))){throw problem(409,'BILLING_RECOVERY_INTENT_CHANGED','The saved publication terms changed.');}
@@ -155,8 +158,9 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
       if(record.status==='sandbox_published') {return {id,stripePriceId:record.stripe_price_id};}
       const rules=parsePricing(JSON.parse(record.rules_json));
       if(!pricingPreview(rules,1).ready) {throw problem(409,'BILLING_PRICING_INCOMPLETE','Set the threshold, adjustment decision and effective date before sandbox publication.');}
-      if(rules.billingCurrency==='LKR'){
-        throw problem(503,'BILLING_RECOVERY_REQUIRED','Sandbox LKR publication requires recoverable price publication.');
+      if(rules.market==='BN'&&rules.billingCurrency!=='BND'){throw problem(409,'BILLING_CURRENCY_INVALID','Create a Brunei price in BND before publishing.');}
+      if(rules.billingCurrency!=='USD'){
+        throw problem(503,'BILLING_RECOVERY_REQUIRED','Local currency publication requires recoverable price publication.');
       }
       const prices=await stripe.request('GET','/v1/prices',{product:BILLING_PRODUCT,active:true,limit:100});
       let selected=prices.data.find(p=>p.currency==='usd' && p.unit_amount===rules.baseFeeMinor && p.billing_scheme==='per_unit' &&

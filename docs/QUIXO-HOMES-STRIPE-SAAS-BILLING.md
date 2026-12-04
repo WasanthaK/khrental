@@ -209,7 +209,7 @@ This section supersedes the earlier fixed-USD-5/no-app-side-pricing-edit restric
 - Premium/paid-prominence listings are **out of initial scope**.
 - Rental seekers browse freely, choose **Express your interest**, then register/sign in and continue with that property. Do not require registration just to browse.
 - Owner signup leads to adding/managing property and the governed paid subscription flow, rather than a separate pay-to-list product.
-- For an individual owner in the Brunei sandbox, show the monthly subscription fee per dwelling, the dwelling count and the first month’s total in the assigned billing currency before Stripe. Use the price bound to that workspace at enrollment. The owner can continue without answering a withholding-tax question. Business-payer tax treatment and Brunei live pricing require separate decisions.
+- On 4 December 2026 the owner set the Brunei monthly management fee at **BND 10 per dwelling**, editable in Global Admin. Publish a versioned monthly Stripe price denominated in BND. For new Brunei enrollment, use the effective BND version and bind it to the workspace. Show its exact per-dwelling fee, count and first-month total in BND on the owner review. Brunei Checkout must open in BND even when the owner is travelling. Disable automatic currency conversion for that session. Historical subscriptions retain their agreed price. Annual pricing, business-payer tax treatment and live activation are separate decisions.
 
 ### Required Global Admin settings
 
