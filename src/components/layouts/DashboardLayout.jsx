@@ -67,7 +67,7 @@ const DashboardLayout = () => {
       return;
     }
 
-    if (!['/dashboard/tenant-admin','/dashboard/management-pricing'].includes(location.pathname)) {
+    if (!['/dashboard/tenant-admin','/dashboard/management-pricing','/dashboard/payment-methods','/dashboard/payment-register'].includes(location.pathname)) {
       navigate('/dashboard/tenant-admin', { replace: true });
     }
   }, [hasTenantAccess, isPlatformAdmin, platformAdminLoading, location.pathname, navigate]);
@@ -111,7 +111,7 @@ const DashboardLayout = () => {
     }
   };
 
-  const SidebarContent = () => (
+  const SidebarContent = ({navLabel}) => (
     <div className="relative flex h-full flex-col">
       <div className="border-b border-white/10 p-4 sm:p-5">
         <p className="text-[11px] uppercase tracking-[0.28em] text-sky-200">Workspace</p>
@@ -152,7 +152,7 @@ const DashboardLayout = () => {
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 py-3 sm:px-3 sm:py-4">
-        <nav className="space-y-1">
+        <nav aria-label={navLabel} className="space-y-1">
           {isPropertyEnquiriesEnabled() && isPublicSeekerLandingEnabled() && <NavLink to="/seeker?purpose=rental" className={getNavLinkClass}>Find a place</NavLink>}
           {showTenantWorkspace && (
             <NavLink to="/dashboard" end className={getNavLinkClass}>
@@ -265,13 +265,20 @@ const DashboardLayout = () => {
             </NavLink>
           )}
 
+          {showSettings && <div className="border-t border-white/15 pt-2">
+            <p className="px-3 py-1 text-xs font-semibold text-sky-200">Owner billing</p>
+            <NavLink to="/dashboard/subscription" className={getNavLinkClass}>Management subscription</NavLink>
+            {isAdministrator(subject) && <NavLink to="/dashboard/payment-proofs" className={getNavLinkClass}>Bank transfer &amp; payment proof</NavLink>}
+          </div>}
+          {isPlatformAdmin && <p className="border-t border-white/15 px-3 pt-3 text-xs font-semibold text-sky-200">Global Admin</p>}
           {isPlatformAdmin && (
             <NavLink to="/dashboard/tenant-admin" className={getNavLinkClass}>
               Platform Admin
             </NavLink>
           )}
           {isPlatformAdmin && <NavLink to="/dashboard/management-pricing" className={getNavLinkClass}>Management pricing</NavLink>}
-          {showSettings && <NavLink to="/dashboard/subscription" className={getNavLinkClass}>Management subscription</NavLink>}
+          {isPlatformAdmin && <NavLink to="/dashboard/payment-methods" className={getNavLinkClass}>Bank accounts &amp; payment QR</NavLink>}
+          {isPlatformAdmin && <NavLink to="/dashboard/payment-register" className={getNavLinkClass}>Payment register &amp; proof review</NavLink>}
         </nav>
       </div>
     </div>
@@ -286,7 +293,7 @@ const DashboardLayout = () => {
           <button
             onClick={() => setSidebarOpen(true)}
             className="rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-sm focus:outline-none focus:ring-4 focus:ring-blue-100"
-            aria-label="Open navigation"
+            aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="mobile-workspace-navigation"
           >
             <Bars3Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
           </button>
@@ -300,7 +307,7 @@ const DashboardLayout = () => {
           />
         )}
 
-        <div className={`fixed inset-y-0 left-0 z-50 w-72 transform overflow-hidden bg-gradient-to-b from-slate-950 via-sky-950 to-blue-900 text-white transition-transform duration-300 ease-in-out lg:hidden ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div id="mobile-workspace-navigation" aria-hidden={!sidebarOpen} className={`fixed inset-y-0 left-0 z-50 w-72 transform overflow-hidden bg-gradient-to-b from-slate-950 via-sky-950 to-blue-900 text-white transition-transform duration-300 ease-in-out lg:hidden ${sidebarOpen ? 'visible translate-x-0' : 'invisible pointer-events-none -translate-x-full'}`}>
           <div className="absolute right-0 top-0 p-1 sm:p-2">
             <button
               onClick={() => setSidebarOpen(false)}
@@ -311,12 +318,12 @@ const DashboardLayout = () => {
             </button>
           </div>
           <div className="h-full overflow-hidden">
-            <SidebarContent />
+            <SidebarContent navLabel="Mobile workspace menu" />
           </div>
         </div>
 
         <div className="relative hidden h-screen w-72 flex-shrink-0 overflow-hidden bg-gradient-to-b from-slate-950 via-sky-950 to-blue-900 text-white shadow-2xl shadow-sky-950/10 lg:block">
-          <SidebarContent />
+          <SidebarContent navLabel="Workspace menu" />
         </div>
 
         <div className="w-full flex-1 overflow-auto lg:w-auto">

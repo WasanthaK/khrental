@@ -54,6 +54,7 @@ function AnnualPrice({market,request}) {
         <p>The invoice uses the agreed monthly rent for each dwelling when issued. The annual surcharge is 12 times the monthly surcharge. A vacant dwelling pays the base fee.</p></>}
       {input('Invoice issuer','issuer',{defaultValue:price?.issuer})}
       {input('Local collection agent','collector',{defaultValue:price?.collector})}
+      <p className="text-sm">The receiving reference below is used until you configure <a href="/dashboard/payment-methods" className="underline">bank accounts and payment QR</a> for this market.</p>
       {input('Sandbox receiving account reference','accountRef',{defaultValue:price?.accountRef,maxLength:80,placeholder:'e.g. BN-TEST-ACCOUNT'})}
       <div className="flex flex-wrap gap-4"><button className={action} disabled={busy}>Publish annual sandbox price</button><button type="button" disabled={busy} onClick={()=>setEdit(false)}>Cancel</button></div>
     </form>}
@@ -181,6 +182,7 @@ export default function AnnualPaymentRegister({workspaces=[],market,request=requ
   return <section className="space-y-5">
     <h2 className="text-2xl font-semibold">Annual bank transfers</h2>
     <p>Sandbox only. Use test invoices and bank statement references. No money should be transferred.</p>
+    <a href="/dashboard/payment-methods" className="inline-block py-2 font-semibold text-teal-900 underline">Set up bank accounts and payment QR</a>
     <div className="flex gap-4">{[['register','Payment register'],['price','Annual price']].map(([id,title])=><button key={id} aria-pressed={area===id} className={'min-h-11 rounded-lg border px-4 '+(area===id?'bg-slate-900 text-white':'bg-white')} onClick={()=>setArea(id)}>{title}</button>)}</div>
     {area==='price'?<><label className="block font-medium">Pricing market<select className={field} value={priceMarket} onChange={e=>setPriceMarket(e.target.value)}><option value="LK">Sri Lanka · LKR</option><option value="BN">Brunei · BND</option></select></label><AnnualPrice key={priceMarket} market={priceMarket} request={request}/></>:<>
       <section className={box}><div className="flex flex-wrap items-center justify-between gap-2">

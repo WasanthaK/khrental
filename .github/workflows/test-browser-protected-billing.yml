@@ -45,6 +45,10 @@ on:
       - 'src/pages/AgreementDetails.jsx'
       - 'src/pages/AgreementTemplateForm.jsx'
       - 'scripts/verify-management-billing-browser.mjs'
+      - 'scripts/verify-annual-payment-menus.mjs'
+      - 'src/components/layouts/DashboardLayout.jsx'
+      - 'src/components/admin/AnnualBankSetup.jsx'
+      - 'src/components/invoices/AnnualPaymentInstructions.jsx'
       - '.github/workflows/test-browser-protected-billing.yml'
   workflow_dispatch:
 
@@ -70,6 +74,8 @@ jobs:
         env:
           BILLING_SCREENSHOT_DIR: management-billing-screens
         run: node scripts/verify-management-billing-browser.mjs
+      - name: Owner and Global Admin payment menus on mobile and desktop
+        run: node scripts/verify-annual-payment-menus.mjs
       - name: Future contract layout and move-in screen
         run: node scripts/test-r5-layout-browser.mjs
       - name: Renter detail agreement currency and protected property photographs

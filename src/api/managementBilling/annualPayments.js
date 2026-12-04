@@ -1,4 +1,5 @@
 import {checkReceiptProof,proofSchemaReady,workspaceProofs} from './annualTransferProofs.js';
+import {currentDestination,destinationSchemaReady,invoiceDestination} from './annualDestinations.js';
 import {randomUUID} from 'node:crypto';
 import {entitlement,hash,identifier,problem} from './contract.js';
 import {dwellingRentLines} from './localMarketFee.js';
@@ -37,6 +38,7 @@ function calendarDate(value) {
 
 const invoiceFields=`SELECT i.id,i.tenant_id AS tenantId,i.market,i.currency,i.issuer,i.collector,
   i.receiving_account_ref AS accountRef,i.invoice_reference AS invoiceRef,i.document_ref AS documentRef,
+  JSON_VALUE(i.quote_json,'$.destinationId') AS destinationId,
   i.price_id AS priceId,i.base_minor AS baseMinor,i.surcharge_minor AS surchargeMinor,
   i.quantity,i.total_minor AS totalMinor,CONVERT(char(10),i.period_start,23) AS periodStart,
   CONVERT(char(10),i.period_end,23) AS periodEnd,i.recorded_at AS recordedAt,
@@ -54,6 +56,11 @@ export async function annualRegister(q,tenantId) {
   const receipts=await q(receiptFields+' WHERE i.tenant_id=@tenantId ORDER BY r.verified_at DESC,r.id',{tenantId});
   const proofEnabled=await proofSchemaReady(q);
   const proofs=proofEnabled?await workspaceProofs(q,tenantId):[];
+  for (const invoice of invoices) {
+    if (invoice.receivedMinor < invoice.totalMinor && invoice.destinationId) {
+      invoice.paymentInstructions = await invoiceDestination(q,invoice);
+    }
+  }
   return {invoices,receipts,proofEnabled,proofs};
 }
 
@@ -64,8 +71,8 @@ export function ownerAnnualSummary(store,tenantId) {
     const paidThrough=account.paid_through;
 
     return {mode:'annual_sandbox',status:entitlement(account).state,paidThrough,proofEnabled,proofs,
-      invoices:invoices.map(({id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})=>
-        ({id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})),
+      invoices:invoices.map(({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})=>
+        ({paymentInstructions,id,currency,invoiceRef,issuer,collector,baseMinor,surchargeMinor,totalMinor,receivedMinor,quantity,periodStart,periodEnd})),
       receipts:receipts.map(({id,invoiceId,amountMinor,settledOn})=>({id,invoiceId,amountMinor,settledOn}))};
   });
 }
@@ -222,7 +229,9 @@ export async function annualQuote(store,q,tenantId,account,prior) {
   if(prior&&prior.quantity!==lines.length&&prior.periodEnd>dates.today){
     return null;
   }
-  const quote={periodStart:dates.periodStart,periodEnd:dates.periodEnd,priceId:price.id,priceVersion:price.version,issuer:price.issuer,collector:price.collector,accountRef:price.accountRef,
+  const configured = await destinationSchemaReady(q) ? await currentDestination(q,account.market) : null;
+  const destination = configured?.enabled ? configured : null;
+  const quote={...(destination ? {destinationId:destination.id} : {}),periodStart:dates.periodStart,periodEnd:dates.periodEnd,priceId:price.id,priceVersion:price.version,issuer:price.issuer,collector:price.collector,accountRef:destination?.accountRef || price.accountRef,
     currency,baseMinor,surchargeMinor,totalMinor:amount(baseMinor+surchargeMinor),quantity:lines.length,lines};
   return {...quote,quoteHash:hash(quote)};
 }

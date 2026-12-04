@@ -1,3 +1,4 @@
+import AnnualPaymentInstructions from '../components/invoices/AnnualPaymentInstructions';
 import AnnualTransferProof from '../components/invoices/AnnualTransferProof';
 import React,{useEffect,useRef,useState} from 'react';
 import StockImportForm from '../components/properties/StockImportForm';
@@ -107,16 +108,26 @@ function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
   </section>;
 }
 
-export const ManagementSubscriptionView=({tenantId,proofRequest,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
+export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
   const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
     &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
   const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
   const renewalDate=Number.isFinite(renewalTime)
     ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
   const reviewProps={busy,error,notice,onAction,onReload};
+  if(proofsOnly && data?.mode!=='annual_sandbox'){
+    return <section className="mx-auto max-w-2xl space-y-4 p-5">
+      <h1 className="text-3xl font-semibold">Bank transfer and payment proof</h1>
+      {loading?<p role="status">Checking annual invoices…</p>:error?<p role="alert">{error} <button className={button} onClick={onReload}>Retry</button></p>:
+        <><h2 className="text-xl font-semibold">No annual bank-transfer invoice</h2>
+          <p>For annual bank transfers, Global Admin issues an invoice for your workspace. Its payment instructions and receipt upload appear here.</p>
+          <a className="inline-block py-2 font-semibold underline" href="mailto:support@quixo.online?subject=Annual%20bank-transfer%20invoice">Contact billing about an annual invoice</a>
+          <p><a className="font-semibold underline" href="/dashboard/subscription">View management subscription</a> for monthly billing.</p></>}
+    </section>;
+  }
   if(data?.mode==='annual_sandbox'){
     return <section className="mx-auto max-w-2xl space-y-5 p-5">
-      <h1 className="text-3xl font-semibold">Annual management subscription</h1><p className="text-amber-900">Sandbox bank transfer · Do not send money.</p>
+      <h1 className="text-3xl font-semibold">{proofsOnly?'Bank transfer and payment proof':'Annual management subscription'}</h1><p className="text-amber-900">Sandbox bank transfer · Do not send money.</p>
       <p className="text-lg font-semibold">{data.status==='active'?'Management access is active':data.status==='payment_pending'?'Awaiting verified payment':'Subscription status: '+data.status.replaceAll('_',' ')}</p>
       {data.paidThrough&&<p>Paid until {new Date(data.paidThrough).toISOString().slice(0,10)} at 00:00 UTC.</p>}
       {data.invoices.map(i=><article key={i.id} className="space-y-2 rounded-xl border p-5">
@@ -126,7 +137,9 @@ export const ManagementSubscriptionView=({tenantId,proofRequest,data,loading,err
         <p className="font-semibold">Invoice total {formatMinor(i.totalMinor,i.currency,'code')}</p>
         <p>Balance due {formatMinor(i.totalMinor-i.receivedMinor,i.currency,'code')}</p>
         <p>{i.periodStart} to {i.periodEnd} (end date exclusive)</p>
+        <AnnualPaymentInstructions invoice={i}/>
         {data.receipts.filter(r=>r.invoiceId===i.id).map(r=><p className="break-words text-sm" key={r.id}>Receipt {r.id} · {formatMinor(r.amountMinor,i.currency,'code')} · {r.settledOn}</p>)}
+        {data.proofEnabled===false&&i.receivedMinor<i.totalMinor&&<p>Proof upload is awaiting database setup. Contact billing support with the invoice reference.</p>}
         {data.proofEnabled&&<AnnualTransferProof key={i.id} invoice={i} tenantId={tenantId} proofs={data.proofs.filter(p=>p.invoiceId===i.id)} onReload={onReload} request={proofRequest}/>}
       </article>)}
       {error&&<p role="alert">{error}</p>}<button className={button} onClick={onReload} disabled={loading}>Refresh payment status</button>
@@ -248,7 +261,13 @@ export const ManagementSubscriptionView=({tenantId,proofRequest,data,loading,err
   </>;
 };
 
-export default function ManagementSubscription(){
+export default function ManagementSubscription({proofsOnly=false}){
+  const {user,membership}=useAuth();
+  const tenantId=membership?.tenant_id || user?.tenant_id;
+  return <WorkspaceSubscription key={user?.id+':'+tenantId} proofsOnly={proofsOnly}/>;
+}
+
+function WorkspaceSubscription({proofsOnly}){
   const {user,membership}=useAuth();
   const tenantId=membership?.tenant_id || user?.tenant_id;
   const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[preview,setPreview]=useState(null);
@@ -292,5 +311,5 @@ export default function ManagementSubscription(){
       return context.current===scope?result:undefined;
     }catch(e){if(context.current===scope){setNotice(e.message);if(e.status>=400&&e.status<500){requests.current.delete(key);}await load();}}finally{if(context.current===scope){setBusy(false);}}
   };
-  return <ManagementSubscriptionView key={context.current} {...{tenantId,data,loading,error,busy,notice,preview,stockDraft,cessation,cessationReason,restoration,restorationReason,reactivation}} onRestorationReason={setRestorationReason} onStockDraftChange={setStockDraft} onCessationReason={setCessationReason} onReload={load} onAction={action}/>;
+  return <ManagementSubscriptionView proofsOnly={proofsOnly} key={context.current} {...{tenantId,data,loading,error,busy,notice,preview,stockDraft,cessation,cessationReason,restoration,restorationReason,reactivation}} onRestorationReason={setRestorationReason} onStockDraftChange={setStockDraft} onCessationReason={setCessationReason} onReload={load} onAction={action}/>;
 }

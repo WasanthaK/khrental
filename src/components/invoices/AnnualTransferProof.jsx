@@ -25,8 +25,9 @@ export default function AnnualTransferProof({invoice,tenantId,proofs,onReload,re
   };
   return <div className="space-y-3 border-t border-slate-200 pt-4">
     <h3 className="font-semibold text-slate-950">Proof of bank transfer</h3>
-    {proofs.filter(p=>p.status!=='pending').map(p=><p className="break-words text-sm" key={p.id}>
-      {p.status==='matched'?'Verified against a bank credit.':'Global Admin requested a correction: '+p.reviewNote}</p>)}
+    {proofs.some(p=>p.status==='matched')&&<p className="text-sm">Verified against a bank credit.</p>}
+    {!waiting && proofs[0]?.status==='returned' && invoice.receivedMinor<invoice.totalMinor &&
+      <p className="break-words rounded-lg bg-amber-50 p-3 text-sm">Global Admin requested a correction: {proofs[0].reviewNote}</p>}
     {waiting?<p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-950">Proof sent to Global Admin. Awaiting bank verification.</p>:
       invoice.receivedMinor<invoice.totalMinor&&<form onSubmit={submit} className="space-y-3">
         <label className="block text-sm font-semibold">Upload your transfer receipt <span className="font-normal">(PDF, PNG or JPEG, up to 5 MB)</span>
