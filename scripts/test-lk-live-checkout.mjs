@@ -142,6 +142,15 @@ export async function verifyLivePathWithSandbox({store,tenantId,actorId,provider
     assert.equal(status.invoices.length,1);assert.equal(Number(status.invoices[0].paid_minor),minimum);
     assert.equal(status.status,'active');assert.equal(status.checkoutOpen,false);
     await assert.rejects(service.checkout(params),{code:'LIVE_CHECKOUT_ON_HOLD'});
+    assert.equal(status.renewal.state,'renewing');
+    const cancel={tenantId,actorId,orderId:status.renewal.orderId,periodEnd:status.renewal.periodEnd,requestId:randomUUID()};
+    const ending=await service.cancelRenewal(cancel);
+    assert.equal(ending.endsAt,cancel.periodEnd);
+    assert.deepEqual(await service.cancelRenewal(cancel),ending);
+    const afterCancellation=await service.summary(tenantId);
+    assert.equal(afterCancellation.renewal.state,'ending');assert.equal(afterCancellation.status,'active');
+    assert.deepEqual(afterCancellation.paidThrough,status.paidThrough);
+    console.log('PASS: owner cancellation at the reviewed renewal date with checkout on hold and paid access retained');
     console.log('R5_LIVE_PATH_SANDBOX_PASS='+JSON.stringify({minimumMinor:minimum,currency:'LKR',discountMinor:baseMinor-minimum,
       signedDeliveries:2,invoiceReconciled:true,duplicateSuppressed:true,openCheckoutExpired:true,inFlightPaymentRecorded:true}));
   }finally{

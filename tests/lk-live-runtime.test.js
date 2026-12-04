@@ -85,3 +85,53 @@ test('a paid invoice requires a matching captured payment and records a duplicat
   assert.deepEqual(await handle(event),{recorded:true});
   assert.equal(invoiceWritten,true);assert.deepEqual(await handle(event),{duplicate:true});
 });
+
+test('a live owner can end renewal during checkout hold and recover a lost response without a second update',async()=>{
+  const periodEnd=1800000000, paidThrough=new Date(periodEnd*1000).toISOString();
+  const params={tenantId:tenant,actorId:tenant,orderId:op,periodEnd,requestId:op};
+  const sub={object:'subscription',id:order.subscription_id,livemode:true,customer:order.customer_id,metadata,
+    status:'active',cancel_at_period_end:false,cancel_at:null,items:{data:[{price:order.price_id,current_period_end:periodEnd}]}};
+  let active=true,permitted=true,failRead=false,writes=0;
+  const audits=[];
+  const sql=async statement=>{
+    if(statement.startsWith('SELECT * FROM dbo.management_live_orders')) {return active?[{...order,paid_through:paidThrough}]:[];}
+    if(statement.startsWith('SELECT TOP 1 id FROM dbo.management_live_orders')) {return [{id:op}];}
+    if(statement.includes('FROM dbo.management_billing_audit')) {return audits;}
+    if(statement.includes('FROM dbo.management_live_invoices')) {return [{invoice_id:'in_fixture',paid_minor:20000}];}
+    return [];
+  };
+  const store={locked:async(_tenant,fn)=>fn(sql),assertActor:async()=>assert.ok(permitted,'membership expired'),
+    audit:async(q,row)=>audits.push(row),inventory:async()=>[]};
+  const remote={...stripe,request:async(method,path,body,key)=>{
+    assert.equal(path,'/v1/subscriptions/'+order.subscription_id);
+    if(method==='GET'){if(failRead){throw Error('offline');}return sub;}
+    assert.equal(method,'POST');assert.deepEqual(body,{cancel_at:periodEnd,proration_behavior:'none'});
+    assert.ok(key.includes(op));writes++;sub.cancel_at=body.cancel_at;
+    throw Error('response lost after Stripe updated the subscription');
+  }};
+  const service=createLiveCheckout({store,stripe:remote,env:{QUIXO_LK_LIVE_TENANT_ID:tenant},now:()=>periodEnd*1000-86400000});
+  const before=await service.summary(tenant);
+  assert.equal(before.status,'active');assert.equal(before.checkoutOpen,false);
+  assert.deepEqual(before.renewal,{state:'renewing',orderId:op,periodEnd});
+  permitted=false;await assert.rejects(service.cancelRenewal(params),/membership expired/);permitted=true;
+  await assert.rejects(service.cancelRenewal({...params,orderId:tenant}),{code:'LIVE_RENEWAL_CHANGED'});
+  await assert.rejects(service.cancelRenewal({...params,periodEnd:periodEnd-1}),{code:'LIVE_RENEWAL_CHANGED'});
+  await assert.rejects(service.cancelRenewal({...params,tenantId:op}),{code:'LIVE_BILLING_MISMATCH'});
+  sub.customer='cus_other';
+  await assert.rejects(service.cancelRenewal(params),{code:'LIVE_BILLING_MISMATCH'});sub.customer=order.customer_id;
+  sub.schedule='sub_sched_fixture';await assert.rejects(service.cancelRenewal(params),{code:'LIVE_RENEWAL_CHANGED'});sub.schedule=null;
+  assert.equal(writes,0);
+  await assert.rejects(service.cancelRenewal(params),/response lost/);
+  const confirmed=await service.cancelRenewal(params);
+  assert.equal(confirmed.endsAt,periodEnd);assert.equal(confirmed.state,'ending');
+  assert.deepEqual(await service.cancelRenewal(params),confirmed);
+  const after=await service.summary(tenant);
+  assert.deepEqual(after.renewal,confirmed);assert.equal(after.paidThrough,paidThrough);
+  assert.deepEqual(after.invoices,before.invoices);assert.equal(writes,1);assert.equal(audits.length,1);
+  failRead=true;
+  const unavailable=await service.summary(tenant);
+  assert.equal(unavailable.renewal.state,'unavailable');assert.deepEqual(unavailable.invoices,before.invoices);
+  active=false;
+  const ended=await service.summary(tenant);
+  assert.equal(ended.renewal.state,'ended');assert.deepEqual(ended.invoices,before.invoices);
+});

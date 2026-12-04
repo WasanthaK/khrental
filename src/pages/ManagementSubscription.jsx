@@ -47,7 +47,38 @@ const SplitForm=({item,busy,onAction})=>{
     </>}
   </form>;
 };
+const lkBillingDate=new Intl.DateTimeFormat('en-GB',{
+  timeZone:'Asia/Colombo',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+});
+
+function LiveRenewal({renewal,paidThrough,busy,onAction}) {
+  const [confirming,setConfirming]=useState(false);
+  if (renewal.state==='ended') {return <p>Your previous subscription has ended.</p>;}
+  if (renewal.state==='unavailable') {
+    return <p role="status">We couldn’t confirm your renewal with Stripe. Refresh billing status or <a className="underline" href="mailto:support@quixo.online">contact billing support</a>.</p>;
+  }
+  const ending=renewal.state==='ending';
+  const endsAt=(ending?renewal.endsAt:renewal.periodEnd)*1000;
+  const date=lkBillingDate.format(endsAt);
+  return <section aria-labelledby="live-renewal-heading" className="space-y-3 rounded-xl border border-slate-300 bg-white p-4">
+    <h2 id="live-renewal-heading" className="text-lg font-semibold">Monthly renewal</h2>
+    {ending?<p role="status">Renewal is off. Your subscription ends on <strong>{date}</strong> (Sri Lanka time).</p>:
+      <p>Next renewal on <strong>{date}</strong> (Sri Lanka time).</p>}
+    {paidThrough&&<p>{new Date(paidThrough).getTime()===endsAt?'You keep paid management access until then.':
+      'Paid management access through '+lkBillingDate.format(new Date(paidThrough))+' (Sri Lanka time).'}</p>}
+    {!ending&&(confirming?<div className="space-y-3">
+      <p>Stop this renewal? Existing invoices remain payable.</p>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className={button+' min-h-11'} disabled={busy} onClick={()=>setConfirming(false)}>Keep monthly renewal</button>
+        <button type="button" className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50"
+          disabled={busy} onClick={()=>onAction('cancel-renewal',{orderId:renewal.orderId,periodEnd:renewal.periodEnd})}>Confirm cancellation</button>
+      </div></div>:
+      <button type="button" className={button+' min-h-11'} disabled={busy} onClick={()=>setConfirming(true)}>Cancel at end of billing period</button>)}
+  </section>;
+}
+
 function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onReload}) {
+  const scheduledToEnd=data.renewal?.state==='ending';
   return <div className="mx-auto max-w-3xl space-y-4 p-5">
       <h1 className="text-3xl font-semibold">Management subscription</h1>
       {sandbox&&<p role="note" className="font-semibold text-amber-900">Sandbox test · No live charging</p>}
@@ -59,17 +90,19 @@ function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onRe
           {data.discountMinor>0&&<dd>First invoice includes a one-time discount of {formatMinor(data.discountMinor,'LKR')}.</dd>}
         </div>}
         <div>
-          <dt className="font-semibold">Monthly base from renewal</dt>
+          <dt className="font-semibold">{scheduledToEnd?'Monthly base fee':'Monthly base from renewal'}</dt>
           <dd className="text-2xl font-bold">{formatMinor(data.baseMinor*data.inventoryQuantity,'LKR')}</dd>
           <dd>{formatMinor(data.baseMinor,'LKR')} per dwelling per month · {data.inventoryQuantity} managed {data.inventoryQuantity===1?'dwelling':'dwellings'}</dd>
         </div>
       </dl>
-      <p>Renewals include {data.excessRateBasisPoints/100}% of each dwelling’s agreed monthly rent above {formatMinor(data.includedRentMinor,'LKR')}. {sandbox?'Sandbox pricing applies.':'The current fee carries no VAT or withholding.'}</p>
+      {!scheduledToEnd&&<p>Renewals include {data.excessRateBasisPoints/100}% of each dwelling’s agreed monthly rent above {formatMinor(data.includedRentMinor,'LKR')}. {sandbox?'Sandbox pricing applies.':'The current fee carries no VAT or withholding.'}</p>}
       <p>Removing a dwelling takes effect at renewal. The current month is payable in full. Existing owners receive at least 30 days’ notice of a renewal price change.</p>
-      <p>Subscription status: {data.status.replaceAll('_',' ')}.</p>
-      {data.checkoutOpen&&data.status!=='active'&&data.status!=='review_required'?
+      <p>Subscription status: {data.renewal?.state==='ended'?'ended':data.status.replaceAll('_',' ')}.</p>
+      {!sandbox&&data.renewal&&<LiveRenewal key={data.renewal.orderId+':'+data.renewal.periodEnd}
+        renewal={data.renewal} paidThrough={data.status==='active'?data.paidThrough:null} busy={busy} onAction={onAction}/>}
+      {data.checkoutOpen&&data.status==='pending'?
         <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-teal-900 bg-teal-900 text-white" disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
-        !data.checkoutOpen&&!sandbox&&<p>New paid subscriptions are on hold.</p>}
+        !data.checkoutOpen&&!sandbox&&data.status==='pending'&&<p>New paid subscriptions are on hold.</p>}
       {(error||notice)&&<p role="status">{error||notice}</p>}
       {data.invoices.map(row=><p key={row.invoice_id}>Paid {formatMinor(Number(row.paid_minor),'LKR')} · {row.invoice_id}</p>)}
       <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-slate-600 bg-white text-slate-950" onClick={onReload} disabled={busy}>Refresh billing status</button>
@@ -308,6 +341,10 @@ function WorkspaceSubscription({proofsOnly}){
       else if(kind==='stock/cessation-preview'){setReactivation(null);setRestoration(null);setCessation(result);setCessationReason('');setPreview(null);}
       else if(kind==='quantity-preview'){setReactivation(null);setRestoration(null);setPreview(result);setCessation(null);}
       else{setReactivation(null);setRestoration(null);setCessation(null);setPreview(null);setNotice(kind==='stock/prepare'?`Inventory prepared for billing confirmation (${payload.records.length} ${payload.records.length===1?'record':'records'}).`:kind==='stock/withdraw'?'Prepared additions withdrawn. Managed stock and historical records are unchanged.':'Stripe status updated.');}
+      if(kind==='cancel-renewal'){
+        setData(current=>current?{...current,renewal:result}:current);
+        setNotice('Stripe confirmed your cancellation.');
+      }
       if(kind==='stock/split'){setNotice('Units are now managed. The original property and rental history remain available.');}
       if(kind==='stock/restore'){setNotice('Management restored from now. Previous records remain available; no billing was backdated.');}
       if(kind==='stock/cessation'){setNotice(result.cleanupMode?'Management ended. Existing invoices remain payable; no new charge or credit was created. Historical records remain available.':result.billingUnchanged?'Management ended. Subscription and existing invoices are unchanged; historical records remain available.':'Management ended. Billing changes apply at renewal; historical records remain available.');}
