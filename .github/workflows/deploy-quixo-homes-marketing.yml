@@ -82,6 +82,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if npx --yes @azure/static-web-apps-cli@2.0.2 deploy ./marketing --env production 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # The first invocation downloads the native client. Retry only if the OS
+          # refused to start that executable while it was still open for writing.
+          grep -Fq 'spawn ETXTBSY' "$log" || exit 1
+          sleep 2
           npx --yes @azure/static-web-apps-cli@2.0.2 deploy ./marketing --env production
 
       - name: Verify independent public site
