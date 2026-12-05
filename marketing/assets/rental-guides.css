@@ -38,3 +38,7 @@
   .journey-slides { min-height: 0; }
   .guide-nav { gap: .6rem; font-size: .9rem; }
 }
+
+.guide-next { margin-top: 32px; border: 1px solid #cbd9df; border-radius: 12px; }
+.guide-next .journey-action { color: #15596a; }
+.guide-next .journey-action:first-child { border-top: 0; }

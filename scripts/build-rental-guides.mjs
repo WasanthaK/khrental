@@ -83,7 +83,8 @@ for (const guide of guides) {
   output(guidePath(guide.slug) + 'index.html', document(guide.title, guide.description, guidePath(guide.slug), `
 <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/guides/">Rental guides</a></nav>
 <h1>${escapeHtml(guide.title)}</h1><p class="guide-intro">${escapeHtml(guide.intro)}</p>${more}
-${sections}<p><a href="/guides/">Browse all rental questions</a></p>`));
+${sections}<aside class="guide-next" aria-label="Use Quixo Homes in your country">
+${marketLinks('renter')}${marketLinks('owner')}</aside><p><a href="/guides/">Browse all rental questions</a></p>`));
 }
 const urls = ['/', '/guides/', ...guides.map(g => guidePath(g.slug))];
 output('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +

@@ -89,8 +89,8 @@ jobs:
         run: |
           set -euo pipefail
           page="$(curl --fail --silent --show-error --retry 10 --retry-delay 8 --retry-all-errors "https://$MARKETING_HOSTNAME/")"
-          printf '%s' "$page" | grep -Fq 'data-site="quixo-homes-marketing"'
-          printf '%s' "$page" | grep -Fq 'https://app.quixo.homes/login'
+          grep -Fq 'data-site="quixo-homes-marketing"' <<< "$page"
+          grep -Fq 'https://app.quixo.homes/login' <<< "$page"
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "https://$MARKETING_HOSTNAME/styles.css" >/dev/null
           echo "Marketing website independently published at https://$MARKETING_HOSTNAME/"
       - name: Verify public search pages on the canonical domain
