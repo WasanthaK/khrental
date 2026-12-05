@@ -78,7 +78,7 @@ try{
       livePanel:document.querySelector('[data-public-listing-market]')?.dataset.publicListingEnabled,
       liveTitles:[...document.querySelectorAll('[data-public-listing-cards] h3')].map(n=>n.textContent),
       examplesHidden:!document.querySelector('.results .cards:not([data-public-listing-cards])')||document.querySelector('.results .cards:not([data-public-listing-cards])').hidden,
-      enabledButtons:document.querySelectorAll('button:not([disabled]):not([data-catalog-retry]):not(.journey-pager button[data-step])').length,
+      enabledButtons:document.querySelectorAll('button:not([disabled]):not([data-catalog-retry]):not(.journey-pager button)').length,
       liveWarnings:document.body.textContent.includes('UNPUBLISHED DESIGN DRAFT')||document.body.textContent.includes('PUBLIC DESIGN REVIEW')||document.body.textContent.includes('LIMITED PUBLIC PILOT'),
       photos:[...document.querySelectorAll('img.preview-photo,img.approved-wordmark,img[src$=".webp"]')].map(i=>({src:i.getAttribute('src'),width:i.naturalWidth,loaded:i.complete})),
       photoStyles:[...document.querySelectorAll('.hero,.home-hero,.review-market-card,.category-grid a,.owner-hero')].map(n=>getComputedStyle(n).backgroundImage).filter(s=>s.includes('.webp'))
@@ -128,7 +128,13 @@ try{
       assert.equal(data.enabledButtons,1,p+' only apply-filters control is enabled');
     }else {assert.ok(!data.forms&&!data.enabledButtons,p+' unsafe live actions');}
     const expectedListingPanel=['/lk/','/bn/','/lk/search/','/bn/search/','/lk/property/','/bn/property/'].includes(p);
-    assert.deepEqual(data.scripts,p==='/'?['/assets/public-listing-client.mjs','/assets/rental-carousel.mjs']:expectedListingPanel?['/assets/public-listing-client.mjs']:[],p+' only approved dormant read-only script');
+    const regionalHome = p === '/lk/' || p === '/bn/';
+    const expectedScripts = [];
+    if (p !== '/terms/' && p !== '/privacy/') {expectedScripts.push('/assets/rental-market.mjs');}
+    if (regionalHome) {expectedScripts.push('/assets/rental-carousel.mjs');}
+    if (expectedListingPanel || p === '/') {expectedScripts.push('/assets/public-listing-client.mjs');}
+    if (p === '/') {expectedScripts.push('/assets/rental-carousel.mjs');}
+    assert.deepEqual(data.scripts,expectedScripts,p+' only approved public scripts');
     if(expectedListingPanel){assert.equal(data.livePanel,(p.startsWith('/lk/')?lkLive:bnLive)?'true':'false',p+' live country pages');}
     if(liveMarket){
       assert.equal(catalogRequests,1,'Exactly one anonymous catalog request');
@@ -142,6 +148,7 @@ try{
         markets:[...n.querySelectorAll('[data-country-switch]')].map(a=>a.dataset.countrySwitch)
       }));
       const market=p.startsWith('/lk/')?'LK':'BN';
+      assert.equal(await page.$eval('[data-country-filter]',n=>n.closest('details')?.open),false,p+' other markets are behind the switch');
       assert.equal(actual.selected,market,p+' search country marker');
       assert.deepEqual(actual.current,[market],p+' only the chosen country is selected');
       assert.deepEqual(actual.markets,['LK','BN'],p+' both market choices available');
@@ -195,7 +202,7 @@ try{
       assert.ok(await page.$eval('.mobile-menu',e=>e.open),p+' keyboard menu');
       await page.keyboard.press('Enter');
     }
-    if(p==='/'){
+    if(p==='/' || regionalHome){
       for(const role of ['renter','owner']){
         const cardSelector='#for-'+role+'s';
         const card=await page.$(cardSelector);
@@ -204,10 +211,17 @@ try{
         await page.click(cardSelector+' [data-step="1"]');
         assert.notEqual(await question(),first);
         const href=await card.$eval('li:not([hidden]) .guide-link',el=>el.href);
+        if(regionalHome) {
+          assert.ok(new URL(href).pathname.startsWith(p+'guides/'));
+          const destination=await card.$eval('.journey-primary',e=>e.pathname);
+          assert.equal(destination,p+(role==='owner'?'owners/':'search/'));
+        }
         const guide=await browser.newPage();
+        await guide.setViewport({width,height:900});
         await guide.setJavaScriptEnabled(false);
         const result=await guide.goto(href);
         assert.equal(result.status(),200);
+        assert.ok(await guide.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Guide fits viewport at '+width);
         const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
         assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
         await guide.close();
@@ -218,6 +232,37 @@ try{
 
     await page.close();passes++;
   }}
+  // In a fresh browser context the first choice establishes the journey. Test
+  // the real 9-second clock on both visible cards, then reduced motion and pause.
+  const marketContext = await browser.createBrowserContext();
+  const clockPage = await marketContext.newPage();
+  await clockPage.setViewport({width:1280,height:1100});
+  await clockPage.setRequestInterception(true);
+  clockPage.on('request', req => req.url().startsWith(origin+'/') ? req.continue() : req.abort());
+  await clockPage.goto(origin+'/');
+  await Promise.all([clockPage.waitForNavigation(),clockPage.click('#markets a[href="/lk/"]')]);
+  assert.equal(new URL(clockPage.url()).pathname,'/lk/');
+  await clockPage.mouse.move(0,0);
+  const positions = () => clockPage.$$eval('[data-count]', nodes => nodes.map(node=>node.textContent));
+  const changedBoth = () => [...document.querySelectorAll('[data-count]')].every(n=>n.textContent.startsWith('2 of '));
+  await clockPage.waitForFunction(changedBoth,{timeout:16000});
+  await clockPage.click('#for-renters [data-rotation]');
+  await clockPage.mouse.move(0,0);
+  const afterPause = (await positions())[0];
+  await clockPage.waitForFunction(()=>document.querySelector('#for-owners [data-count]').textContent.startsWith('3 of '),{timeout:16000});
+  assert.equal((await positions())[0],afterPause,'Explicitly paused card stays still while the other advances');
+  await clockPage.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  await clockPage.reload();
+  assert.deepEqual(await clockPage.$$eval('[data-rotation]',nodes=>nodes.map(n=>n.textContent)),['Play','Play']);
+  await clockPage.goto(origin+'/');
+  await clockPage.waitForFunction(()=>location.pathname==='/lk/');
+  await clockPage.goto(origin+'/guides/rent-payments-and-receipts/#check-rent-payment');
+  await clockPage.waitForFunction(()=>location.pathname.startsWith('/lk/guides/')&&location.hash==='#check-rent-payment');
+  await clockPage.goto(origin+'/#markets');
+  await Promise.all([clockPage.waitForNavigation(),clockPage.click('#markets a[href="/bn/"]')]);
+  assert.equal(new URL(clockPage.url()).pathname,'/bn/');
+  await marketContext.close();
+
   // Country changes retain the selected rental category, without carrying arbitrary query data.
   for(const [from,to] of [['lk','bn'],['bn','lk']]){
     const tab=await browser.newPage();
@@ -296,7 +341,7 @@ try{
     assert.equal(await tab.$eval('[data-rental-filters] input[name=maxRent]',e=>e.value),'200000');
     const otherMarket=market==='LK'?'BN':'LK';
     const switchTarget=await tab.$eval('[data-country-switch="'+otherMarket+'"]',e=>e.getAttribute('href'));
-    assert.equal(switchTarget,'/'+otherMarket.toLowerCase()+'/search/?type=commercial&location=Kandy&maxRent=200000','country carries only allowed filters');
+    assert.equal(switchTarget,'/'+otherMarket.toLowerCase()+'/search/?type=commercial','switching market clears currency amounts and local areas');
     assert.ok(!switchTarget.includes('privateToken'),'unknown filter never reaches another market');
     assert.equal(await tab.$eval('[data-clear-rental-filters]',e=>e.getAttribute('href')),path+'?type=commercial','clear retains category');
     await tab.goto(origin+path+'?type=residential&location=Neverhere',{waitUntil:'networkidle0'});
@@ -335,7 +380,8 @@ try{
       return void r.abort();
     });
     await tab.goto(origin+'/lk/',{waitUntil:'networkidle0'});
-    const selector=kind==='residential'?'.category-grid a[href$="type=residential"]':kind==='commercial'?'.hero-search a[href$="type=commercial"]':'.category-grid a[href$="type='+kind+'"]';
+    await tab.setViewport({width:1280,height:900});
+    const selector=kind==='residential'?'.category-grid a[href$="type=residential"]':kind==='commercial'?'.desktop-links a[href$="type=commercial"]':'.category-grid a[href$="type='+kind+'"]';
     await Promise.all([tab.waitForNavigation({waitUntil:'networkidle0'}),tab.click(selector)]);
     assert.equal(new URL(tab.url()).searchParams.get('type'),kind,'Homepage category link target');
     assert.deepEqual(await tab.$$eval('[data-public-listing-cards] h3',n=>n.map(e=>e.textContent)),

@@ -72,6 +72,26 @@ for topic in catalog['renter'] + catalog['owner']:
     assert path in pages['/guides/'].links and href in pages['/guides/'].links and href in pages['/'].links, href
     assert topic['id'] in pages[path].ids, href
 
+# A renter or owner entering either market can follow every topic without
+# JavaScript, with that market's search and owner links on the answer page.
+for market in ('lk', 'bn'):
+    prefix = '/' + market
+    assert prefix + '/' in pages['/'].links
+    home = Page(prefix + '/')
+    index = Page(prefix + '/guides/')
+    regional_guides = {}
+    for topic in catalog['renter'] + catalog['owner']:
+        canonical = '/guides/' + topic['guide'] + '/'
+        path = prefix + canonical
+        link = path + '#' + topic['id']
+        assert link in home.links and link in index.links, link
+        if path not in regional_guides:
+            regional_guides[path] = Page(path)
+        guide = regional_guides[path]
+        assert guide.canonicals == [ORIGIN + canonical] and topic['id'] in guide.ids, path
+        assert {prefix + '/search/', prefix + '/owners/'} <= guide.links, path
+        assert not any(a.startswith('/bn/' if market == 'lk' else '/lk/') for a in guide.links), path
+
 robots = read('/robots.txt')
 groups = robots.strip().split('\n\n')
 assert 'User-agent: Googlebot\nUser-agent: OAI-SearchBot\n' in groups[0]

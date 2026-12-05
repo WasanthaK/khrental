@@ -1,9 +1,6 @@
 .guide-role { font-weight: 700; color: #146346; font-size: .82rem; }
 .guide-content a { text-decoration: underline; text-underline-offset: .2em; }
-.journey-action { padding: 12px 22px; border-top: 1px solid #dbe2e5; color: var(--accent); font-weight: 650; }
-.journey-action summary { cursor: pointer; padding-block: 9px; }
-.journey-action div, .guide-nav, .guide-roles { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
-.journey-action a { text-decoration: underline; padding: 8px 0; }
+.guide-nav, .guide-roles { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .guide-content { width: min(100% - 32px, 760px); margin: 0 auto; padding: clamp(32px, 5vw, 64px) 0; }
 .guide-content h1 { font-size: clamp(35px, 5vw, 58px); line-height: 1.05; letter-spacing: -.045em; margin: 24px 0 16px; }
@@ -19,9 +16,6 @@
   .guide-nav { gap: .6rem; font-size: .9rem; }
 }
 
-.guide-next { margin-top: 32px; border: 1px solid #cbd9df; border-radius: 12px; }
-.guide-next .journey-action { color: #15596a; }
-.guide-next .journey-action:first-child { border-top: 0; }
 
 /* Homepage type and spacing share the existing country-card grid. */
 .journey-home .header-inner { min-height: 64px; }
@@ -68,19 +62,6 @@
 .journey-slides p { margin: 0 0 8px; font-size: 1rem; line-height: 1.5; color: #344b59; }
 .guide-link, .journey-all { text-decoration: underline; text-underline-offset: .2em; color: var(--accent); font-size: .9375rem; }
 .journey-card-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-top: auto; }
-.journey-card .journey-action { border: 0; padding: 0; }
-.journey-card .journey-action summary {
-  width: fit-content;
-  border-radius: 6px;
-  padding: 11px 14px;
-  line-height: 22px;
-  font-size: .9375rem;
-  font-weight: 650;
-  background: var(--accent);
-  color: white;
-}
-.journey-card .journey-action div { gap: 12px; }
-.journey-card .journey-action a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); }
 .journey-home #markets { padding-block: 32px 20px; }
 .journey-home #markets h2 { margin: 0; font-size: clamp(1.5rem, 2.3vw, 2rem); }
 .journey-home .review-markets { margin-top: 14px; }
@@ -97,3 +78,16 @@
   .journey-hero h1 { font-size: clamp(1.625rem, 7.25vw, 2.375rem); }
   .journey-home #markets { padding-block: 24px 12px; }
 }
+
+.journey-primary { display: inline-block; border-radius: 6px; padding: 11px 14px; min-height: 44px; line-height: 22px; background: var(--accent, #12566a); color: white; font-weight: 650; font-size: .9375rem; }
+.guide-next { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; padding-block: 12px; border: 0; }
+.guide-content .journey-primary { text-decoration: none; }
+.market-categories { padding-block: 32px 24px; }
+.market-categories h2 { margin: 0 0 16px; font-size: clamp(1.5rem, 2.3vw, 2rem); }
+@media (max-width: 700px) {
+  .guide-nav { justify-content: flex-end; }
+  .guide-nav .signin { display: inline-flex; }
+}
+.journey-pager [data-rotation] { width: auto; min-width: 44px; padding-inline: 4px; font: inherit; font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em; }
+.guide-header .brand img { display: block; width: clamp(106px, 15vw, 174px); height: auto; }
+.guide-header .guide-nav { min-width: 0; }
