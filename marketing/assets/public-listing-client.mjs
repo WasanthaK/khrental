@@ -89,12 +89,12 @@ if(isSearchPage){
   }
 }
 if(isSearchPage){
-  for(const link of document.querySelectorAll('.country-menu a,[data-country-switch]')){
+  for(const link of document.querySelectorAll('[data-country-switch]')){
     const destination=new URL(link.getAttribute('href'),location.origin);
     if(/^\/(lk|bn)\/search\/$/.test(destination.pathname)){
       if(kinds.includes(selectedKind))destination.searchParams.set('type',selectedKind);
-      if(requestedLocation)destination.searchParams.set('location',requestedLocation);
-      if(maximumRent!==null)destination.searchParams.set('maxRent',String(maximumRent));
+      if(link.dataset.countrySwitch===document.body.dataset.country&&requestedLocation)destination.searchParams.set('location',requestedLocation);
+      if(link.dataset.countrySwitch===document.body.dataset.country&&maximumRent!==null)destination.searchParams.set('maxRent',String(maximumRent));
       link.setAttribute('href',destination.pathname+destination.search);
     }
   }
