@@ -89,3 +89,5 @@
   .guide-nav .signin { display: inline-flex; }
 }
 .journey-pager [data-rotation] { width: auto; min-width: 44px; padding-inline: 4px; font: inherit; font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em; }
+.guide-header .brand img { display: block; width: clamp(106px, 15vw, 174px); height: auto; }
+.guide-header .guide-nav { min-width: 0; }

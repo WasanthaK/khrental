@@ -35,7 +35,7 @@ function document(title, description, url, body, market) {
 <link rel="canonical" href="${site}${url}">
 <meta name="robots" content="${market ? 'noindex,nofollow' : 'index,follow'}"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/assets/rental-guides.css"><script type="module" src="/assets/rental-market.mjs"></script></head>
 <body data-site="quixo-homes-marketing"><a class="skip" href="#main">Skip to content</a>
-<header class="site-header"><div class="container header-inner"><a class="brand" href="${home}" aria-label="Quixo Homes home"><img class="approved-wordmark" src="/assets/quixo-homes-primary.svg" width="993" height="194" alt="Quixo Homes"></a><nav class="guide-nav" aria-label="Main navigation"><a href="${guidePath('', market)}">Rental guides</a>${changeCountry}<a class="signin" href="https://app.quixo.homes/login">Sign in</a></nav></div></header>
+<header class="site-header guide-header"><div class="container header-inner"><a class="brand" href="${home}" aria-label="Quixo Homes home"><img class="approved-wordmark" src="/assets/quixo-homes-primary.svg" width="993" height="194" alt="Quixo Homes"></a><nav class="guide-nav" aria-label="Main navigation"><a href="${guidePath('', market)}">Rental guides</a>${changeCountry}<a class="signin" href="https://app.quixo.homes/login">Sign in</a></nav></div></header>
 <main id="main" class="guide-content">${body}</main>
 <footer class="footer"><div class="container footer-flex"><a href="${home}">Quixo Homes</a><nav aria-label="Legal"><a href="/terms/">Terms of service</a> · <a href="/privacy/">Privacy notice</a></nav></div></footer></body></html>
 `;

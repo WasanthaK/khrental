@@ -217,9 +217,11 @@ try{
           assert.equal(destination,p+(role==='owner'?'owners/':'search/'));
         }
         const guide=await browser.newPage();
+        await guide.setViewport({width,height:900});
         await guide.setJavaScriptEnabled(false);
         const result=await guide.goto(href);
         assert.equal(result.status(),200);
+        assert.ok(await guide.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Guide fits viewport at '+width);
         const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
         assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
         await guide.close();
