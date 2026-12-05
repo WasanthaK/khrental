@@ -1,5 +1,8 @@
 # Quixo.Homes canonical SaaS billing contract
 
+Global Admin can publish a new version under **Management pricing → Annual enrollment prices**. Unenrolled owners can see the annual base, rent-based fee and estimated workspace total in **Management subscription** before saving a preference. The selected market and active agreements determine the estimate. A saved preference creates no invoice or charge. Historical sandbox invoices retain their original prices.
+
+
 ## Commercial readiness update — 16 November 2026
 
 The [16 November commercial readiness record](R5-LK-COMMERCIAL-READINESS-20261116.md) is the current research/proposal pack for CM01.3–CM01.7 and CM02.1/2/4/5. It retains the approved monthly/no-trial inventory policy and LKR 25,000/2% direction, prepares explicit FX/rounding, restoration and refund choices, and records current LK tax/privacy sources and missing merchant facts. Preparation is complete; final decisions, relevant engineering and launch acceptance remain open. No customer policy, provider setting or live charge is changed.
@@ -217,7 +220,16 @@ The owner approved annual billing as the only interval for direct payments to a 
 
 For a future implementation, Global Admin enables a local method for a specific market, annual price, billing currency and approved receiving account. The annual invoice identifies the issuing entity, collection agent, amount, payment reference, workspace and service dates. The owner can sign in and view the invoice while payment is pending. Finance matches a settled bank credit or authenticated provider confirmation to the invoice before activating paid management access for that workspace through the invoiced end date. A receipt upload can request review. Repeated confirmations grant the term once. A renewal requires a new annual invoice and confirmation. Switching from monthly automatic collection must prevent overlapping charges for the same service period.
 
-The owner chose a separate, editable annual price for each market with an explicit surcharge decision before publication. No annual commercial amounts have been approved. A sandbox version fixes the base fee per dwelling in LKR or BND and either no surcharge or a stated percentage and monthly rent threshold. The implemented surcharge option uses the agreed monthly rent at invoicing, rounds the excess fee per dwelling and multiplies it by 12. The published version, calculation and issuer/collector are retained on the invoice. Mid-term adjustments, live prices, bank instructions, tax and discounts need a separate decision.
+**Annual bank-transfer and QR pricing decision, 5 December 2026.** Global Admin maintains a separate, editable annual price for each market. The owner approved these commercial terms per managed dwelling.
+
+| Billing market | Annual base | Agreed monthly rent included | Annual surcharge |
+|---|---:|---:|---|
+| Sri Lanka | LKR 18,000 | LKR 25,000 | 2% of the portion above LKR 25,000, multiplied by 12 |
+| Brunei | BND 120 | BND 500 | 2% of the portion above BND 500, multiplied by 12 |
+
+Apply the threshold separately to each dwelling’s agreed monthly rent at invoicing. A vacant dwelling or one at or below the threshold pays the annual base. For a Brunei dwelling at BND 600 per month, the excess is BND 100. The annual surcharge is BND 24, making the annual fee BND 144.
+
+The existing sandbox calculation rounds each dwelling’s monthly surcharge to the nearest minor unit before multiplying by 12. Each issued sandbox invoice retains its pricing version, calculation, issuer and collector. The price decision covers annual local payments only. Live collection remains on hold.
 
 The sandbox implementation is under Global Admin → Management pricing → Annual bank transfers. Switch to Annual price to publish a test version. In Payment register, select an enrolled test workspace with no Stripe activity, review the server-calculated annual term and record an issued test invoice and document reference. Finance verifies each credit against its currency, account, invoice reference, bank transaction and evidence reference. The final allocation updates the billing account in the same transaction. A fresh monthly checkout is blocked for the annual workspace. Review the owner subscription page for balance, receipts and access expiry. A renewal uses its own price snapshot. Sandbox exports identify every row as test evidence. No live bank details or prices are published. Refunds, withholding, remittances, provider payout matching and a consolidated live finance export remain outside this sandbox change.
 

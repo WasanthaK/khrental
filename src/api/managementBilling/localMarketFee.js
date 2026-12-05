@@ -39,6 +39,12 @@ export function dwellingRentLines(inventory,agreements,currency) {
   });
 }
 
+export function annualRentCharges(inventory,agreements,price,currency) {
+  return dwellingRentLines(inventory,agreements,currency).map(row=>({key:row.key,
+    monthlyRentMinor:price.rateBps?row.monthlyRentMinor:null,annualSurchargeMinor:price.rateBps?
+      12*dwellingRenewalFeeMinor({baseFeeMinor:0,includedRentMinor:price.thresholdMinor,excessRateBasisPoints:price.rateBps},row.monthlyRentMinor):0})).sort((a,b)=>a.key.localeCompare(b.key));
+}
+
 export function localMarketFee(rules,inventory,agreements) {
   if(rules.market!=='LK' || rules.billingCurrency!=='LKR' || rules.excessPolicy!=='agreed_rent_excess'){
     throw problem(400,'BILLING_LOCAL_RULE_REQUIRED','Select the local LKR pricing rule.');

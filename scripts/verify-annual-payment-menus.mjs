@@ -19,14 +19,20 @@ app.get(['/api/platform/storage/buckets','/api/mssql/properties'],(_req,res)=>re
 app.get('/api/mssql/me',(_req,res)=>res.json({data:{id:userId,role:'admin',name:'Fixture owner'}}));
 app.get('/api/mssql/platform-admin/status',(req,res)=>res.json({data:{isPlatformAdmin:isGlobal(req)}}));
 let choice=null,preferenceWrites=0;
+const publishedRates=[
+  {market:'LK',version:1,baseMinor:1800000,thresholdMinor:2500000,rateBps:200},
+  {market:'BN',version:1,baseMinor:12000,thresholdMinor:50000,rateBps:200}
+];
+let rates;
+const rateEndpoint='/api/management-billing/admin/commercial-annual-rates';
 const unexpectedWrites=[];
 app.use(express.json(),(req,_res,next)=>{
-  if(req.method!=='GET'&&req.path.startsWith('/api/management-billing/')&&req.path!=='/api/management-billing/enrollment-choice'){unexpectedWrites.push(req.path);}
+  if(req.method!=='GET'&&req.path.startsWith('/api/management-billing/')&&req.path!=='/api/management-billing/enrollment-choice'&&!(isGlobal(req)&&req.path===rateEndpoint+'/BN')){unexpectedWrites.push(req.path);}
   next();
 });
 app.get('/api/management-billing/status',(_req,res)=>res.json({data:{mode:'sandbox',status:'not_enrolled',
   enrolled:false,inventoryQuantity:1,billedQuantity:0,inventory:[{key:'fixture',label:'Garden house'}],
-  enrollment:{choice,suggestedMarket:'LK',lkMonthlyBaseMinor:150000}}}));
+  enrollment:{choice,suggestedMarket:'LK',lkMonthlyBaseMinor:150000,annualRates:rates.map(rate=>rate.market==='LK'?{...rate,baseTotalMinor:rate.baseMinor,surchargeMinor:120000,totalMinor:rate.baseMinor+120000}:{...rate,message:'A workspace total is available when all managed dwellings are in the selected billing country.'})}}}));
 app.post('/api/management-billing/enrollment-choice',(req,res)=>{
   assert.equal(req.get('x-tenant-id'),tenantId);
   assert.equal(req.body.expectedVersion,choice?.version??0);
@@ -36,6 +42,13 @@ app.post('/api/management-billing/enrollment-choice',(req,res)=>{
 app.get('/api/management-billing/admin/owner-enrollments',(req,res)=>{
   if(!isGlobal(req)){return res.sendStatus(403);}
   res.json({data:choice?[{workspaceId:tenantId,workspaceName:'Test workspace',market:choice.market,plan:choice.plan,savedAt:'2026-12-05T00:00:00Z'}]:[]});
+});
+app.get(rateEndpoint,(req,res)=>res.status(isGlobal(req)?200:403).json({data:rates}));
+app.put(rateEndpoint+'/BN',(req,res)=>{
+  if(!isGlobal(req)){return res.sendStatus(403);}
+  assert.deepEqual(req.body,{expectedVersion:1,baseMinor:13000,thresholdMinor:50000,rateBps:200});
+  rates[1]={...rates[1],baseMinor:13000,version:2};
+  res.json({data:rates[1]});
 });
 app.get('/api/management-billing/admin/pricing',(_req,res)=>res.json({data:{versions:[],sandboxConfigured:true}}));
 app.get('/api/management-billing/admin/annual/destinations/:market',(req,res)=>res.status(isGlobal(req)?200:403).json({data:{destination:null}}));
@@ -50,7 +63,7 @@ let browser;
 try {
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   for (const width of [390,1440]) {
-    choice=null;preferenceWrites=0;
+    choice=null;preferenceWrites=0;rates=publishedRates.map(rate=>({...rate}));
     for (const role of ['owner','global']) {
       const page=await browser.newPage();
       await page.setViewport({width,height:900});
@@ -86,6 +99,18 @@ try {
         assert.equal(preferenceWrites,2,'Review does not change the owner’s choice');
         choice=null;
         await page.locator('::-p-text(Refresh list)').click();await waitText('No workspaces are waiting for activation');
+        await openMenu();await clickLink('management-pricing');
+        await page.locator('::-p-text(Annual enrollment prices)').click();
+        await waitText('LKR 18,000 per dwelling per year');
+        const panel='section[aria-labelledby="annual-market-prices"]';
+        await page.select(panel+' select','BN');await waitText('BND 120 per dwelling per year');
+        await page.locator('::-p-text(Edit annual price)').click();
+        await page.locator(panel+' input').fill('130');
+        await page.locator('::-p-text(Publish price for enrollment)').click();await waitText('BND 130 per dwelling per year');
+        await page.goto(origin+'/dashboard/subscription?enroll=annual');
+        await page.waitForSelector('section[aria-labelledby="enrollment-title"] select');
+        await page.select('section[aria-labelledby="enrollment-title"] select','BN');await waitText('BND 130 per dwelling per year');
+        assert.equal(preferenceWrites,2);
         await openMenu();await clickLink('payment-methods');await waitText('No payment instructions saved');
         await openMenu();await clickLink('payment-register');await waitText('No proofs awaiting review');
         await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
@@ -102,6 +127,10 @@ try {
         await page.locator('a[href="/dashboard/subscription?enroll=annual"]').click();
         await waitText('Payment preference');
         assert.equal(await page.$eval('input[value="annual_transfer"]',r=>r.checked),true);
+        await waitText('Estimated annual fee for this workspace · LKR 19,200');
+        await page.select('section[aria-labelledby="enrollment-title"] select','BN');await waitText('BND 120 per dwelling per year');
+        await waitText('above BND 500');await waitText('all managed dwellings are in the selected billing country');
+        await page.select('section[aria-labelledby="enrollment-title"] select','LK');
         assert.equal(preferenceWrites,0,'Following the link only selects an option for review');
         await page.locator('::-p-text(Save preference)').click();
         await waitText('Pending activation');

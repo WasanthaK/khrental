@@ -1,3 +1,4 @@
+import CommercialAnnualPricing from '../components/admin/CommercialAnnualPricing';
 import AnnualBankSetup from '../components/admin/AnnualBankSetup';
 import OwnerEnrollmentList from '../components/admin/OwnerEnrollmentList';
 import AnnualPaymentRegister from '../components/admin/AnnualPaymentRegister';
@@ -120,13 +121,14 @@ function PricePreview({preview}) {
 const panel='rounded-2xl border border-slate-200 bg-white p-5 sm:p-6';
 const secondary='min-h-11 rounded-lg border border-slate-400 bg-white px-4 py-2 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50';
 const billingTools=[
-  {id:'annual',label:'Annual bank transfers',detail:'Set annual prices and verify local payments.',icon:CreditCardIcon},
+  {id:'annualRates',label:'Annual enrollment prices',detail:'Set the annual bank transfer and QR prices owners see.',icon:PencilSquareIcon},
+  {id:'annual',label:'Annual bank transfers',detail:'Manage sandbox invoices and verify local payments.',icon:CreditCardIcon},
   {id:'enrollment', label:'Enroll a test workspace', detail:'Give an owner access to sandbox checkout.', icon:BuildingOffice2Icon},
   {id:'complimentary', label:'Manage complimentary access', detail:'Grant or end free management access.', icon:GiftIcon},
   {id:'setup', label:'Set up billing', detail:'Manage invoice issuers and payment collectors.', icon:CreditCardIcon}
 ];
 
-export const ManagementPricingView=({versions=[],ready=false,loading=false,error='',actionError='',feedbackTask='pricing',notice='',form,setForm,preview,quantity,setQuantity,busy=false,onPreview,onSave,onPublish,onReload,enrollment,previewWorkspace='',onPreviewWorkspace,onPreviewVersion,complimentary,billingSetup,annualPayments})=>{
+export const ManagementPricingView=({versions=[],ready=false,loading=false,error='',actionError='',feedbackTask='pricing',notice='',form,setForm,preview,quantity,setQuantity,busy=false,onPreview,onSave,onPublish,onReload,enrollment,previewWorkspace='',onPreviewWorkspace,onPreviewVersion,complimentary,billingSetup,annualPayments,annualRates})=>{
   const [task,setTask]=useState('pricing');
   const screenHeading=useRef(null);
   const overviewFocus=useRef(null);
@@ -165,7 +167,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
     }
     navigate('draft',event.currentTarget);
   };
-  const toolsAvailable={annual:annualPayments,enrollment,complimentary,setup:billingSetup};
+  const toolsAvailable={annualRates,annual:annualPayments,enrollment,complimentary,setup:billingSetup};
   const available=billingTools.filter(item=>toolsAvailable[item.id]);
   const priceTask=['pricing','draft','history'].includes(task);
   const changeMarket=event=>{
@@ -176,7 +178,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
   const amountValid=/^\d+(\.\d{1,2})?$/.test(form.baseFee) && Number(form.baseFee)>0 && Number(form.baseFee)<=100000;
   return <div className="management-pricing">
     <header className="pricing-head"><h1>Management pricing</h1>
-      <p className="pricing-status"><BeakerIcon aria-hidden="true"/>Sandbox · Live charging is off</p>
+      <p className="pricing-status"><BeakerIcon aria-hidden="true"/>{task==='annualRates'?'Owner enrollment':'Sandbox'} · Live charging is off</p>
     </header>
     {task!=='pricing'&&<button ref={screenHeading} disabled={busy} className="pricing-back" type="button" onClick={()=>navigate('pricing')}><ArrowLeftIcon aria-hidden="true"/>Back to pricing overview</button>}
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-4 text-red-900">{error} <button className="underline" onClick={onReload}>Retry</button></p>}
@@ -265,6 +267,7 @@ export const ManagementPricingView=({versions=[],ready=false,loading=false,error
       </form>}
     </section>}
     {complimentary&&<div hidden={task!=='complimentary'}>{complimentary}</div>}
+    {task==='annualRates'&&annualRates}
     {task==='annual'&&annualPayments}
     {billingSetup&&<div hidden={task!=='setup'}><div className="space-y-4"><a href="/dashboard/payment-methods" className="inline-block py-3 font-semibold underline">Bank accounts and payment QR for annual invoices</a>{billingSetup}</div></div>}
   </div>;
@@ -289,7 +292,7 @@ export default function ManagementPricing({paymentTool}){
     {error&&<p role="alert">{error} <button onClick={load} className="underline">Retry</button></p>}
     <AnnualPaymentRegister market={form.market} workspaces={workspaces}/>
   </div>;}
-  return <ManagementPricingView annualPayments={<AnnualPaymentRegister market={form.market} workspaces={workspaces}/>} complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
+  return <ManagementPricingView annualRates={<CommercialAnnualPricing initialMarket={form.market}/>} annualPayments={<AnnualPaymentRegister market={form.market} workspaces={workspaces}/>} complimentary={<ComplimentaryAccess workspaces={workspaces}/>} billingSetup={<><MarketInvoiceIssuers/><MarketSandboxCollectors/></>} {...{versions,ready,loading,error,actionError,feedbackTask,notice,form,setForm,quantity,setQuantity,preview,busy}} onReload={load} previewWorkspace={previewWorkspace} onPreviewWorkspace={setPreviewWorkspace}
     enrollment={{workspaces,value:enrollment,update:(key,value)=>setEnrollment(previous=>({...previous,[key]:value,...(key==='market'?{useApprovedSandboxBaseline:false}:{})})),submit:()=>run(async()=>{await requestMssqlApi('/api/management-billing/admin/enroll',{method:'POST',body:enrollment});setNotice('Workspace enrolled. Its administrator can open Management subscription to test checkout.');},'enrollment')}}
     onPreview={()=>run(async()=>{
       setPreview(null);

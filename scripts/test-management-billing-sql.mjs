@@ -1,3 +1,4 @@
+import {commercialAnnualRates,publishCommercialAnnualRate} from '../src/api/managementBilling/commercialAnnualRates.js';
 import {verifyAnnualPayments} from './test-annual-payments-sql.mjs';
 import {verifyLivePathWithSandbox} from './test-lk-live-checkout.mjs';
 import {withSandboxLkrCheckout,withSandboxLkrCycle} from './test-sandbox-lkr-cycle.mjs';
@@ -276,6 +277,22 @@ const verifyBillingTransactions=async(pool,store,actorId)=>{
   });
   const preferenceMigration=fs.readFileSync('migrations/20261205_01_owner_enrollment_preferences.sql','utf8');
   await pool.request().batch(preferenceMigration);await pool.request().batch(preferenceMigration);
+  const commercialMigration=fs.readFileSync('migrations/20261205_02_commercial_annual_rates.sql','utf8');
+  await pool.request().batch(commercialMigration);
+  const [bn,lk]=await commercialAnnualRates(store.read);
+  assert.deepEqual(bn,{market:'BN',version:1,baseMinor:12000,thresholdMinor:50000,rateBps:200});
+  assert.deepEqual(lk,{market:'LK',version:1,baseMinor:1800000,thresholdMinor:2500000,rateBps:200});
+  const updated={expectedVersion:1,baseMinor:15000,thresholdMinor:55000,rateBps:225};
+  const authorize=async q=>{await q('SELECT 1 AS ok');};
+  await assert.rejects(publishCommercialAnnualRate(store,async()=>{throw new Error('denied');},actorId,'BN',updated),/denied/);
+  const version=await publishCommercialAnnualRate(store,authorize,actorId,'BN',updated);
+  assert.equal(version.version,2);
+  assert.deepEqual(await publishCommercialAnnualRate(store,authorize,actorId,'BN',updated),version);
+  await assert.rejects(publishCommercialAnnualRate(store,authorize,actorId,'BN',{...updated,baseMinor:15500}),{code:'ANNUAL_RATE_CHANGED'});
+  await pool.request().batch(commercialMigration);
+  assert.deepEqual(await commercialAnnualRates(store.read),[version,lk]);
+  assert.equal((await store.read("SELECT market FROM dbo.management_commercial_annual_rates WHERE market='BN'")).length,2);
+  assert.equal((await store.read("SELECT action FROM dbo.management_billing_audit WHERE action='commercial.annual_rate_published'")).length,1);
   const choice={tenantId:tenantA,actorId,market:'LK',plan:'monthly_card',expectedVersion:0};
   assert.equal((await store.ownerEnrollment(tenantA)).suggestedMarket,'LK');
   assert.equal((await store.ownerEnrollment(tenantA)).choice,null);
