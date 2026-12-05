@@ -32,6 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node scripts/build-rental-guides.mjs --check
+          python3 scripts/verify-rental-search.py
           test -s marketing/index.html
           test -s marketing/styles.css
           grep -Fq 'data-site="quixo-homes-marketing"' marketing/index.html
@@ -87,8 +89,15 @@ jobs:
         run: |
           set -euo pipefail
           page="$(curl --fail --silent --show-error --retry 10 --retry-delay 8 --retry-all-errors "https://$MARKETING_HOSTNAME/")"
-          printf '%s' "$page" | grep -Fq 'data-site="quixo-homes-marketing"'
-          printf '%s' "$page" | grep -Fq 'https://app.quixo.homes/login'
+          grep -Fq 'data-site="quixo-homes-marketing"' <<< "$page"
+          grep -Fq 'https://app.quixo.homes/login' <<< "$page"
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "https://$MARKETING_HOSTNAME/styles.css" >/dev/null
           echo "Marketing website independently published at https://$MARKETING_HOSTNAME/"
-          echo "Root quixo.homes and www DNS remain untouched pending registrar records and custom-domain verification."
+      - name: Verify public search pages on the canonical domain
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if python3 scripts/verify-rental-search.py --live; then exit 0; fi
+            if [ "$attempt" -lt 5 ]; then sleep 12; fi
+          done
+          exit 1

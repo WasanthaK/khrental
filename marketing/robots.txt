@@ -1,2 +1,15 @@
+User-agent: Googlebot
+User-agent: OAI-SearchBot
+Allow: /$
+Allow: /guides/
+Allow: /styles.css$
+Allow: /review.css$
+Allow: /assets/
+Allow: /sitemap.xml$
+Allow: /favicon.ico$
+Disallow: /
+
 User-agent: *
 Disallow: /
+
+Sitemap: https://quixo.homes/sitemap.xml
