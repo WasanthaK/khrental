@@ -33,6 +33,10 @@ app.post('/api/management-billing/enrollment-choice',(req,res)=>{
   choice={plan:req.body.plan,market:req.body.market,version:req.body.expectedVersion+1};
   preferenceWrites++;res.json({data:choice});
 });
+app.get('/api/management-billing/admin/owner-enrollments',(req,res)=>{
+  if(!isGlobal(req)){return res.sendStatus(403);}
+  res.json({data:choice?[{workspaceId:tenantId,workspaceName:'Test workspace',market:choice.market,plan:choice.plan,savedAt:'2026-12-05T00:00:00Z'}]:[]});
+});
 app.get('/api/management-billing/admin/pricing',(_req,res)=>res.json({data:{versions:[],sandboxConfigured:true}}));
 app.get('/api/management-billing/admin/annual/destinations/:market',(req,res)=>res.status(isGlobal(req)?200:403).json({data:{destination:null}}));
 app.get(['/api/mssql/admin/tenants','/api/management-billing/admin/annual/proofs','/api/management-billing/admin/annual/workspaces'],(_req,res)=>res.json({data:[]}));
@@ -46,8 +50,8 @@ let browser;
 try {
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   for (const width of [390,1440]) {
+    choice=null;preferenceWrites=0;
     for (const role of ['owner','global']) {
-      choice=null;preferenceWrites=0;
       const page=await browser.newPage();
       await page.setViewport({width,height:900});
       await page.evaluateOnNewDocument((role,userId,tenantId)=>{
@@ -73,8 +77,16 @@ try {
       await openMenu();
       await page.waitForSelector('nav a[href="/dashboard/payment-proofs"]');
       assert.equal(await page.$$eval('nav a[href="/dashboard/payment-methods"]',els=>els.length>0),role==='global');
+      assert.equal(await page.$$eval('nav a[href="/dashboard/owner-enrollments"]',els=>els.length>0),role==='global');
       if(role==='global'){
-        await clickLink('payment-methods');await waitText('No payment instructions saved');
+        await clickLink('owner-enrollments');await waitText('Pending activation (1)');
+        const review=await page.$eval('section[aria-labelledby="owner-enrollments-title"]',el=>el.innerText);
+        for(const value of ['Test workspace','Sri Lanka','Monthly by card','Last saved (UTC)']){assert.ok(review.includes(value));}
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        assert.equal(preferenceWrites,2,'Review does not change the owner’s choice');
+        choice=null;
+        await page.locator('::-p-text(Refresh list)').click();await waitText('No workspaces are waiting for activation');
+        await openMenu();await clickLink('payment-methods');await waitText('No payment instructions saved');
         await openMenu();await clickLink('payment-register');await waitText('No proofs awaiting review');
         await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
       }else{
@@ -115,6 +127,8 @@ try {
         assert.deepEqual(unexpectedWrites,[]);
         await page.goto(origin+'/dashboard/payment-methods');await waitText('Platform administrator access is required.');
         assert.equal(await page.$('input[type=file]'),null);
+        await page.goto(origin+'/dashboard/owner-enrollments');await waitText('Platform administrator access is required.');
+        assert.equal(await page.$('#owner-enrollments-title'),null);
       }
       console.log('PASS: actual '+role+' payment menu and route permissions at '+width+'px');
       await page.close();

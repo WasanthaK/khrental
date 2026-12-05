@@ -67,7 +67,7 @@ const DashboardLayout = () => {
       return;
     }
 
-    if (!['/dashboard/tenant-admin','/dashboard/management-pricing','/dashboard/payment-methods','/dashboard/payment-register'].includes(location.pathname)) {
+    if (!['/dashboard/tenant-admin','/dashboard/management-pricing','/dashboard/payment-methods','/dashboard/payment-register','/dashboard/owner-enrollments'].includes(location.pathname)) {
       navigate('/dashboard/tenant-admin', { replace: true });
     }
   }, [hasTenantAccess, isPlatformAdmin, platformAdminLoading, location.pathname, navigate]);
@@ -276,6 +276,7 @@ const DashboardLayout = () => {
               Platform Admin
             </NavLink>
           )}
+          {isPlatformAdmin && <NavLink to="/dashboard/owner-enrollments" className={getNavLinkClass}>Owner enrollments</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/management-pricing" className={getNavLinkClass}>Management pricing</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/payment-methods" className={getNavLinkClass}>Bank accounts &amp; payment QR</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/payment-register" className={getNavLinkClass}>Payment register &amp; proof review</NavLink>}

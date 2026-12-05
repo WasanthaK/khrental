@@ -281,17 +281,33 @@ const verifyBillingTransactions=async(pool,store,actorId)=>{
   assert.equal((await store.ownerEnrollment(tenantA)).choice,null);
   await assert.rejects(store.saveEnrollmentChoice({...choice,actorId:crypto.randomUUID()}),{code:'BILLING_ADMIN_REQUIRED'});
   await assert.rejects(store.saveEnrollmentChoice({...choice,plan:'monthly_transfer'}),{code:'ENROLLMENT_CHOICE_INVALID'});
+  assert.deepEqual(await store.pendingOwnerEnrollments(),[]);
   const first=await store.saveEnrollmentChoice(choice);
   assert.deepEqual(await store.saveEnrollmentChoice(choice),first,'A retry after response loss keeps the saved version');
   assert.equal((await store.ownerEnrollment(tenantB)).choice,null);
   await assert.rejects(store.saveEnrollmentChoice({...choice,plan:'annual_transfer'}),{code:'ENROLLMENT_CHOICE_CHANGED'});
+  await store.saveEnrollmentChoice({...choice,tenantId:tenantB,market:'BN',plan:'annual_transfer'});
+  const pending=await store.pendingOwnerEnrollments();
+  assert.equal(pending.length,2);
+  const pendingB=pending.find(row=>row.workspaceId.toLowerCase()===tenantB);
+  assert.equal(pendingB.plan,'annual_transfer');assert.equal(pendingB.market,'BN');
+  assert.ok(pendingB.workspaceName && pendingB.savedAt);
+  const liveScopedStore=createBillingStore({getPool:async()=>pool,env:{QUIXO_LK_LIVE_TENANT_ID:tenantA}});
+  assert.deepEqual((await liveScopedStore.pendingOwnerEnrollments()).map(row=>row.workspaceId.toLowerCase()),[tenantB]);
+  await store.locked(tenantB,q=>q("UPDATE dbo.tenants SET status='inactive' WHERE id=@tenantId",{tenantId:tenantB}));
+  assert.equal((await store.pendingOwnerEnrollments()).length,1,'Retired workspaces leave the pending list');
+  await store.locked(tenantB,q=>q("UPDATE dbo.tenants SET status='active' WHERE id=@tenantId",{tenantId:tenantB}));
   const edits=await Promise.allSettled(['BN','LK'].map(market=>store.saveEnrollmentChoice({...choice,market,plan:'annual_transfer',expectedVersion:first.version})));
   assert.equal(edits.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(edits.filter(r=>r.reason?.code==='ENROLLMENT_CHOICE_CHANGED').length,1);
   assert.deepEqual((await store.ownerEnrollment(tenantA)).choice,edits.find(r=>r.status==='fulfilled').value);
+  const newest=(await store.pendingOwnerEnrollments())[0];
+  assert.equal(newest.workspaceId.toLowerCase(),tenantA);
+  assert.equal(newest.plan,'annual_transfer','The list reflects the latest saved choice');
   assert.equal(await store.account(tenantA),null,'Preferences never create a billing account');
   assert.equal((await store.read('SELECT id FROM dbo.management_billing_commands WHERE tenant_id=@tenantId',{tenantId:tenantA})).length,0);
   for(const tenantId of [tenantA,tenantB]) {await store.enroll({tenantId,actorId,market:'LK',useApprovedSandboxBaseline:true,reason:'Synthetic SQL transaction acceptance only.'});}
+  assert.deepEqual(await store.pendingOwnerEnrollments(),[],'Workspaces already in billing leave the pending list');
   await assert.rejects(store.saveEnrollmentChoice({...choice,expectedVersion:2}),{code:'ENROLLMENT_STATE_CHANGED'});
   const accounts=await store.read('SELECT tenant_id FROM dbo.management_billing_accounts');assert.equal(accounts.length,2);
   const compChange={tenantId:tenantB,actorId,mode:'fixed',expiresAt:new Date(Date.now()+3600000).toISOString(),

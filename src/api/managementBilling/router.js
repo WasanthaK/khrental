@@ -275,6 +275,10 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     exact(req.body,['mode','expiresAt','reason','expectedVersion']);
     send(res,await store.setComplimentary({tenantId:identifier(req.params.tenantId),actorId:req.user.id,...req.body}));
   }));
+  router.get('/admin/owner-enrollments',globalAdmin,wrap(async(_req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    send(res,await store.pendingOwnerEnrollments());
+  }));
   router.get('/status',orgAdmin,wrap(async(req,res)=>{
     const summary=await service.summary(req.tenantId);
     if(summary.status==='not_enrolled'){summary.enrollment=await store.ownerEnrollment(req.tenantId);}

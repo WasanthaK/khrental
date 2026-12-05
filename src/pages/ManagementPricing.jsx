@@ -1,4 +1,5 @@
 import AnnualBankSetup from '../components/admin/AnnualBankSetup';
+import OwnerEnrollmentList from '../components/admin/OwnerEnrollmentList';
 import AnnualPaymentRegister from '../components/admin/AnnualPaymentRegister';
 import MarketSandboxCollectors from '../components/admin/MarketSandboxCollectors';
 import MarketInvoiceIssuers from '../components/admin/MarketInvoiceIssuers';
@@ -277,11 +278,12 @@ export default function ManagementPricing({paymentTool}){
   const [previewWorkspace,setPreviewWorkspace]=useState('');
   const [workspaces,setWorkspaces]=useState([]),[enrollment,setEnrollment]=useState({tenantId:'',market:'LK',useApprovedSandboxBaseline:false,reason:''});
   const load=async()=>{setLoading(true);setError('');try{const [data,tenants]=await Promise.all([requestMssqlApi('/api/management-billing/admin/pricing'),listAdminTenants({pageSize:100})]);setVersions(data.versions);setReady(data.sandboxConfigured);setWorkspaces((Array.isArray(tenants)?tenants:tenants.items||[]).filter(t=>t.plan==='development-testing'&&t.status==='active'));}catch(e){setError(e.message);}finally{setLoading(false);}};
-  useEffect(()=>{if(isPlatformAdmin && paymentTool!=='methods'){load();}},[isPlatformAdmin,paymentTool]);
+  useEffect(()=>{if(isPlatformAdmin && (!paymentTool || paymentTool==='register')){load();}},[isPlatformAdmin,paymentTool]);
   useEffect(()=>setPreview(null),[form,quantity,previewWorkspace]);
   const run=async(action,section='pricing')=>{setFeedbackTask(section);setBusy(true);setActionError('');setNotice('');try{await action();return true;}catch(e){setActionError(e.message);return false;}finally{setBusy(false);}};
   if(authorityLoading){return <p className="p-6">Checking platform access…</p>;}
   if(!isPlatformAdmin){return <p role="alert" className="p-6">Platform administrator access is required.</p>;}
+  if(paymentTool==='enrollments'){return <OwnerEnrollmentList/>;}
   if(paymentTool==='methods'){return <div className="p-4 sm:p-8"><AnnualBankSetup/></div>;}
   if(paymentTool==='register'){return <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-8">
     {error&&<p role="alert">{error} <button onClick={load} className="underline">Retry</button></p>}
