@@ -1,3 +1,4 @@
+import {customerCompChoices,changeCustomerComp} from './customerComplimentary.js';
 import {commercialAnnualRates,publishCommercialAnnualRate} from './commercialAnnualRates.js';
 import {currentDestination,destinationSchemaReady,displayDestination,saveDestination,withdrawDestination} from './annualDestinations.js';
 import {downloadAnnualProof,pendingAnnualProofs,proofExtensions,proofSchemaReady,requireProofSchema,returnAnnualProof,submitAnnualProof} from './annualTransferProofs.js';
@@ -47,6 +48,17 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     if(!liveWorkspace(tenantId,env)){throw problem(404,'LIVE_SCOPE_MISSING','Live workspace not found.');}
     send(res,await holdLiveCheckout({store,stripe:liveStripe,tenantId}));
   }));
+  router.use(wrap(async(req,res,next)=>{
+    if(req.path.startsWith('/admin/')){return next();}
+    assertBillingAdministrator(req);
+    const comp=await store.customerComp(req.tenantId);
+    if(!comp||(!comp.active&&liveWorkspace(req.tenantId,env))){return next();}
+    if((req.method==='GET'&&req.path==='/status')||(req.method==='POST'&&req.path==='/refresh')){
+      send(res,{mode:'customer_complimentary',status:comp.active?'complimentary':'ended',expiresAt:comp.expiresAt});
+      return;
+    }
+    throw problem(409,'CUSTOMER_COMP_CHECKOUT_CLOSED','Paid checkout is unavailable for this complimentary customer workspace.');
+  }));
   router.use((req,res,next)=>{
     if(req.path.startsWith('/admin/')||!liveWorkspace(req.tenantId,env)){return next();}
     return wrap(async()=>{
@@ -69,6 +81,14 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
         throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');
       }
   };
+  router.get('/admin/customer-complimentary',globalAdmin,wrap(async(_req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    send(res,await customerCompChoices(store.read));
+  }));
+  router.post('/admin/customer-complimentary/:tenantId',globalAdmin,wrap(async(req,res)=>{
+    exact(req.body,['expectedVersion','mode','expiresAt','reason']);
+    send(res,await changeCustomerComp({store,authorize:authorizeAdmin(req),tenantId:identifier(req.params.tenantId),actorId:req.user.id,input:req.body}));
+  }));
   router.get('/admin/commercial-annual-rates',globalAdmin,wrap(async(_req,res)=>{
     res.set('Cache-Control','private, no-store');send(res,await commercialAnnualRates(store.read));
   }));

@@ -225,7 +225,8 @@ test('management write expiry uses the locked database timestamp rather than the
   const transaction=new sql.Transaction();
   let row={stripe_account_id:BILLING_ACCOUNT,subscription_status:'active',initial_payment_verified:true,
     paid_through:new Date('2026-11-09T00:00:00Z'),entitlement_checked_at:new Date('2026-11-10T00:00:00Z')};
-  t.mock.method(sql.Request.prototype,'query',async function(){
+  t.mock.method(sql.Request.prototype,'query',async function(statement){
+    if(statement.includes('management_customer_comps')){return {recordset:[]};}
     assert.equal(this.parent,transaction);
     assert.equal(this.parameters.tenantId.value,tenant);
     return {recordset:row?[row]:[]};
@@ -638,7 +639,7 @@ test('cancellation reconciliation API requires a genuine organization administra
       user:{id:tenant,is_dev_bypass:denied==='bypass'},
       membership:{tenant_id:tenant,status:denied==='revoked'?'inactive':'active',role:denied==='participant'?'rentee':'admin'}};
     const router=createManagementBillingRouter({env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
-      store:{locked:async()=>{accessed=true;throw Error('Must reject before store access');}},
+      store:{customerComp:async()=>null,locked:async()=>{accessed=true;throw Error('Must reject before store access');}},
       stripe:{assertAccount:async()=>{}},resolveContext:(req,_res,next)=>{Object.assign(req,identity);next();}});
     await withServer(router,async origin=>{
       const response=await fetch(`${origin}/reconcile-cancellation`,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -796,4 +797,26 @@ test('test-clock history rejects unverified clocks and cannot restart expired re
   let calls=0;
   assert.equal(await firstRenewalFailure({stripe:{request:async()=>{calls++;return {id:'clock_acceptance',livemode:false,created:now/1000-31*86400};}},invoice:failure,account,now}),null);
   assert.equal(calls,1,'Expired clock history must not select a recent retry');
+});
+
+test('a production pilot can see its term and cannot start Stripe checkout or change its own grant',async()=>{
+  let active=1;
+  const consulted=[];
+  const store={customerComp:async id=>{consulted.push(id);return {active,mode:'ongoing',expiresAt:null,version:2};}};
+  const router=createManagementBillingRouter({env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
+    store,stripe:{configured:()=>assert.fail('No Stripe connection needed')},checkPlatformAdmin:async()=>false,
+    resolveContext:(req,_res,next)=>{Object.assign(req,{authSession:{},user:{id:tenant},tenantId:tenant,
+      membership:{tenant_id:tenant,role:'admin',status:'active'}});next();}});
+  await withServer(router,async origin=>{
+    const status=async()=>(await (await fetch(origin+'/status')).json()).data;
+    assert.deepEqual(await status(),{mode:'customer_complimentary',status:'complimentary',expiresAt:null});
+    for(const path of ['/checkout','/enrollment-choice','/admin/customer-complimentary/'+other]){
+      const response=await fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      assert.equal(response.status,path.startsWith('/admin/')?403:409);
+    }
+    active=0;
+    assert.equal((await status()).status,'ended');
+    assert.equal((await fetch(origin+'/checkout',{method:'POST'})).status,409);
+  });
+  assert.ok(consulted.every(id=>id===tenant));
 });

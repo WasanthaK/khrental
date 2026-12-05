@@ -1,3 +1,4 @@
+import {readCustomerComp} from './customerComplimentary.js';
 import {requireSettledDues,requireNoOtherSubscription} from './reactivation.js';
 import {baseMinor,pricingVersion} from './liveCatalog.js';
 import {hash,identifier,problem} from './contract.js';
@@ -107,7 +108,7 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
     // after session creation can then recover using exactly the same provider key.
     const operation=await store.locked(tenantId,async q=>{
       await store.assertActor(q,tenantId,actorId);
-      if(!(await release(q,tenantId))?.checkout_open){throw hold();}
+      if(!(await release(q,tenantId))?.checkout_open||(await readCustomerComp(q,tenantId))?.active){throw hold();}
       const inventory=await reviewedInventory(store,q,tenantId);
       if(!inventory.length||hash(inventory)!==inventoryHash){throw problem(409,'LIVE_STOCK_CHANGED','Review the current dwelling count before checkout.');}
       const existing=await liveOrder(q,tenantId);
@@ -132,7 +133,7 @@ export function createLiveCheckout({store,stripe,env,now=Date.now}) {
     });
     return store.locked(tenantId,async q=>{
       await store.assertActor(q,tenantId,actorId);
-      if(!(await release(q,tenantId))?.checkout_open){throw hold();}
+      if(!(await release(q,tenantId))?.checkout_open||(await readCustomerComp(q,tenantId))?.active){throw hold();}
       const order=await liveOrder(q,tenantId);
       if(!order||identifier(order.id)!==operation||order.subscription_id||order.risk_hold){throw liveMismatch();}
       checkOrderBinding(order,stripe);

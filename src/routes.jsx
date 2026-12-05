@@ -478,6 +478,10 @@ const routes = [
             element: permissionRoute([PERMISSIONS.MEMBERSHIPS_MANAGE], <ManagementPricing />)
           },
           {
+            path: 'complimentary-customers',
+            element: <ManagementPricing paymentTool="customers"/>
+          },
+          {
             path: 'owner-enrollments',
             element: <ManagementPricing paymentTool="enrollments"/>
           },

@@ -10,6 +10,8 @@ Use the [Copilot execution handoff](R5-COPILOT-HANDOFF.md) for the work batches,
 
 **5 December owner enrollment.** The [dashboard deployment](https://github.com/WasanthaK/khrental/actions/runs/47451900261) and [preference-table migration](https://github.com/WasanthaK/khrental/actions/runs/47452839843) delivered the owner flow from [PR #884](https://github.com/WasanthaK/khrental/pull/884). Both production payment-proof links reached owner enrollment. Saving and reloading a preference passed on disposable SQL. Owners must confirm payment separately. Row 45 remains on hold.
 
+**5 December release decision.** Start with individually selected complimentary customer workspaces. The customer pilot requires no card and never converts automatically to a paid subscription. Paid Stripe checkout remains on hold. A real payment is outside this phase.
+
 ## How to execute and close
 
 - Start with the first open engineering row whose prerequisites are met. Product, finance and privacy owners can prepare their rows in parallel. Numbers in the “After” column refer to this checklist. A dash means work can start from the current baseline.

@@ -276,6 +276,7 @@ const DashboardLayout = () => {
               Platform Admin
             </NavLink>
           )}
+          {isPlatformAdmin && <NavLink to="/dashboard/complimentary-customers" className={getNavLinkClass}>Complimentary customers</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/owner-enrollments" className={getNavLinkClass}>Owner enrollments</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/management-pricing" className={getNavLinkClass}>Management pricing</NavLink>}
           {isPlatformAdmin && <NavLink to="/dashboard/payment-methods" className={getNavLinkClass}>Bank accounts &amp; payment QR</NavLink>}

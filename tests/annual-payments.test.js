@@ -86,7 +86,7 @@ test('an authenticated owner sends raw proof bytes and only Global Admin can dow
     if(statement.includes('FROM dbo.management_sandbox_annual_proofs')){return [];}
     assert.fail(statement);
   };
-  const store={read:q,locked:async(tenant,action)=>{assert.equal(tenant,id);return action(q);},assertActor:async()=>{},audit:async()=>{}};
+  const store={customerComp:async()=>null,read:q,locked:async(tenant,action)=>{assert.equal(tenant,id);return action(q);},assertActor:async()=>{},audit:async()=>{}};
   app.use(createManagementBillingRouter({store,env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
     resolveContext:(req,_res,next)=>{req.user={id};req.authSession={};req.tenantId=id;req.membership={role,tenant_id:id,status:'active'};next();},
     checkPlatformAdmin:async()=>global}));

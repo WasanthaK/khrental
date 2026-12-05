@@ -15,7 +15,10 @@ import {inspectManagementBilling,inspectManagementInventoryStaging,inspectManage
 import {inspectManagementBillingApplicationAccess} from './inspect-management-billing-access.mjs';
 import {verifyOwnerStockScreen} from '../tests/fixtures/management-billing/owner-stock-sql.mjs';
 import {verifyManagementRecovery} from './test-management-recovery-sql.mjs';
-import {createBillingStore} from '../src/api/managementBilling/store.js';
+import {createBillingStore,assertManagementWrite} from '../src/api/managementBilling/store.js';
+import {customerCompChoices,changeCustomerComp} from '../src/api/managementBilling/customerComplimentary.js';
+import {createLiveCheckout} from '../src/api/managementBilling/liveCheckout.js';
+import {sql} from '../src/api/mssql/pool.js';
 import {createBillingService} from '../src/api/managementBilling/service.js';
 import {BILLING_PRICE,BILLING_PRODUCT,hash,problem} from '../src/api/managementBilling/contract.js';
 
@@ -122,6 +125,7 @@ export const verifyManagementBilling=async pool=>{
   // Keep earlier legacy-path migration assertions on their original default-off store.
   const recoveryStore=createBillingStore({getPool:async()=>pool,env:{MANAGEMENT_RECOVERY_SCHEMA_READY:'true'}});
   await pool.request().batch(fs.readFileSync('migrations/20261201_01_lk_live_checkout.sql','utf8'));
+  await verifyCustomerComp(pool,store,actor.id);
   for(const fixture of cases){
     await verifyLocalWorkspaceFee(fixture.name==='one-dwelling-checkout'?recoveryStore:store,
       actor.id,fixture,scenario===fixture.name ? operation : undefined,liveCase);
@@ -254,6 +258,46 @@ async function verifyLocalWorkspaceFee(store,actorId,fixture,operation,liveCase)
     if (fixture.name !== 'one-dwelling-checkout' || !operation) {assert.equal(await store.account(tenantId),null);}
     console.log('R5_30_LOCAL_FEE_PREVIEW=PASS',fixture.name);
   } finally {await new Promise(resolve=>server.close(resolve));}
+}
+
+async function verifyCustomerComp(pool,store,actorId) {
+  const migration=fs.readFileSync('migrations/20261205_03_customer_complimentary_access.sql','utf8');
+  await pool.request().batch(migration);await pool.request().batch(migration);
+  const tenantId=crypto.randomUUID(),other=crypto.randomUUID();
+  for(const id of [tenantId,other]){
+    await store.read("INSERT dbo.tenants(id,slug,name,status,[plan]) VALUES(@id,@slug,'Pilot test','active','free')",{id,slug:'pilot-'+id});
+  }
+  const env={MANAGEMENT_BILLING_SCHEMA_READY:'true'};
+  const checkWrite=async id=>{
+    const transaction=new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await assertManagementWrite({tenantId:id,transaction,env});}finally{await transaction.rollback();}
+  };
+  const authorize=async()=>{};
+  const input={mode:'ongoing',expiresAt:null,expectedVersion:1,reason:'Synthetic real customer pilot decision.'};
+  const save=(updates={},auth=authorize)=>changeCustomerComp({store,tenantId,actorId,authorize:auth,input:{...input,...updates}});
+  await assert.rejects(save({},async()=>{throw Error('authority revoked');}),/authority revoked/);
+  assert.equal(await store.customerComp(tenantId),null);
+  assert.ok((await customerCompChoices(store.read)).some(row=>row.id.toLowerCase()===tenantId));
+  const decisions=await Promise.allSettled([save(),save()]);
+  assert.equal(decisions.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(decisions.find(r=>r.status==='rejected').reason.code,'CUSTOMER_COMP_CHANGED');
+  await checkWrite(tenantId);assert.equal(await store.customerComp(other),null);
+  const stripe={configured:()=>true,catalog:()=>assert.fail('No payment provider call is allowed')};
+  const paid=createLiveCheckout({store:{...store,assertActor:async()=>{}},stripe,
+    env:{...env,QUIXO_LK_LIVE_TENANT_ID:tenantId,MANAGEMENT_LK_LIVE_RECEIVER_ENABLED:'true',STRIPE_LIVE_WEBHOOK_SECRET:'fixture'}});
+  await store.read('INSERT dbo.management_live_release(tenant_id,checkout_open) VALUES(@tenantId,1)',{tenantId});
+  await assert.rejects(paid.checkout({tenantId,actorId,id:crypto.randomUUID()}),{code:'LIVE_CHECKOUT_ON_HOLD'});
+  await assert.rejects(save({expectedVersion:2}),{code:'CUSTOMER_COMP_BILLING'});
+  await store.read('UPDATE dbo.management_live_release SET checkout_open=0 WHERE tenant_id=@tenantId',{tenantId});
+  await save({mode:'fixed',expectedVersion:2,expiresAt:new Date(Date.now()+86400000).toISOString()});
+  await store.read('UPDATE dbo.management_customer_comps SET expires_at=DATEADD(second,-1,SYSUTCDATETIME()) WHERE tenant_id=@tenantId',{tenantId});
+  await assert.rejects(checkWrite(tenantId),{code:'MANAGEMENT_READ_ONLY'});await checkWrite(other);
+  await save({expectedVersion:3});await save({mode:'revoke',expectedVersion:4});
+  await assert.rejects(checkWrite(tenantId),{code:'MANAGEMENT_READ_ONLY'});
+  assert.equal((await store.read("SELECT id FROM dbo.management_live_orders WHERE tenant_id=@tenantId",{tenantId})).length,0);
+  assert.equal((await store.read("SELECT action FROM dbo.management_billing_audit WHERE tenant_id=@tenantId AND action LIKE 'customer.comp.%'",{tenantId})).length,4);
+  console.log('PASS: customer pilot grants, expiry, revocation, isolation, authority, stale saves and checkout suppression');
 }
 
 // Real SQL transaction/uniqueness/locking proof. Stripe transport is explicitly a synthetic provider;

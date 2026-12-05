@@ -21,6 +21,26 @@ try{
  for(const width of [390,1440]){
   const page=await browser.newPage();
   await page.setViewport({width,height:940});
+  const pilotUrl=origin+'/tests/fixtures/management-billing/index.html?screen=customer-comp';
+  await page.goto(pilotUrl);
+  await page.select('select','first');
+  await page.waitForSelector('textarea');
+  const accessSelect=await page.$('form select');
+  await accessSelect.select('ongoing');
+  await page.type('textarea','Complimentary pilot access for initial customer.');
+  await page.click('button::-p-text(Save complimentary access)');
+  await page.waitForFunction(()=>document.body.innerText.includes('Complimentary access saved for Pilot owner.'));
+  assert.match(await page.$eval('body',el=>el.innerText),/Complimentary until revoked/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:path.join(output,'customer-complimentary-'+width+'.png')});
+  await accessSelect.select('revoke');
+  await page.type('textarea','Pilot completed by request.');
+  await page.click('button::-p-text(End complimentary access)');
+  await page.waitForFunction(()=>document.body.innerText.includes('Complimentary access ended for Pilot owner.'));
+  await page.goto(pilotUrl+'-owner');
+  await page.waitForSelector('h2');
+  assert.match(await page.$eval('body',el=>el.innerText),/Billing never starts automatically/);
+  assert.doesNotMatch(await page.$eval('body',el=>el.innerText),/Review payment in Stripe/);
   await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=annual',{waitUntil:'networkidle2'});
   const click=async value=>page.locator('::-p-text('+value+')').click();
   const fill=async(name,value)=>page.locator('[name="'+name+'"]').fill(value);
