@@ -163,6 +163,19 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,annualEntry=
           <p className="text-sm text-slate-600">For invoice help, email <a className="underline" href="mailto:support@quixo.online?subject=Annual%20bank-transfer%20invoice">support@quixo.online</a>.</p></>}
     </section>;
   }
+  if(data?.mode==='customer_complimentary'){
+    const active=data.status==='complimentary';
+    return <section className="mx-auto max-w-2xl space-y-4 p-5 sm:p-8">
+      <h1 className="text-3xl font-semibold">Management subscription</h1>
+      <h2 className="text-xl font-semibold">{active?'Complimentary management access':'Complimentary access has ended'}</h2>
+      <p>{active?'Your workspace has free property management.':'Your management records are available to view. Contact support to restore management access.'}</p>
+      {active&&<p>{data.expiresAt?'Access ends '+new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(data.expiresAt))+' UTC.':'Access continues until a platform administrator ends the grant.'}</p>}
+      <p>No card is required. Billing never starts automatically.</p>
+      {!active&&<a className="inline-flex min-h-11 items-center font-semibold underline" href="mailto:support@quixo.online">Contact support</a>}
+      {error&&<p role="alert">{error}</p>}
+      <button className={button} onClick={onReload} disabled={loading}>Refresh access status</button>
+    </section>;
+  }
   if(data?.mode==='annual_sandbox'){
     return <section className="mx-auto max-w-2xl space-y-5 p-5">
       <h1 className="text-3xl font-semibold">{proofsOnly?'Bank transfer and payment proof':'Annual management subscription'}</h1><p className="text-amber-900">Sandbox bank transfer · Do not send money.</p>

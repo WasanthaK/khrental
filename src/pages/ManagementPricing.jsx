@@ -1,3 +1,4 @@
+import CustomerComplimentary from '../components/admin/CustomerComplimentary';
 import CommercialAnnualPricing from '../components/admin/CommercialAnnualPricing';
 import AnnualBankSetup from '../components/admin/AnnualBankSetup';
 import OwnerEnrollmentList from '../components/admin/OwnerEnrollmentList';
@@ -32,6 +33,7 @@ export const ManagementComplimentaryView=({workspaces=[],tenantId='',status=null
   onSelect,onMode,onExpiry,onNote,onSave,onReload})=><section className="w-full">
   <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
     <h2 className="text-xl font-semibold">Complimentary access</h2>
+    <a className="inline-flex min-h-11 items-center font-semibold underline" href="/dashboard/complimentary-customers">Manage complimentary access for real customers</a>
     <p className="text-sm text-slate-600">Grant time-limited or ongoing complimentary management access to an enrolled test workspace, or revoke an existing grant. Existing records and renter access are preserved.</p>
     <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Sandbox only. Granting complimentary access does not cancel an existing Stripe subscription or stop its test invoices. A billing risk hold still requires review.</p>
     {!workspaces.length?<p className="rounded-lg bg-slate-50 p-4">No active test workspaces are available. Create a test workspace in <a className="font-semibold underline" href="/dashboard/tenant-admin">Platform Admin</a> to get started.</p>:<label className="block text-sm font-medium">Complimentary workspace<select className={field} value={tenantId} disabled={busy} onChange={e=>onSelect(e.target.value)}><option value="">Select an enrolled workspace</option>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
@@ -286,6 +288,7 @@ export default function ManagementPricing({paymentTool}){
   const run=async(action,section='pricing')=>{setFeedbackTask(section);setBusy(true);setActionError('');setNotice('');try{await action();return true;}catch(e){setActionError(e.message);return false;}finally{setBusy(false);}};
   if(authorityLoading){return <p className="p-6">Checking platform access…</p>;}
   if(!isPlatformAdmin){return <p role="alert" className="p-6">Platform administrator access is required.</p>;}
+  if(paymentTool==='customers'){return <CustomerComplimentary/>;}
   if(paymentTool==='enrollments'){return <OwnerEnrollmentList/>;}
   if(paymentTool==='methods'){return <div className="p-4 sm:p-8"><AnnualBankSetup/></div>;}
   if(paymentTool==='register'){return <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-8">

@@ -1,3 +1,4 @@
+import CustomerComplimentary from '../../../src/components/admin/CustomerComplimentary';
 import AnnualPaymentsFixture from './AnnualPaymentsFixture';
 import MarketInvoiceIssuers from '../../../src/components/admin/MarketInvoiceIssuers';
 import MarketSandboxCollectors from '../../../src/components/admin/MarketSandboxCollectors';
@@ -24,6 +25,14 @@ const issuerRequest = async (path, options) => {
   }
   return {id:'fixture-issuer'};
 };
+const pilotCustomers=[{id:'first',name:'Pilot owner',slug:'pilot-owner',version:null,active:0},{id:'second',name:'Second owner',slug:'second-owner',active:0}];
+const pilotRequest=async(path,options)=>{
+ if(!options){return pilotCustomers.map(row=>({...row}));}
+ const customer=pilotCustomers.find(row=>path.endsWith('/'+row.id));
+ const {mode,expiresAt,expectedVersion}=options.body;
+ Object.assign(customer,{mode,expiresAt,version:expectedVersion+1,active:mode==='revoke'?0:1});
+ return {...customer};
+};
 const localForm={...initial,billingCurrency:'LKR',baseFee:'',includedRent:'25000',excessPolicy:'agreed_rent_excess',excessRate:'2.00'};
 function Fixture(){
  const [previewWorkspace,setPreviewWorkspace]=useState('');
@@ -35,6 +44,8 @@ function Fixture(){
  const params=new URLSearchParams(location.search),screen=params.get('screen'),scenario=params.get('scenario');
  const data={enrolled:true,configured:true,inventoryQuantity:12,billedQuantity:12,status:'active',entitlement:{state:'active'},cancelAtPeriodEnd:false,
    inventory:Array.from({length:12},(_,i)=>({key:`unit:${i}`,label:`Example residence · Unit ${i+1}`}))};
+ if(screen==='customer-comp'){return <CustomerComplimentary request={pilotRequest}/>;}
+ if(screen==='customer-comp-owner'){return <ManagementSubscriptionView data={{mode:'customer_complimentary',status:scenario==='ended'?'ended':'complimentary'}}/>;}
  if(screen==='annual-setup-journey'){return <AnnualPaymentsFixture setupJourney/>;}
  if(screen==='annual'||screen==='annual-owner'||screen==='annual-proof'){return <AnnualPaymentsFixture owner={screen==='annual-owner'} journey={screen==='annual-proof'} scenario={scenario}/>;}
  if(screen==='issuers'){return <MarketInvoiceIssuers request={issuerRequest}/>;}

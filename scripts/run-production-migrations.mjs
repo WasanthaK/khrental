@@ -705,8 +705,27 @@ const MIGRATIONS = [
     file:'migrations/20261205_02_commercial_annual_rates.sql',
     inspect:inspectCommercialAnnualRates,
     verify:async pool=>assertSatisfied(inspectCommercialAnnualRates(pool),'Annual enrollment pricing verification failed.')
+  },
+  {
+    id:'20261205_03_customer_complimentary_access',
+    file:'migrations/20261205_03_customer_complimentary_access.sql',
+    inspect:inspectCustomerComp,
+    verify:async pool=>assertSatisfied(inspectCustomerComp(pool),'Customer complimentary access verification failed.')
   }
 ];
+
+async function inspectCustomerComp(pool) {
+  const {recordset}=await pool.request().query(`SELECT CASE WHEN
+    COL_LENGTH('dbo.management_customer_comps','mode')=8 AND
+    COL_LENGTH('dbo.management_customer_comps','expires_at') IS NOT NULL AND
+    COL_LENGTH('dbo.management_customer_comps','version')=4 AND
+    EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_customer_comps')
+      AND is_primary_key=1 AND is_disabled=0 AND INDEX_COL('dbo.management_customer_comps',index_id,1)='tenant_id')
+    AND EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID('dbo.management_customer_comps')
+      AND name='CK_management_customer_comps_term' AND is_disabled=0 AND is_not_trusted=0)
+    THEN 1 ELSE 0 END AS ready`);
+  return {satisfied:recordset[0].ready===1,detail:'Complimentary customer grants with expiry and version checks'};
+}
 
 async function inspectCommercialAnnualRates(pool) {
   const detail='Versioned annual enrollment prices for Sri Lanka and Brunei';

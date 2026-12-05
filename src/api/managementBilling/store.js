@@ -1,3 +1,4 @@
+import {customerCompQuery,readCustomerComp} from './customerComplimentary.js';
 import {annualEnrollmentEstimates} from './commercialAnnualRates.js';
 import {baseMinor} from './liveCatalog.js';
 import {liveWorkspace} from './liveStripe.js';
@@ -13,12 +14,17 @@ import {BILLING_ACCOUNT, BILLING_PRICE, hash, problem, identifier, dwellingInven
 // race a previously admitted write. Evaluate expiry using the database clock.
 export const assertManagementWrite = async ({tenantId, transaction, env = process.env}) => {
   const live=liveWorkspace(tenantId,env);
-  if (!live&&!managementWriteEnforced(tenantId, env)) {return;}
+  const sandbox=managementWriteEnforced(tenantId,env);
+  if (!live&&!sandbox&&env.MANAGEMENT_BILLING_SCHEMA_READY!=='true') {return;}
   if (env.MANAGEMENT_BILLING_SCHEMA_READY !== 'true' || !(transaction instanceof sql.Transaction)) {
     throw problem(503, 'BILLING_ACCESS_UNAVAILABLE', 'Management access could not be verified. Try again later.');
   }
   const request = new sql.Request(transaction);
   request.input('tenantId', sql.UniqueIdentifier, tenantId);
+  const comp=(await request.query(customerCompQuery)).recordset?.[0];
+  if(comp?.active){return;}
+  if(comp&&!live){throw problem(403,'MANAGEMENT_READ_ONLY','Complimentary management access has ended. Existing records remain available.');}
+  if(!live&&!sandbox){return;}
   if(live){
     const result=await request.query(`SELECT id FROM dbo.management_live_orders WITH (UPDLOCK,HOLDLOCK)
       WHERE tenant_id=@tenantId AND closed_at IS NULL AND risk_hold=0 AND
@@ -81,6 +87,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     return (await request.query(statement)).recordset || [];
   };
   const read = async (statement, params) => query(await getPool(), statement, params);
+  const customerComp = tenantId => readCustomerComp(read,tenantId);
   const locked = async (resource, action) => {
     // SQL UUIDs and HTTP UUIDs can differ in casing, but sp_getapplock
     // compares resource names as binary text even on case-insensitive databases.
@@ -135,7 +142,10 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
         SELECT 1 FROM dbo.management_billing_accounts a WHERE a.tenant_id=p.tenant_id
       )
       ORDER BY p.updated_at DESC,t.id`);
-    return rows.filter(row=>!liveWorkspace(row.workspaceId,env));
+    const [schema]=await read("SELECT OBJECT_ID('dbo.management_customer_comps','U') AS ready");
+    const comps=schema?.ready?await read('SELECT tenant_id FROM dbo.management_customer_comps'):[];
+    const pilotIds=new Set(comps.map(row=>identifier(row.tenant_id)));
+    return rows.filter(row=>!liveWorkspace(row.workspaceId,env)&&!pilotIds.has(identifier(row.workspaceId)));
   };
   const saveEnrollmentChoice=async({tenantId,actorId,market,plan,expectedVersion})=>{
     if(!['LK','BN'].includes(market)||!['monthly_card','annual_transfer'].includes(plan)||
@@ -144,7 +154,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     }
     return locked(tenantId,async q=>{
       await assertActor(q,tenantId,actorId);
-      if(liveWorkspace(tenantId,env)||await account(tenantId,q)){
+      if(liveWorkspace(tenantId,env)||await account(tenantId,q)||await readCustomerComp(q,tenantId)){
         throw problem(409,'ENROLLMENT_STATE_CHANGED','Billing has already been set up. Review the current subscription.');
       }
       if(!await preferenceSchemaReady(q)){
@@ -507,6 +517,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     return {id,version:expectedVersion+1};
   });
   const enroll = ({tenantId,actorId,reason,market,useApprovedSandboxBaseline=false}) => locked(tenantId,async q => {
+    if(await readCustomerComp(q,tenantId)){throw problem(409,'CUSTOMER_COMP_WORKSPACE','This customer workspace cannot be enrolled for sandbox billing.');}
     if(market==='BN'&&useApprovedSandboxBaseline){throw problem(400,'BILLING_CURRENCY_INVALID','Choose a published BND price for Brunei.');}
     const existing = await account(tenantId,q);
     if (existing) {
@@ -620,7 +631,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       current:{type:compType,expiresAt:change.expiresAt},reason:change.reason});
     return complimentaryStatus(tenantId, q);
   });
-  return {read,locked,account,assertActor,audit,inventory,ownerEnrollment,pendingOwnerEnrollments,saveEnrollmentChoice,listPricing,savePricing,enroll,beginCommand,completeCommand,
+  return {read,locked,customerComp,account,assertActor,audit,inventory,ownerEnrollment,pendingOwnerEnrollments,saveEnrollmentChoice,listPricing,savePricing,enroll,beginCommand,completeCommand,
     complimentaryStatus,setComplimentary,stagingEnabled,pendingStock,stageStock,withdrawStock,promoteStock,
     splitEnabled,splitPreviewLocked,reserveSplitLocked,activateSplitLocked,restorationEnabled,ceasedStock,restorationPreviewLocked,restoreStockLocked,recoveryEnabled:()=>env.MANAGEMENT_RECOVERY_SCHEMA_READY==='true',cessationEnabled,cessationPreviewLocked,ceaseStockLocked};
 };

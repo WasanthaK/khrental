@@ -72,7 +72,8 @@ const INTEGRATION_TESTED_MIGRATION_IDS = new Set([
   '20261204_02_sandbox_annual_transfer_proofs',
   '20261204_03_annual_payment_destinations',
   '20261205_01_owner_enrollment_preferences',
-  '20261205_02_commercial_annual_rates'
+  '20261205_02_commercial_annual_rates',
+  '20261205_03_customer_complimentary_access'
 ]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
