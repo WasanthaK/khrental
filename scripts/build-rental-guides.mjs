@@ -48,10 +48,10 @@ function carousel(role) {
   const topics = catalog[role];
   const slides = topics.map((t, i) => `<li${i ? ' hidden' : ''}><p class="journey-label">${escapeHtml(t.label)}</p><h3>${escapeHtml(t.question)}</h3><p>${escapeHtml(t.answer)}</p><a class="guide-link" href="${questionPath(t)}">Read the guide<span class="sr-only"> · ${escapeHtml(t.question)}</span></a></li>`).join('\n');
   return `<section class="journey-card" id="for-${role}s" aria-labelledby="${role}-title" data-carousel>
-<header><h2 id="${role}-title">${roles[role]}</h2><a href="/guides/#${role}">All topics</a></header>
+<header><h2 id="${role}-title">${role === 'owner' ? 'Owners &amp; managers' : 'Renters'}</h2>
+<div class="journey-pager" hidden><button type="button" data-step="-1" aria-label="Previous ${role} topic">←</button><span data-count>1 of ${topics.length}</span><button type="button" data-step="1" aria-label="Next ${role} topic">→</button></div></header>
 <ul class="journey-slides" aria-live="polite">${slides}</ul>
-<div class="journey-pager" hidden><button type="button" data-step="-1" aria-label="Previous ${role} topic">←</button><span data-count>1 of ${topics.length}</span><button type="button" data-step="1" aria-label="Next ${role} topic">→</button></div>
-${marketLinks(role)}</section>`;
+<div class="journey-card-actions">${marketLinks(role)}<a class="journey-all" href="/guides/#${role}">All ${role} topics</a></div></section>`;
 }
 
 const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
