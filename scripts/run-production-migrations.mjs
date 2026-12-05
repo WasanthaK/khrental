@@ -699,8 +699,33 @@ const MIGRATIONS = [
     file:'migrations/20261205_01_owner_enrollment_preferences.sql',
     inspect:inspectEnrollmentPreferences,
     verify:async pool=>assertSatisfied(inspectEnrollmentPreferences(pool),'Owner enrollment preference schema verification failed.')
+  },
+  {
+    id:'20261205_02_commercial_annual_rates',
+    file:'migrations/20261205_02_commercial_annual_rates.sql',
+    inspect:inspectCommercialAnnualRates,
+    verify:async pool=>assertSatisfied(inspectCommercialAnnualRates(pool),'Annual enrollment pricing verification failed.')
   }
 ];
+
+async function inspectCommercialAnnualRates(pool) {
+  const detail='Versioned annual enrollment prices for Sri Lanka and Brunei';
+  const {recordset}=await pool.request().query(`SELECT CASE WHEN
+    COL_LENGTH('dbo.management_commercial_annual_rates','base_minor')=4 AND
+    COL_LENGTH('dbo.management_commercial_annual_rates','threshold_minor')=4 AND
+    COL_LENGTH('dbo.management_commercial_annual_rates','rate_bps')=4 AND
+    COL_LENGTH('dbo.management_commercial_annual_rates','published_by')=16 AND
+    COL_LENGTH('dbo.management_commercial_annual_rates','published_at') IS NOT NULL AND
+    EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_commercial_annual_rates')
+      AND is_primary_key=1 AND is_disabled=0 AND INDEX_COL('dbo.management_commercial_annual_rates',index_id,1)='market'
+      AND INDEX_COL('dbo.management_commercial_annual_rates',index_id,2)='version')
+    THEN 1 ELSE 0 END AS ready`);
+  if(!recordset[0].ready){return {satisfied:false,detail};}
+  const seeds=await pool.request().query(`SELECT COUNT(*) AS valid FROM dbo.management_commercial_annual_rates
+    WHERE version=1 AND rate_bps=200 AND ((market='BN' AND base_minor=12000 AND threshold_minor=50000)
+      OR (market='LK' AND base_minor=1800000 AND threshold_minor=2500000))`);
+  return {satisfied:seeds.recordset[0].valid===2,detail};
+}
 
 async function inspectEnrollmentPreferences(pool) {
   const {recordset}=await pool.request().query(`SELECT CASE WHEN

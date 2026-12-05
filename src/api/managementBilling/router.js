@@ -1,3 +1,4 @@
+import {commercialAnnualRates,publishCommercialAnnualRate} from './commercialAnnualRates.js';
 import {currentDestination,destinationSchemaReady,displayDestination,saveDestination,withdrawDestination} from './annualDestinations.js';
 import {downloadAnnualProof,pendingAnnualProofs,proofExtensions,proofSchemaReady,requireProofSchema,returnAnnualProof,submitAnnualProof} from './annualTransferProofs.js';
 import {createLiveStripe,liveWorkspace} from './liveStripe.js';
@@ -68,6 +69,13 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
         throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');
       }
   };
+  router.get('/admin/commercial-annual-rates',globalAdmin,wrap(async(_req,res)=>{
+    res.set('Cache-Control','private, no-store');send(res,await commercialAnnualRates(store.read));
+  }));
+  router.put('/admin/commercial-annual-rates/:market',globalAdmin,wrap(async(req,res)=>{
+    exact(req.body,['expectedVersion','baseMinor','thresholdMinor','rateBps']);
+    send(res,await publishCommercialAnnualRate(store,authorizeAdmin(req),req.user.id,req.params.market,req.body));
+  }));
   router.use('/admin/annual',globalAdmin,wrap(async(_req,_res,next)=>{
     const [schema]=await store.read("SELECT OBJECT_ID('dbo.management_sandbox_annual_receipts','U') AS ready");
     if(!schema?.ready){throw problem(503,'ANNUAL_REGISTER_UNAVAILABLE','The annual sandbox register is awaiting database setup.');}
@@ -281,7 +289,7 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   }));
   router.get('/status',orgAdmin,wrap(async(req,res)=>{
     const summary=await service.summary(req.tenantId);
-    if(summary.status==='not_enrolled'){summary.enrollment=await store.ownerEnrollment(req.tenantId);}
+    if(summary.status==='not_enrolled'){summary.enrollment=await store.ownerEnrollment(req.tenantId,summary.inventory);}
     send(res,summary);
   }));
   router.post('/enrollment-choice',orgAdmin,wrap(async(req,res)=>{

@@ -1,4 +1,5 @@
 import React,{useState} from 'react';
+import AnnualRateTerms from './AnnualRateTerms';
 
 const markets={LK:'Sri Lanka',BN:'Brunei'};
 const plans={monthly_card:'Monthly by card',annual_transfer:'Annual by bank transfer or QR'};
@@ -27,6 +28,7 @@ export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annual
     {!enrollment?<p role="status">Enrollment preferences are temporarily unavailable. Try again later.</p>:<>
       {saved&&<p role="status"><strong>Pending activation</strong> · {markets[saved.market]} · {plans[saved.plan]}</p>}
       <p className="text-sm text-slate-700">{saved?'Your choice is saved. Nothing has been charged. You can change it here.':'Choose how you’d like to pay for this workspace.'} Paid enrollment is on hold. You’ll review and confirm payment before billing starts.</p>
+      {!editing&&saved?.plan==='annual_transfer'&&<AnnualRateTerms rate={enrollment.annualRates?.find(row=>row.market===saved.market)} showTotal/>}
       {editing?<form className="space-y-4" onSubmit={submit}>
         <label className="block text-sm font-semibold">Billing country
           <select required value={market} disabled={busy} onChange={e=>setMarket(e.target.value)} className="mt-1 block min-h-11 w-full max-w-sm rounded-lg border border-slate-400 bg-white px-3">
@@ -45,7 +47,7 @@ export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annual
           {plan==='monthly_card'&&market==='LK'?<>
             <p><strong>Monthly base for this workspace · {lkr.format(enrollment.lkMonthlyBaseMinor*dwellings.length/100)}</strong></p>
             <p>{lkr.format(enrollment.lkMonthlyBaseMinor/100)} per dwelling per month. At renewal, add 2% of the portion of each dwelling’s agreed monthly rent above LKR 25,000.</p>
-          </>:<p>The {plan==='monthly_card'?'monthly':'annual'} price in {market==='LK'?'LKR':'BND'} will be confirmed before payment.</p>}
+          </>:plan==='annual_transfer'?<AnnualRateTerms rate={enrollment.annualRates?.find(row=>row.market===market)} showTotal/>:<p>The monthly price in {market==='LK'?'LKR':'BND'} will be confirmed before payment.</p>}
           {plan==='annual_transfer'&&<p>Once an invoice is issued, open Bank transfer &amp; payment proof for payment instructions and to upload your receipt.</p>}
         </div>}
         {error&&<p role="alert" className="text-red-800">{error}</p>}

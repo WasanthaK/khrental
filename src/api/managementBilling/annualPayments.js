@@ -2,8 +2,7 @@ import {checkReceiptProof,proofSchemaReady,workspaceProofs} from './annualTransf
 import {currentDestination,destinationSchemaReady,invoiceDestination} from './annualDestinations.js';
 import {randomUUID} from 'node:crypto';
 import {entitlement,hash,identifier,problem} from './contract.js';
-import {dwellingRentLines} from './localMarketFee.js';
-import {dwellingRenewalFeeMinor} from '../../utils/managementDwellingFee.js';
+import {annualRentCharges} from './localMarketFee.js';
 import {liveWorkspace} from './liveStripe.js';
 
 const currencies={LK:'LKR',BN:'BND'};
@@ -221,9 +220,7 @@ export async function annualQuote(store,q,tenantId,account,prior) {
   }
   const currency=currencies[account.market];
   const agreements=price.rateBps?await q("SELECT propertyid,unitid,rentamount,terms FROM dbo.agreements WHERE tenant_id=@tenantId AND status='active'",{tenantId}):[];
-  const lines=dwellingRentLines(inventory,agreements,currency).map(row=>({key:row.key,
-    monthlyRentMinor:price.rateBps?row.monthlyRentMinor:null,annualSurchargeMinor:price.rateBps?
-      12*dwellingRenewalFeeMinor({baseFeeMinor:0,includedRentMinor:price.thresholdMinor,excessRateBasisPoints:price.rateBps},row.monthlyRentMinor):0})).sort((a,b)=>a.key.localeCompare(b.key));
+  const lines=annualRentCharges(inventory,agreements,price,currency);
   const baseMinor=price.baseMinor*inventory.length,surchargeMinor=lines.reduce((sum,line)=>sum+line.annualSurchargeMinor,0);
   const [dates]=await q(`DECLARE @today date=CONVERT(date,SYSUTCDATETIME());
     DECLARE @start date=CASE WHEN CONVERT(date,@previousEnd)>@today THEN CONVERT(date,@previousEnd) ELSE @today END;

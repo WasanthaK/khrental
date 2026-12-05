@@ -1,3 +1,4 @@
+import {annualEnrollmentEstimates} from './commercialAnnualRates.js';
 import {baseMinor} from './liveCatalog.js';
 import {liveWorkspace} from './liveStripe.js';
 import {billingClock} from './clock.js';
@@ -114,12 +115,13 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     "SELECT COL_LENGTH('dbo.management_owner_enrollment_preferences','payment_plan') AS available"))[0]?.available);
   const readPreference=async(tenantId,q)=>(await q(`SELECT market,payment_plan AS [plan],version
     FROM dbo.management_owner_enrollment_preferences WHERE tenant_id=@tenantId`,{tenantId}))[0]??null;
-  const ownerEnrollment=async tenantId=>{
+  const ownerEnrollment=async(tenantId,inventory=[])=>{
     if(!await preferenceSchemaReady(read)){return null;}
     const choice=await readPreference(tenantId,read);
-    const countries=choice?[]:await read(`SELECT DISTINCT country_code FROM dbo.properties
-      WHERE tenant_id=@tenantId AND country_code IS NOT NULL`,{tenantId});
-    return {choice,suggestedMarket:choice?.market??(countries.length===1?countries[0].country_code:null),lkMonthlyBaseMinor:baseMinor};
+    const properties=await read('SELECT id,country_code FROM dbo.properties WHERE tenant_id=@tenantId',{tenantId});
+    const countries=[...new Set(properties.map(p=>p.country_code).filter(Boolean))];
+    return {choice,suggestedMarket:choice?.market??(countries.length===1?countries[0]:null),lkMonthlyBaseMinor:baseMinor,
+      annualRates:await annualEnrollmentEstimates(read,tenantId,inventory,properties)};
   };
   const pendingOwnerEnrollments=async()=>{
     if(!await preferenceSchemaReady(read)){
