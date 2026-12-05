@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "build:marketing": "node scripts/build-rental-guides.mjs && node scripts/build-market-languages.mjs",
     "setup-env": "node scripts/setup-env.js",
     "generate-env-config": "node scripts/generate-env-config.js",
     "dev": "npm run generate-env-config && node server.js",

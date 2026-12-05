@@ -5,6 +5,8 @@ on:
     paths:
       - 'marketing/**'
       - 'scripts/build-rental-guides.mjs'
+      - 'scripts/build-market-languages.mjs'
+      - 'scripts/market-languages/**'
       - 'scripts/rental-guide-content.json'
       - 'scripts/verify-rental-search.py'
       - 'src/components/DatabaseReadiness.jsx'
@@ -26,6 +28,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: node scripts/build-rental-guides.mjs --check
+      - run: node scripts/build-market-languages.mjs
       - run: python3 scripts/verify-rental-search.py
       - run: npm ci
       - name: Verify release paths in a localhost Chromium browser

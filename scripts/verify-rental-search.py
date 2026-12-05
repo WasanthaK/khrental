@@ -92,6 +92,17 @@ for market in ('lk', 'bn'):
         assert {prefix + '/search/', prefix + '/owners/'} <= guide.links, path
         assert not any(a.startswith('/bn/' if market == 'lk' else '/lk/') for a in guide.links), path
 
+# Check the language entry links and raw HTML answers, including on the live host.
+for market, language in [('lk', 'si'), ('lk', 'ta'), ('bn', 'ms')]:
+    prefix = f'/{market}/{language}/'
+    assert prefix in pages['/'].links, prefix
+    localized_home = Page(prefix)
+    assert localized_home.h1_count == 1 and prefix+'search/' in localized_home.links, prefix
+    for topic in catalog['renter'] + catalog['owner']:
+        href = prefix + 'guides/' + topic['guide'] + '/#' + topic['id']
+        assert href in localized_home.links, href
+    assert 'rent-within-budget' in Page(prefix+'guides/finding-a-rental/').ids
+
 robots = read('/robots.txt')
 groups = robots.strip().split('\n\n')
 assert 'User-agent: Googlebot\nUser-agent: OAI-SearchBot\n' in groups[0]
