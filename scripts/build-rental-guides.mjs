@@ -56,14 +56,16 @@ ${marketLinks(role)}</section>`;
 
 const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const placeholder = /<!-- rental carousels -->[\s\S]*?<!-- end rental carousels -->/;
-if (!placeholder.test(home)) throw new Error('Homepage carousel markers are missing');
+if (!placeholder.test(home)) {
+  throw new Error('Homepage carousel markers are missing');
+}
 output('index.html', home.replace(placeholder, () => `<!-- rental carousels -->
 <div class="container journey-grid">${carousel('renter')}\n${carousel('owner')}</div>
 <!-- end rental carousels -->`));
 
 const directory = Object.keys(roles).map(role => `<section id="${role}"><h2>${roles[role]}</h2>${guides.map(guide => {
   const topics = catalog[role].filter(t => t.guide === guide.slug);
-  if (!topics.length) return '';
+  if (!topics.length) { return ''; }
   const links = topics.map(t => `<li><a href="${questionPath(t)}">${escapeHtml(t.question)}</a></li>`).join('\n');
   return `<h3><a href="${guidePath(guide.slug)}">${escapeHtml(guide.title)}</a></h3><ul>${links}</ul>`;
 }).join('\n')}</section>`).join('\n');
@@ -75,7 +77,7 @@ ${directory}`));
 for (const guide of guides) {
   const sections = Object.keys(roles).map(role => {
     const topics = catalog[role].filter(t => t.guide === guide.slug);
-    if (!topics.length) return '';
+    if (!topics.length) { return ''; }
     return `<p class="guide-role">${roles[role]}</p>\n` + topics.map(t => `<section id="${t.id}"><h2>${escapeHtml(t.question)}</h2><p>${escapeHtml(t.answer)}</p></section>`).join('\n');
   }).join('\n');
   const more = guide.slug === 'finding-a-rental'
@@ -91,7 +93,9 @@ output('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="ht
   urls.map(url => '  <url><loc>' + site + url + '</loc></url>').join('\n') + '\n</urlset>\n');
 const ids = new Set();
 for (const { id, guide } of [...renter, ...owner]) {
-  if (ids.has(id) || !guides.some(g => g.slug === guide) || !/^[a-z0-9-]+$/.test(id)) throw new Error('Invalid topic ' + id);
+  if (ids.has(id) || !guides.some(g => g.slug === guide) || !/^[a-z0-9-]+$/.test(id)) {
+    throw new Error('Invalid topic ' + id);
+  }
   ids.add(id);
 }
 console.log(`${ids.size} questions across ${guides.length} rental guides. ${urls.length} canonical pages.`);

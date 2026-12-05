@@ -163,26 +163,6 @@ try{
       const file=path.resolve(base,'.'+u.pathname+(u.pathname.endsWith('/')?'index.html':''));
       assert.ok(file.startsWith(base+path.sep)&&fs.existsSync(file),p+' broken internal link '+l);
     }
-    if(p==='/'){
-      for(const role of ['renter','owner']){
-        const cardSelector='#for-'+role+'s';
-        const card=await page.$(cardSelector);
-        const question=()=>card.$eval('li:not([hidden]) h3',el=>el.textContent);
-        const first=await question();
-        await page.click(cardSelector+' [data-step="1"]');
-        assert.notEqual(await question(),first);
-        const href=await card.$eval('li:not([hidden]) .guide-link',el=>el.href);
-        const guide=await browser.newPage();
-        await guide.setJavaScriptEnabled(false);
-        const result=await guide.goto(href);
-        assert.equal(result.status(),200);
-        const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
-        assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
-        await guide.close();
-        await page.click(cardSelector+' [data-step="-1"]');
-        assert.equal(await question(),first);
-      }
-    }
     if(p==='/'&&(width===390||width===1280)){
       fs.mkdirSync('verification-browse-proof',{recursive:true});
       await page.screenshot({path:'verification-browse-proof/home-rental-copy-'+width+'.png',fullPage:true});
@@ -213,7 +193,29 @@ try{
       const menu=await page.$('.mobile-menu summary');assert.ok(menu,p+' mobile menu');
       await menu.focus();await page.keyboard.press('Enter');
       assert.ok(await page.$eval('.mobile-menu',e=>e.open),p+' keyboard menu');
+      await page.keyboard.press('Enter');
     }
+    if(p==='/'){
+      for(const role of ['renter','owner']){
+        const cardSelector='#for-'+role+'s';
+        const card=await page.$(cardSelector);
+        const question=()=>card.$eval('li:not([hidden]) h3',el=>el.textContent);
+        const first=await question();
+        await page.click(cardSelector+' [data-step="1"]');
+        assert.notEqual(await question(),first);
+        const href=await card.$eval('li:not([hidden]) .guide-link',el=>el.href);
+        const guide=await browser.newPage();
+        await guide.setJavaScriptEnabled(false);
+        const result=await guide.goto(href);
+        assert.equal(result.status(),200);
+        const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
+        assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
+        await guide.close();
+        await page.click(cardSelector+' [data-step="-1"]');
+        assert.equal(await question(),first);
+      }
+    }
+
     await page.close();passes++;
   }}
   // Country changes retain the selected rental category, without carrying arbitrary query data.

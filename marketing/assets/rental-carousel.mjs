@@ -24,7 +24,9 @@ for (const card of document.querySelectorAll('[data-carousel]')) {
     if (startTouch && changedTouches.length === 1) {
       const x = changedTouches[0].clientX - startTouch[0];
       const y = changedTouches[0].clientY - startTouch[1];
-      if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) move(x < 0 ? 1 : -1);
+      if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) {
+        move(x < 0 ? 1 : -1);
+      }
     }
     startTouch = null;
   }, { passive: true });
