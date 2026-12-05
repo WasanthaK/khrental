@@ -1,3 +1,4 @@
+import { translate as t, hasMarketCopy } from './market-copy.mjs';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const interval = 9000;
 
@@ -17,15 +18,15 @@ for (const card of document.querySelectorAll('[data-carousel]')) {
     slides[current].hidden = true;
     current = (current + step + slides.length) % slides.length;
     slides[current].hidden = false;
-    count.textContent = (current + 1) + ' of ' + slides.length;
+    count.textContent = t('{n} of {total}').replace('{n}', current + 1).replace('{total}', slides.length);
   }
 
   function schedule() {
     window.clearTimeout(timer);
     const running = enabled && visible && !hovering && !document.hidden;
     const label = enabled ? 'Pause' : 'Play';
-    rotation.textContent = label;
-    rotation.setAttribute('aria-label', label + ' ' + rotation.dataset.role + ' topics');
+    rotation.textContent = t(label);
+    rotation.setAttribute('aria-label', hasMarketCopy ? t(label) + ' · ' + t(rotation.dataset.role === 'owner' ? 'Owners & managers' : 'Renters') : label + ' ' + rotation.dataset.role + ' topics');
     track.setAttribute('aria-live', running ? 'off' : 'polite');
     if (running) timer = window.setTimeout(() => { move(1); schedule(); }, interval);
   }

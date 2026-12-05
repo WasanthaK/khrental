@@ -1,3 +1,4 @@
+import { translate as t, hasMarketCopy } from './market-copy.mjs';
 // Quixo.Homes read-only catalog display. No credentials and no private property fields.
 // It is always dormant until the independent static-site review flag is enabled.
 const apiOrigin='https://app.quixo.homes';
@@ -57,21 +58,21 @@ if(filterForm){
   if(pending){
     const banner=document.createElement('section');
     banner.className='verification-reminder';banner.setAttribute('role','status');
-    banner.setAttribute('aria-label','Email verification reminder');
+    banner.setAttribute('aria-label',t('Email verification reminder'));
     const copy=document.createElement('div');
-    const title=document.createElement('strong');title.textContent='Verify your email to unlock account features';
-    const text=document.createElement('p');text.textContent='Keep browsing while you wait. Check your inbox for a verification link.';
+    const title=document.createElement('strong');title.textContent=t('Verify your email to unlock account features');
+    const text=document.createElement('p');text.textContent=t('Keep browsing while you wait. Check your inbox for a verification link.');
     copy.append(title,text);
     const actions=document.createElement('div');actions.className='verification-reminder-actions';
     const search=pending.intent?'?listingId='+pending.intent.listingId+'&country='+pending.intent.country:'';
     const clear=()=>{try{sessionStorage.removeItem(key);}catch{}banner.remove();};
     const next=document.createElement('a');next.className='verification-reminder-continue';
     next.href=apiOrigin+(pending.intent?'/enquire'+search:'/seeker');
-    next.textContent='Continue after verifying';next.addEventListener('click',clear);
+    next.textContent=t('Continue after verifying');next.addEventListener('click',clear);
     const signin=document.createElement('a');signin.href=apiOrigin+'/login'+search;
-    signin.textContent='Already registered? Sign in';signin.addEventListener('click',clear);
+    signin.textContent=t('Already registered? Sign in');signin.addEventListener('click',clear);
     const dismiss=document.createElement('button');dismiss.type='button';
-    dismiss.textContent='×';dismiss.setAttribute('aria-label','Dismiss verification reminder');
+    dismiss.textContent='×';dismiss.setAttribute('aria-label',t('Dismiss verification reminder'));
     dismiss.addEventListener('click',clear);
     actions.append(next,signin,dismiss);banner.append(copy,actions);
     document.querySelector('main')?.before(banner);
@@ -127,18 +128,18 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       if(!list)return;
       list.replaceChildren();
       const heading=previewArea.querySelector('[data-public-listing-heading]');
-      if(heading)heading.textContent=detailPage?'Property details':selectedKind&&kindLabels[selectedKind]?'Available '+kindLabels[selectedKind]:'Available registered rentals';
+      if(heading)heading.textContent=t(detailPage?'Property details':selectedKind&&kindLabels[selectedKind]?'Available '+kindLabels[selectedKind]:'Available registered rentals');
       const categoryMatches=item=>!kinds.includes(selectedKind)||(selectedKind==='commercial'?['commercial','retail','office'].includes(item.category):item.category===selectedKind);
       const inCategory=Array.isArray(items)?items.filter(item=>item?.country===market&&categoryMatches(item)):[];
       const visible=inCategory.filter(item=>(!locationQuery||[item.title,item.location].some(value=>typeof value==='string'&&value.toLocaleLowerCase().includes(locationQuery)))&&
         (maximumRent===null||(Number.isFinite(item.monthlyRent)&&item.monthlyRent>0&&item.monthlyRent<=maximumRent)));
       const filterStatus=document.querySelector('[data-rental-filter-status]');
-      if(filterStatus)filterStatus.textContent=visible.length+' '+(visible.length===1?'property':'properties')+' matching your filters.';
+      if(filterStatus)filterStatus.textContent=hasMarketCopy?t('{n} matching properties').replace('{n}',visible.length):visible.length+' '+(visible.length===1?'property':'properties')+' matching your filters.';
       if(!visible.length){
         const msg=document.createElement('p');
         msg.textContent=isSearchPage&&(requestedLocation||maximumRent!==null)&&inCategory.length
-          ?'No properties match these filters. Adjust or clear them to see more rentals.'
-          :'No available registered rental properties are currently listed.';
+          ?t('No properties match these filters. Adjust or clear them to see more rentals.')
+          :t('No available registered rental properties are currently listed.');
         list.append(msg);
         previewArea.hidden=false;
         return;
@@ -154,36 +155,36 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
           photo.loading='lazy';
           photo.className='preview-photo';
           photo.alt=typeof imageEntry.alt==='string'&&imageEntry.alt.trim()
-            ?imageEntry.alt.slice(0,180):'Rental property photograph';
+            ?imageEntry.alt.slice(0,180):t('Rental property photograph');
           photo.src=imageURL;
           article.append(photo);
         }
         if(!imageURL){
           const placeholder=document.createElement('div');placeholder.className='media-placeholder';
-          placeholder.textContent='Photograph not available yet';article.append(placeholder);
+          placeholder.textContent=t('Photograph not available yet');article.append(placeholder);
         }
         const panel=document.createElement('div');
         panel.className='listing-copy';
         const type=document.createElement('small');
-        type.textContent=(kindLabels[item.category]||String(item.category||'rental')).toUpperCase();
+        type.textContent=t(kindLabels[item.category]||String(item.category||'rental')).toUpperCase();
         const title=document.createElement('h3');
         title.textContent=item.title;
         const loc=document.createElement('p');
-        loc.textContent=item.location||'Location available on request';
+        loc.textContent=item.location||t('Location available on request');
         const price=document.createElement('p');
         price.className='rent';
         price.textContent=Number.isFinite(item.monthlyRent)&&item.monthlyRent>0
-          ?new Intl.NumberFormat(market==='LK'?'en-LK':'en-BN',{
+          ?new Intl.NumberFormat(document.documentElement.lang,{
             style:'currency',currency:market==='LK'?'LKR':'BND',
-            maximumFractionDigits:0}).format(item.monthlyRent)+' / month'
-          :'Rent on request';
+            maximumFractionDigits:0}).format(item.monthlyRent)+' '+t('/ month')
+          :t('Rent on request');
         panel.append(type,title,loc,price);
         if(!detailPage){
-          const link=document.createElement('a');link.href='/'+market.toLowerCase()+'/property/?id='+encodeURIComponent(item.id);
-          link.textContent='View property →';panel.append(link);
+          const link=document.createElement('a');link.href='/'+market.toLowerCase()+'/'+(hasMarketCopy?document.documentElement.lang.split('-')[0]+'/':'')+'property/?id='+encodeURIComponent(item.id);
+          link.textContent=t('View property →');panel.append(link);
         }else{
           const note=document.createElement('p');
-          note.textContent='You can browse without an account. Check enquiry availability for further steps.';
+          note.textContent=t('You can browse without an account. Check enquiry availability for further steps.');
           panel.append(note);
           const controller=new AbortController();
           const timeout=setTimeout(()=>controller.abort(),10000);
@@ -195,8 +196,8 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
               if(result?.data?.enquiriesOpen!==true||!panel.isConnected){return;}
               const enquire=document.createElement('a');
               enquire.href=apiOrigin+'/enquire?listingId='+encodeURIComponent(item.id)+'&country='+market;
-              enquire.textContent='Express your interest';panel.insertBefore(enquire,note);
-              note.textContent='Sign in or create a free account to contact the owner. We’ll bring you back to this property. An enquiry does not reserve this property or confirm a viewing.';
+              enquire.textContent=t('Express your interest');panel.insertBefore(enquire,note);
+              note.textContent=t('Sign in or create a free account to contact the owner. We’ll bring you back to this property. An enquiry does not reserve this property or confirm a viewing.');
             }).catch(()=>{}).finally(()=>clearTimeout(timeout));
         }
         article.append(panel);
@@ -208,7 +209,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     };
     previewArea.hidden=false;
     const loading=previewArea.querySelector('[data-public-listing-cards]');
-    if(loading){loading.textContent='Loading available properties…';loading.setAttribute('aria-live','polite');}
+    if(loading){loading.textContent=t('Loading available properties…');loading.setAttribute('aria-live','polite');}
     const loadFeed=async()=>{
       // Fast failures can arrive while the service is still starting. Space
       // retries across a bounded window, only while this page needs the feed.
@@ -230,7 +231,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         finally{clearTimeout(timeout);}
         if(performance.now()+retryDelay>=deadline){break;}
         if(loading&&retryDelay===3000){
-          loading.textContent='Listings are taking longer to load. We’ll keep trying automatically.';
+          loading.textContent=t('Listings are taking longer to load. We’ll keep trying automatically.');
         }
         await new Promise(resolve=>setTimeout(resolve,retryDelay));
         retryDelay=Math.min(retryDelay*2,15000);
@@ -252,10 +253,10 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       if(list){
         list.replaceChildren();
         const msg=document.createElement('p');
-        msg.textContent=detailPage?'This property is unavailable or no longer publicly listed. Return to search for available properties.':'Rental listings are temporarily unavailable. Please try again.';
+        msg.textContent=detailPage?t('This property is unavailable or no longer publicly listed. Return to search for available properties.'):t('Rental listings are temporarily unavailable. Please try again.');
         list.append(msg);
         const retry=document.createElement('button');
-        retry.type='button';retry.textContent='Try again';retry.dataset.catalogRetry='true';
+        retry.type='button';retry.textContent=t('Try again');retry.dataset.catalogRetry='true';
         retry.addEventListener('click',()=>location.reload());
         list.append(retry);
       }

@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 const base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../marketing');
 const sitePaths=['/','/terms/','/privacy/',...['lk','bn'].flatMap(c=>['', 'search/','property/','owners/','how-it-works/'].map(x=>'/'+c+'/'+x))];
-const types={'.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.txt':'text/plain','.webp':'image/webp','.ico':'image/x-icon','.mjs':'text/javascript'};
+const types={'.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.txt':'text/plain','.webp':'image/webp','.woff':'font/woff','.ico':'image/x-icon','.mjs':'text/javascript'};
 const app=http.createServer((req,res)=>{
   try{
     const u=new URL(req.url,'http://127.0.0.1'),suffix=decodeURIComponent(u.pathname);
     const file=path.resolve(base,'.'+suffix+(suffix.endsWith('/')?'index.html':''));
-    if(!file.startsWith(base+path.sep)||!/\.(html|css|svg|txt|webp|ico|mjs)$/.test(file)) {res.writeHead(404);return res.end();}
+    if(!file.startsWith(base+path.sep)||!/\.(html|css|svg|txt|webp|woff|ico|mjs)$/.test(file)) {res.writeHead(404);return res.end();}
     const content=fs.readFileSync(file);res.writeHead(200,{'Content-Type':types[path.extname(file)]});res.end(content);
   }catch{res.writeHead(404);res.end();}
 });
@@ -232,6 +232,49 @@ try{
 
     await page.close();passes++;
   }}
+  for (const [country,language] of [['lk','si'],['lk','ta'],['bn','ms']]) {
+    const context = await browser.createBrowserContext();
+    const tab = await context.newPage();
+    await tab.setViewport({width:320,height:760});
+    await tab.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+    const region = country.toUpperCase();
+    const prefix = '/'+country+'/'+language+'/';
+    await tab.setRequestInterception(true);
+    tab.on('request',request=>{
+      if (request.url().startsWith(origin+'/')) {return void request.continue();}
+      if (request.url()===apiOrigin+'/api/public-listings?country='+region) {
+        return void request.respond({status:200,contentType:'application/json',
+          headers:{'Access-Control-Allow-Origin':origin},body:JSON.stringify({country:region,data:[{
+            id:fixtureId,country:region,title:'Original owner title',category:'residential',monthlyRent:100
+          }]})});
+      }
+      return void request.abort();
+    });
+    await tab.goto(origin+'/');
+    const entry='#markets a[hreflang="'+language+'"]';
+    assert.ok(await tab.$eval(entry,e=>e.getBoundingClientRect().bottom<=innerHeight),'Language choice visible on first phone screen');
+    await Promise.all([tab.waitForNavigation(),tab.click(entry)]);
+    assert.equal(new URL(tab.url()).pathname,prefix);
+    assert.equal(await tab.$eval('html',e=>e.lang),language+'-'+region);
+    assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Localized home fits phone');
+    const action = await tab.$eval('#for-owners .journey-primary',e=>e.href);
+    await tab.goto(action);
+    assert.ok(await tab.$('a[href="'+apiOrigin+'/owner-sign-up?country='+region+'"]'));
+    await tab.goto(origin+prefix);
+    const firstQuestion=await tab.$eval('#for-renters li h3',e=>e.textContent);
+    const answer=await tab.$eval('#for-renters li a',e=>e.href);
+    await tab.goto(answer);
+    assert.equal(await tab.$eval(new URL(answer).hash+' h2',e=>e.textContent),firstQuestion);
+    await tab.goto(origin+prefix+'search/?type=residential&maxRent=500');
+    await tab.waitForSelector('[data-public-listing-cards] .listing h3');
+    assert.equal(await tab.$eval('.listing h3',e=>e.textContent),'Original owner title');
+    assert.ok((await tab.$eval('.listing a',e=>e.pathname+e.search)).startsWith(prefix+'property/?id='));
+    const enLink=await tab.$eval('a[data-language="en"]',e=>new URL(e.href).searchParams.get('maxRent'));
+    assert.equal(enLink,'500','Language switching preserves the price filter');
+    await tab.goto(origin+'/');
+    await tab.waitForFunction(expected=>location.pathname===expected,{},prefix);
+    await context.close();
+  }
   // In a fresh browser context the first choice establishes the journey. Test
   // the real 9-second clock on both visible cards, then reduced motion and pause.
   const marketContext = await browser.createBrowserContext();

@@ -1,0 +1,48 @@
+@font-face { font-family:"Quixo Sinhala"; src:url("/assets/fonts/NotoSansSinhala-Regular.woff") format("woff"); font-weight:400; font-display:swap; unicode-range:U+0D80-0DFF,U+200C-200D; }
+@font-face { font-family:"Quixo Sinhala"; src:url("/assets/fonts/NotoSansSinhala-Bold.woff") format("woff"); font-weight:700; font-display:swap; unicode-range:U+0D80-0DFF,U+200C-200D; }
+@font-face { font-family:"Quixo Tamil"; src:url("/assets/fonts/NotoSansTamil-Regular.woff") format("woff"); font-weight:400; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D; }
+@font-face { font-family:"Quixo Tamil"; src:url("/assets/fonts/NotoSansTamil-Bold.woff") format("woff"); font-weight:700; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D; }
+.language-gateway { padding-block: clamp(18px, 3vw, 34px); }
+.language-gateway h1 { margin: 0 0 14px; font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.15; }
+.language-countries { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.language-countries > section { border: 1px solid #cbdce3; border-radius: 10px; padding: 14px 18px; background: #f1f6f8; }
+.language-countries > section + section { background: #f0f6f2; border-color: #d0e1d7; }
+.language-countries h2 { display: inline; margin: 0; font-size: 1.2rem; }
+.language-countries p { display: inline; margin: 0 0 0 .6em; color: #435765; font-size: .95rem; }
+.language-options { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.language-options a, .market-languages a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: .22em; }
+.language-options a { background: white; border: 1px solid #a4bac8; border-radius: 7px; padding: 4px 14px; font-weight: 650; }
+.market-languages { background: #eef4f4; }
+.market-languages > div { display:flex; flex-wrap:wrap; gap: 0 16px; align-items:center; }
+.market-languages a { padding: 4px; font-size: .95rem; }
+.market-languages [aria-current] { font-weight: 750; text-decoration: none; border-bottom: 2px solid #17634c; }
+.entry-headline { margin:0; font-size:clamp(1.65rem,3.8vw,3.2rem); line-height:1.1; letter-spacing:-.035em; color:inherit; }
+.locale-header { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:60px; }
+.localized-market { line-height:1.65; }
+.localized-market :is(h1,h2,h3,.eyebrow,.journey-label) { letter-spacing:normal; text-transform:none; }
+.localized-market .journey-hero h1 { line-height:1.35; font-size:clamp(1.55rem,3.5vw,2.8rem); }
+.localized-market .journey-slides h3, .localized-market .guide-content :is(h1,h2), .localized-market .journey-card header h2 { line-height:1.45; }
+.localized-market .journey-slides p { line-height:1.7; }
+.localized-market .journey-card > header { flex-wrap:wrap; }
+.localized-market .journey-card header h2 { flex:1 1 auto; }
+.localized-market .journey-pager { flex-wrap:wrap; }
+.localized-market .journey-pager [data-rotation] { min-width:44px; padding-inline:8px; }
+.localized-market .locale-intro { padding-block:clamp(24px,4vw,48px); }
+.locale-intro h1 { margin:0 0 15px; line-height:1.4; font-size:clamp(1.65rem,4vw,3rem); }
+.locale-intro p { max-width:70ch; }
+.localized-market .search-tabs { flex-wrap:wrap; width:fit-content; }
+.localized-market .search-tabs a { white-space:normal; min-width:0; }
+.locale-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-block:20px; }
+.locale-filters label { display:grid; gap:6px; }
+.locale-filters input { padding:10px; max-width:100%; min-height:44px; border:1px solid #9eafb9; border-radius:6px; font:inherit; }
+.localized-market .footer-flex { flex-wrap:wrap; }
+:lang(si) { font-family:"Quixo Sinhala","Noto Sans Sinhala","Nirmala UI","Iskoola Pota",sans-serif; }
+:lang(ta) { font-family:"Quixo Tamil","Noto Sans Tamil","Nirmala UI","Tamil Sangam MN","Latha",sans-serif; }
+@media (max-width:650px) {
+  .language-countries { grid-template-columns:1fr; gap:8px; }
+  .language-countries > section { padding:10px 12px; }
+  .language-gateway h1 { margin-bottom:10px; }
+  .language-options { margin-top:6px; }
+  .locale-filters label { width:100%; }
+  .localized-market .category-grid { grid-template-columns:1fr; }
+}

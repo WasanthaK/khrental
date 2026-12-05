@@ -1,17 +1,32 @@
-// Country URLs work independently of scripts and always take precedence over a saved choice.
+// Explicit URLs choose the language and market. A neutral return visit uses
+// the previous choice. The language links also work with storage disabled.
 const preference = 'quixo.homes.market';
 const path = location.pathname;
 const market = path.match(/^\/(lk|bn)(?:\/|$)/)?.[1];
+const allowed = { lk: ['si','ta'], bn: ['ms'] };
+const language = path.split('/')[2];
 try {
   if (market) {
     localStorage.setItem(preference, market);
+    localStorage.setItem(preference + '.' + market, allowed[market].includes(language) ? language : 'en');
   } else if (!location.search && (path === '/' || path.startsWith('/guides/'))) {
     const saved = localStorage.getItem(preference);
-    // #markets explicitly opens the chooser, including when following a switch link.
     if ((saved === 'lk' || saved === 'bn') && !(path === '/' && location.hash === '#markets')) {
-      location.replace('/' + saved + path + location.hash);
+      const savedLanguage = localStorage.getItem(preference + '.' + saved);
+      const prefix = '/' + saved + (allowed[saved].includes(savedLanguage) ? '/' + savedLanguage : '');
+      location.replace(prefix + path + location.hash);
     }
   }
 } catch {
-  // Storage is optional. All country, search and guide links are ordinary anchors.
+  // Navigation remains available when storage is blocked.
+}
+for (const link of document.querySelectorAll('[data-language]')) {
+  const target = new URL(link.href);
+  const current = new URL(location.href);
+  const keys = path.endsWith('/search/') ? ['type','location','maxRent'] : path.endsWith('/property/') ? ['id'] : [];
+  for (const key of keys) {
+    if (current.searchParams.has(key)) target.searchParams.set(key,current.searchParams.get(key));
+  }
+  target.hash = current.hash;
+  link.href = target.pathname + target.search + target.hash;
 }
