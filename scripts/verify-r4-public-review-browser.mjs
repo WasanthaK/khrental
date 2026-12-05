@@ -165,10 +165,11 @@ try{
     }
     if(p==='/'){
       for(const role of ['renter','owner']){
-        const card=await page.$('#for-'+role+'s');
+        const cardSelector='#for-'+role+'s';
+        const card=await page.$(cardSelector);
         const question=()=>card.$eval('li:not([hidden]) h3',el=>el.textContent);
         const first=await question();
-        await card.click('[data-step="1"]');
+        await page.click(cardSelector+' [data-step="1"]');
         assert.notEqual(await question(),first);
         const href=await card.$eval('li:not([hidden]) .guide-link',el=>el.href);
         const guide=await browser.newPage();
@@ -178,7 +179,7 @@ try{
         const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
         assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
         await guide.close();
-        await card.click('[data-step="-1"]');
+        await page.click(cardSelector+' [data-step="-1"]');
         assert.equal(await question(),first);
       }
     }
