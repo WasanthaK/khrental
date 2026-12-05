@@ -226,7 +226,8 @@ test('management write expiry uses the locked database timestamp rather than the
   let row={stripe_account_id:BILLING_ACCOUNT,subscription_status:'active',initial_payment_verified:true,
     paid_through:new Date('2026-11-09T00:00:00Z'),entitlement_checked_at:new Date('2026-11-10T00:00:00Z')};
   t.mock.method(sql.Request.prototype,'query',async function(statement){
-    if(statement.includes('management_customer_comps')){return {recordset:[]};}
+    // Before the customer grant migration SQL Server returns no result set for the optional read.
+    if(statement.includes('management_customer_comps')){return {};}
     assert.equal(this.parent,transaction);
     assert.equal(this.parameters.tenantId.value,tenant);
     return {recordset:row?[row]:[]};

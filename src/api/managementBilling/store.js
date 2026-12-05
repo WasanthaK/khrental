@@ -21,7 +21,7 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
   }
   const request = new sql.Request(transaction);
   request.input('tenantId', sql.UniqueIdentifier, tenantId);
-  const comp=(await request.query(customerCompQuery)).recordset[0];
+  const comp=(await request.query(customerCompQuery)).recordset?.[0];
   if(comp?.active){return;}
   if(comp&&!live){throw problem(403,'MANAGEMENT_READ_ONLY','Complimentary management access has ended. Existing records remain available.');}
   if(!live&&!sandbox){return;}
