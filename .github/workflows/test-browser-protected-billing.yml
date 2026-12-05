@@ -25,6 +25,7 @@ on:
       - 'src/components/admin/MarketSandboxCollectors.jsx'
       - 'src/pages/ManagementSubscription.jsx'
       - 'src/components/billing/OwnerEnrollment.jsx'
+      - 'src/components/admin/OwnerEnrollmentList.jsx'
       - 'src/components/properties/StockImportForm.jsx'
       - 'src/components/properties/stockImport.js'
       - 'public/dwelling-import-template.csv'

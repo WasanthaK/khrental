@@ -121,6 +121,20 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       WHERE tenant_id=@tenantId AND country_code IS NOT NULL`,{tenantId});
     return {choice,suggestedMarket:choice?.market??(countries.length===1?countries[0].country_code:null),lkMonthlyBaseMinor:baseMinor};
   };
+  const pendingOwnerEnrollments=async()=>{
+    if(!await preferenceSchemaReady(read)){
+      throw problem(503,'ENROLLMENT_UNAVAILABLE','Enrollment preferences are temporarily unavailable. Try again later.');
+    }
+    const rows=await read(`SELECT t.id AS workspaceId,COALESCE(NULLIF(TRIM(t.name),''),t.slug) AS workspaceName,
+      p.market,p.payment_plan AS [plan],p.updated_at AS savedAt
+      FROM dbo.management_owner_enrollment_preferences p
+      JOIN dbo.tenants t ON t.id=p.tenant_id
+      WHERE t.status='active' AND NOT EXISTS (
+        SELECT 1 FROM dbo.management_billing_accounts a WHERE a.tenant_id=p.tenant_id
+      )
+      ORDER BY p.updated_at DESC,t.id`);
+    return rows.filter(row=>!liveWorkspace(row.workspaceId,env));
+  };
   const saveEnrollmentChoice=async({tenantId,actorId,market,plan,expectedVersion})=>{
     if(!['LK','BN'].includes(market)||!['monthly_card','annual_transfer'].includes(plan)||
        !Number.isSafeInteger(expectedVersion)||expectedVersion<0){
@@ -604,7 +618,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       current:{type:compType,expiresAt:change.expiresAt},reason:change.reason});
     return complimentaryStatus(tenantId, q);
   });
-  return {read,locked,account,assertActor,audit,inventory,ownerEnrollment,saveEnrollmentChoice,listPricing,savePricing,enroll,beginCommand,completeCommand,
+  return {read,locked,account,assertActor,audit,inventory,ownerEnrollment,pendingOwnerEnrollments,saveEnrollmentChoice,listPricing,savePricing,enroll,beginCommand,completeCommand,
     complimentaryStatus,setComplimentary,stagingEnabled,pendingStock,stageStock,withdrawStock,promoteStock,
     splitEnabled,splitPreviewLocked,reserveSplitLocked,activateSplitLocked,restorationEnabled,ceasedStock,restorationPreviewLocked,restoreStockLocked,recoveryEnabled:()=>env.MANAGEMENT_RECOVERY_SCHEMA_READY==='true',cessationEnabled,cessationPreviewLocked,ceaseStockLocked};
 };

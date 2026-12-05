@@ -668,6 +668,27 @@ test('pricing API rejects stale version authority fields and never accepts a cli
     assert.equal((await call({rules,expectedVersion:0})).status,409);assert.equal(saved,1);
   });
 });
+test('only a signed-in platform admin can read pending owner enrollments',async()=>{
+  const rows=[{workspaceId:tenant,workspaceName:'Fixture workspace',market:'BN',plan:'annual_transfer',savedAt:'2026-12-05T00:00:00Z'}];
+  for(const role of ['anonymous','development bypass','workspace admin','platform admin']){
+    let reads=0;
+    const router=createManagementBillingRouter({env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
+      store:{pendingOwnerEnrollments:async()=>{reads++;return rows;}},
+      resolveContext:(req,_res,next)=>{
+        Object.assign(req,{authSession:role==='anonymous'?null:{},user:{id:tenant,is_dev_bypass:role==='development bypass'},
+          tenantId:tenant,membership:{tenant_id:tenant,role:'admin',status:'active'}});next();
+      },checkPlatformAdmin:async()=>role==='platform admin'});
+    await withServer(router,async origin=>{
+      const response=await fetch(origin+'/admin/owner-enrollments');
+      if(role==='platform admin'){
+        assert.equal(response.status,200);
+        assert.match(response.headers.get('cache-control'),/no-store/);
+        assert.deepEqual((await response.json()).data,rows);
+      }else{assert.equal(response.status,role==='workspace admin'?403:401);}
+    });
+    assert.equal(reads,role==='platform admin'?1:0);
+  }
+});
 test('complimentary API is platform-admin only and never accepts caller-supplied actor or Stripe fields',async()=>{
   let writes=0;
   for(const allowed of [false,true]) {
