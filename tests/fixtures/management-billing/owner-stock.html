@@ -3,7 +3,8 @@
 <body><main id="root"></main><script type="module">
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router-dom';
 import ManagementSubscription from '/src/pages/ManagementSubscription.jsx';
 import '/src/index.css';
-createRoot(document.getElementById('root')).render(React.createElement(ManagementSubscription));
+createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter, null, React.createElement(ManagementSubscription)));
 </script></body></html>

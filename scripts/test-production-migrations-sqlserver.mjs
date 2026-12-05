@@ -70,7 +70,8 @@ const INTEGRATION_TESTED_MIGRATION_IDS = new Set([
   '20261201_01_lk_live_checkout',
   '20261204_01_sandbox_annual_payments',
   '20261204_02_sandbox_annual_transfer_proofs',
-  '20261204_03_annual_payment_destinations'
+  '20261204_03_annual_payment_destinations',
+  '20261205_01_owner_enrollment_preferences'
 ]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

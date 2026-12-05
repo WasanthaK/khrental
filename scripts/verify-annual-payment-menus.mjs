@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {resolve} from 'node:path';
+import {mkdir} from 'node:fs/promises';
 import express from 'express';
 import puppeteer from 'puppeteer';
 
@@ -14,9 +15,24 @@ const isGlobal=req=>req.get('authorization')==='Bearer fixture-global';
 app.get('/env-config.js',(_req,res)=>res.type('js').send('window._env_={VITE_USE_MSSQL_API:"true"};'));
 app.get('/api/mssql/health',(_req,res)=>res.json({ok:true,connection:'ready'}));
 app.get('/api/platform/auth/context',(_req,res)=>res.json({data:{tenantId,membership,memberships:[membership],tenant:membership.tenant,resolution:'single-membership'}}));
+app.get(['/api/platform/storage/buckets','/api/mssql/properties'],(_req,res)=>res.json({data:[]}));
 app.get('/api/mssql/me',(_req,res)=>res.json({data:{id:userId,role:'admin',name:'Fixture owner'}}));
 app.get('/api/mssql/platform-admin/status',(req,res)=>res.json({data:{isPlatformAdmin:isGlobal(req)}}));
-app.get('/api/management-billing/status',(_req,res)=>res.json({data:{enrolled:false}}));
+let choice=null,preferenceWrites=0;
+const unexpectedWrites=[];
+app.use(express.json(),(req,_res,next)=>{
+  if(req.method!=='GET'&&req.path.startsWith('/api/management-billing/')&&req.path!=='/api/management-billing/enrollment-choice'){unexpectedWrites.push(req.path);}
+  next();
+});
+app.get('/api/management-billing/status',(_req,res)=>res.json({data:{mode:'sandbox',status:'not_enrolled',
+  enrolled:false,inventoryQuantity:1,billedQuantity:0,inventory:[{key:'fixture',label:'Garden house'}],
+  enrollment:{choice,suggestedMarket:'LK',lkMonthlyBaseMinor:150000}}}));
+app.post('/api/management-billing/enrollment-choice',(req,res)=>{
+  assert.equal(req.get('x-tenant-id'),tenantId);
+  assert.equal(req.body.expectedVersion,choice?.version??0);
+  choice={plan:req.body.plan,market:req.body.market,version:req.body.expectedVersion+1};
+  preferenceWrites++;res.json({data:choice});
+});
 app.get('/api/management-billing/admin/pricing',(_req,res)=>res.json({data:{versions:[],sandboxConfigured:true}}));
 app.get('/api/management-billing/admin/annual/destinations/:market',(req,res)=>res.status(isGlobal(req)?200:403).json({data:{destination:null}}));
 app.get(['/api/mssql/admin/tenants','/api/management-billing/admin/annual/proofs','/api/management-billing/admin/annual/workspaces'],(_req,res)=>res.json({data:[]}));
@@ -31,6 +47,7 @@ try {
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   for (const width of [390,1440]) {
     for (const role of ['owner','global']) {
+      choice=null;preferenceWrites=0;
       const page=await browser.newPage();
       await page.setViewport({width,height:900});
       await page.evaluateOnNewDocument((role,userId,tenantId)=>{
@@ -39,7 +56,10 @@ try {
           user:{id:userId,email:role+'@example.test',role:'admin'}}));
       },role,userId,tenantId);
       await page.goto(origin+'/dashboard/payment-proofs');
-      const waitText=text=>page.waitForFunction(text=>document.body.innerText.includes(text),{timeout:10000},text);
+      const waitText=async text=>{
+        try{await page.waitForFunction(text=>document.body.innerText.includes(text),{timeout:10000},text);}
+        catch{throw new Error('Missing '+text+' on '+page.url()+' · '+await page.$eval('body',el=>el.innerText.slice(-1100)));}
+      };
       const nav = width<1024?'nav[aria-label="Mobile workspace menu"]':'nav[aria-label="Workspace menu"]';
       const openMenu=async()=>{
         if(width>=1024){return;}
@@ -59,6 +79,40 @@ try {
         await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
       }else{
         await clickLink('payment-proofs');
+        if(width<1024){await page.waitForSelector('#mobile-workspace-navigation[aria-hidden="true"]');}
+        await page.locator('::-p-text(View management subscription)').click();
+        await page.locator('::-p-text(Start enrollment)').click();
+        await waitText('Payment preference');
+        assert.equal(await page.$('input[name="enrollment-plan"]:checked'),null);
+        await page.locator('::-p-text(Cancel)').click();
+        await waitText('Start enrollment');
+        await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
+        await page.locator('a[href="/dashboard/subscription?enroll=annual"]').click();
+        await waitText('Payment preference');
+        assert.equal(await page.$eval('input[value="annual_transfer"]',r=>r.checked),true);
+        assert.equal(preferenceWrites,0,'Following the link only selects an option for review');
+        await page.locator('::-p-text(Save preference)').click();
+        await waitText('Pending activation');
+        await page.reload();await waitText('Your enrollment preference');
+        assert.equal(choice.plan,'annual_transfer');assert.equal(preferenceWrites,1);
+        await page.locator('::-p-text(Change preference)').click();
+        await page.locator('input[value="monthly_card"]').click();
+        await page.select('section[aria-labelledby="enrollment-title"] select','BN');
+        await waitText('monthly price in BND');
+        await page.select('section[aria-labelledby="enrollment-title"] select','LK');
+        await waitText('Monthly base for this workspace');
+        assert.match(await page.$eval('section[aria-labelledby="enrollment-title"]',el=>el.innerText),/LKR\s*1,500/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        if(process.env.BILLING_SCREENSHOT_DIR){
+          await mkdir(process.env.BILLING_SCREENSHOT_DIR,{recursive:true});
+          await (await page.$('section[aria-labelledby="enrollment-title"]')).screenshot({path:resolve(process.env.BILLING_SCREENSHOT_DIR,'owner-enrollment-'+width+'.png')});
+        }
+        await page.locator('::-p-text(Save preference)').click();
+        await waitText('Change preference');assert.equal(choice.plan,'monthly_card');assert.equal(preferenceWrites,2);
+        await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
+        await page.locator('::-p-text(View management subscription)').click();await waitText('Your enrollment preference');
+        assert.match(await page.$eval('section[aria-labelledby="enrollment-title"]',el=>el.innerText),/Monthly by card/);
+        assert.deepEqual(unexpectedWrites,[]);
         await page.goto(origin+'/dashboard/payment-methods');await waitText('Platform administrator access is required.');
         assert.equal(await page.$('input[type=file]'),null);
       }

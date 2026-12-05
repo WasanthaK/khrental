@@ -1,3 +1,4 @@
+import {baseMinor} from './liveCatalog.js';
 import {liveWorkspace} from './liveStripe.js';
 import {billingClock} from './clock.js';
 import crypto from 'node:crypto';
@@ -109,6 +110,50 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     q(`INSERT INTO dbo.management_billing_audit(tenant_id,actor_id,action,resource_id,previous_hash,current_hash,reason)
       VALUES(@tenantId,@actorId,@action,@resourceId,@previous,@current,@reason)`,
     {tenantId,actorId,action,resourceId,previous:previous === null ? null : hash(previous),current:hash(current),reason});
+  const preferenceSchemaReady=async q=>Boolean((await q(
+    "SELECT COL_LENGTH('dbo.management_owner_enrollment_preferences','payment_plan') AS available"))[0]?.available);
+  const readPreference=async(tenantId,q)=>(await q(`SELECT market,payment_plan AS [plan],version
+    FROM dbo.management_owner_enrollment_preferences WHERE tenant_id=@tenantId`,{tenantId}))[0]??null;
+  const ownerEnrollment=async tenantId=>{
+    if(!await preferenceSchemaReady(read)){return null;}
+    const choice=await readPreference(tenantId,read);
+    const countries=choice?[]:await read(`SELECT DISTINCT country_code FROM dbo.properties
+      WHERE tenant_id=@tenantId AND country_code IS NOT NULL`,{tenantId});
+    return {choice,suggestedMarket:choice?.market??(countries.length===1?countries[0].country_code:null),lkMonthlyBaseMinor:baseMinor};
+  };
+  const saveEnrollmentChoice=async({tenantId,actorId,market,plan,expectedVersion})=>{
+    if(!['LK','BN'].includes(market)||!['monthly_card','annual_transfer'].includes(plan)||
+       !Number.isSafeInteger(expectedVersion)||expectedVersion<0){
+      throw problem(400,'ENROLLMENT_CHOICE_INVALID','Choose a billing country and payment option.');
+    }
+    return locked(tenantId,async q=>{
+      await assertActor(q,tenantId,actorId);
+      if(liveWorkspace(tenantId,env)||await account(tenantId,q)){
+        throw problem(409,'ENROLLMENT_STATE_CHANGED','Billing has already been set up. Review the current subscription.');
+      }
+      if(!await preferenceSchemaReady(q)){
+        throw problem(503,'ENROLLMENT_UNAVAILABLE','Enrollment preferences are temporarily unavailable. Try again later.');
+      }
+      const previous=await readPreference(tenantId,q);
+      if(previous?.market===market&&previous.plan===plan){return previous;}
+      if((previous?.version??0)!==expectedVersion){
+        throw problem(409,'ENROLLMENT_CHOICE_CHANGED','Another administrator changed this preference. Review the saved choice and try again.');
+      }
+      const version=expectedVersion+1;
+      const params={tenantId,actorId,market,plan,version};
+      if(previous){
+        await q(`UPDATE dbo.management_owner_enrollment_preferences SET market=@market,payment_plan=@plan,
+          version=@version,updated_by=@actorId,updated_at=SYSUTCDATETIME() WHERE tenant_id=@tenantId`,params);
+      }else{
+        await q(`INSERT dbo.management_owner_enrollment_preferences(tenant_id,market,payment_plan,version,updated_by)
+          VALUES(@tenantId,@market,@plan,@version,@actorId)`,params);
+      }
+      const current={market,plan,version};
+      await audit(q,{tenantId,actorId,action:'enrollment.preference_saved',resourceId:tenantId,previous,current,
+        reason:'Workspace administrator saved a payment preference before activation.'});
+      return current;
+    });
+  };
   const pendingStock=async(tenantId,q=read)=>stagingEnabled()?q(`SELECT * FROM dbo.management_inventory_staging
     WHERE tenant_id=@tenantId AND status='pending' ORDER BY id`,{tenantId}):[];
   const inventory = async (tenantId, q = read, {includePending=false,stageIds=null,restoreControlIds=[],splitRecords=[]}={}) => {
@@ -559,7 +604,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       current:{type:compType,expiresAt:change.expiresAt},reason:change.reason});
     return complimentaryStatus(tenantId, q);
   });
-  return {read,locked,account,assertActor,audit,inventory,listPricing,savePricing,enroll,beginCommand,completeCommand,
+  return {read,locked,account,assertActor,audit,inventory,ownerEnrollment,saveEnrollmentChoice,listPricing,savePricing,enroll,beginCommand,completeCommand,
     complimentaryStatus,setComplimentary,stagingEnabled,pendingStock,stageStock,withdrawStock,promoteStock,
     splitEnabled,splitPreviewLocked,reserveSplitLocked,activateSplitLocked,restorationEnabled,ceasedStock,restorationPreviewLocked,restoreStockLocked,recoveryEnabled:()=>env.MANAGEMENT_RECOVERY_SCHEMA_READY==='true',cessationEnabled,cessationPreviewLocked,ceaseStockLocked};
 };

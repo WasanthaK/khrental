@@ -274,7 +274,25 @@ const verifyBillingTransactions=async(pool,store,actorId)=>{
     for(const [id,tenantId] of [[propA,tenantA],[propB,tenantB]]){await q(`INSERT INTO dbo.properties(id,tenant_id,name,propertytype,country_code)
       VALUES(@id,@tenantId,'Synthetic billing proof home','house','LK')`,{id,tenantId});}
   });
+  const preferenceMigration=fs.readFileSync('migrations/20261205_01_owner_enrollment_preferences.sql','utf8');
+  await pool.request().batch(preferenceMigration);await pool.request().batch(preferenceMigration);
+  const choice={tenantId:tenantA,actorId,market:'LK',plan:'monthly_card',expectedVersion:0};
+  assert.equal((await store.ownerEnrollment(tenantA)).suggestedMarket,'LK');
+  assert.equal((await store.ownerEnrollment(tenantA)).choice,null);
+  await assert.rejects(store.saveEnrollmentChoice({...choice,actorId:crypto.randomUUID()}),{code:'BILLING_ADMIN_REQUIRED'});
+  await assert.rejects(store.saveEnrollmentChoice({...choice,plan:'monthly_transfer'}),{code:'ENROLLMENT_CHOICE_INVALID'});
+  const first=await store.saveEnrollmentChoice(choice);
+  assert.deepEqual(await store.saveEnrollmentChoice(choice),first,'A retry after response loss keeps the saved version');
+  assert.equal((await store.ownerEnrollment(tenantB)).choice,null);
+  await assert.rejects(store.saveEnrollmentChoice({...choice,plan:'annual_transfer'}),{code:'ENROLLMENT_CHOICE_CHANGED'});
+  const edits=await Promise.allSettled(['BN','LK'].map(market=>store.saveEnrollmentChoice({...choice,market,plan:'annual_transfer',expectedVersion:first.version})));
+  assert.equal(edits.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(edits.filter(r=>r.reason?.code==='ENROLLMENT_CHOICE_CHANGED').length,1);
+  assert.deepEqual((await store.ownerEnrollment(tenantA)).choice,edits.find(r=>r.status==='fulfilled').value);
+  assert.equal(await store.account(tenantA),null,'Preferences never create a billing account');
+  assert.equal((await store.read('SELECT id FROM dbo.management_billing_commands WHERE tenant_id=@tenantId',{tenantId:tenantA})).length,0);
   for(const tenantId of [tenantA,tenantB]) {await store.enroll({tenantId,actorId,market:'LK',useApprovedSandboxBaseline:true,reason:'Synthetic SQL transaction acceptance only.'});}
+  await assert.rejects(store.saveEnrollmentChoice({...choice,expectedVersion:2}),{code:'ENROLLMENT_STATE_CHANGED'});
   const accounts=await store.read('SELECT tenant_id FROM dbo.management_billing_accounts');assert.equal(accounts.length,2);
   const compChange={tenantId:tenantB,actorId,mode:'fixed',expiresAt:new Date(Date.now()+3600000).toISOString(),
     expectedVersion:1,reason:'Synthetic complimentary-access acceptance only.'};

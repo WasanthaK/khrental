@@ -275,7 +275,15 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     exact(req.body,['mode','expiresAt','reason','expectedVersion']);
     send(res,await store.setComplimentary({tenantId:identifier(req.params.tenantId),actorId:req.user.id,...req.body}));
   }));
-  router.get('/status',orgAdmin,wrap(async(req,res)=>send(res,await service.summary(req.tenantId))));
+  router.get('/status',orgAdmin,wrap(async(req,res)=>{
+    const summary=await service.summary(req.tenantId);
+    if(summary.status==='not_enrolled'){summary.enrollment=await store.ownerEnrollment(req.tenantId);}
+    send(res,summary);
+  }));
+  router.post('/enrollment-choice',orgAdmin,wrap(async(req,res)=>{
+    exact(req.body,['market','plan','expectedVersion']);
+    send(res,await store.saveEnrollmentChoice({...req.body,tenantId:req.tenantId,actorId:req.user.id}));
+  }));
   router.post('/stock/prepare',orgAdmin,wrap(async(req,res)=>{
     exact(req.body,['records','reason']);
     send(res,await store.stageStock({tenantId:req.tenantId,actorId:req.user.id,records:req.body.records,reason:reason(req.body.reason)}));

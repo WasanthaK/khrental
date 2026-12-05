@@ -693,8 +693,27 @@ const MIGRATIONS = [
     file:'migrations/20261204_03_annual_payment_destinations.sql',
     inspect:inspectAnnualDestinations,
     verify:async pool=>assertSatisfied(inspectAnnualDestinations(pool),'Annual payment destination schema verification failed.')
+  },
+  {
+    id:'20261205_01_owner_enrollment_preferences',
+    file:'migrations/20261205_01_owner_enrollment_preferences.sql',
+    inspect:inspectEnrollmentPreferences,
+    verify:async pool=>assertSatisfied(inspectEnrollmentPreferences(pool),'Owner enrollment preference schema verification failed.')
   }
 ];
+
+async function inspectEnrollmentPreferences(pool) {
+  const {recordset}=await pool.request().query(`SELECT CASE WHEN
+    COL_LENGTH('dbo.management_owner_enrollment_preferences','market')=2 AND
+    COL_LENGTH('dbo.management_owner_enrollment_preferences','payment_plan')=20 AND
+    COL_LENGTH('dbo.management_owner_enrollment_preferences','version')=4 AND
+    COL_LENGTH('dbo.management_owner_enrollment_preferences','updated_by')=16 AND
+    COL_LENGTH('dbo.management_owner_enrollment_preferences','updated_at') IS NOT NULL AND
+    EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.management_owner_enrollment_preferences')
+      AND is_primary_key=1 AND is_disabled=0 AND INDEX_COL('dbo.management_owner_enrollment_preferences',index_id,1)='tenant_id')
+    THEN 1 ELSE 0 END AS ready`);
+  return {satisfied:recordset[0].ready===1,detail:'Workspace owner enrollment preferences'};
+}
 
 async function inspectAnnualDestinations(pool) {
   const {recordset} = await pool.request().query(`SELECT CASE WHEN COL_LENGTH('dbo.management_sandbox_annual_destinations','qr_png') IS NOT NULL

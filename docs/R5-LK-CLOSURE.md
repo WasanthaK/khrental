@@ -8,6 +8,8 @@ Use the [Copilot execution handoff](R5-COPILOT-HANDOFF.md) for the work batches,
 
 **1 December execution checkpoint. 44 recorded, paid activation on HOLD.** Rows 01–43 passed. The release owner recorded HOLD in row 44 and retained rollback responsibility. Row 45 is blocked pending a scoped go and separate authority to activate.
 
+**5 December owner enrollment decision.** Owners can record a monthly card or annual bank transfer/QR preference before paid activation. The annual payment-proof page should take an owner directly to annual enrollment. Saving a preference records the workspace’s choice and requires a separate payment confirmation before billing. Row 45 remains on hold.
+
 ## How to execute and close
 
 - Start with the first open engineering row whose prerequisites are met. Product, finance and privacy owners can prepare their rows in parallel. Numbers in the “After” column refer to this checklist. A dash means work can start from the current baseline.

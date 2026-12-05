@@ -1,3 +1,5 @@
+import {useSearchParams} from 'react-router-dom';
+import OwnerEnrollment from '../components/billing/OwnerEnrollment';
 import AnnualPaymentInstructions from '../components/invoices/AnnualPaymentInstructions';
 import AnnualTransferProof from '../components/invoices/AnnualTransferProof';
 import React,{useEffect,useRef,useState} from 'react';
@@ -141,21 +143,24 @@ function BruneiCheckoutReview({data,busy,error,notice,onAction,onReload}) {
   </section>;
 }
 
-export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest,data,loading,error,busy,notice,preview,onReload,onAction,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
+export const ManagementSubscriptionView=({tenantId,proofsOnly=false,annualEntry=false,proofRequest,data,loading,error,busy,notice,preview,onReload,onAction,onSaveEnrollment,stockDraft,onStockDraftChange,cessation,cessationReason='',onCessationReason,restoration,restorationReason='',onRestorationReason,reactivation})=>{
   const reductionScheduled=Number.isSafeInteger(data?.pendingQuantity)&&data.pendingQuantity>0
     &&data.pendingQuantity<data.billedQuantity&&!data.cancelAtPeriodEnd;
   const renewalTime=data?.paidThrough?Date.parse(data.paidThrough):NaN;
   const renewalDate=Number.isFinite(renewalTime)
     ?new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(renewalTime):null;
   const reviewProps={busy,error,notice,onAction,onReload};
+  const unenrolled=data?.status==='not_enrolled'&&!data.enrolled&&data.mode==='sandbox';
+  const savedChoice=data?.enrollment?.choice;
   if(proofsOnly && data?.mode!=='annual_sandbox'){
     return <section className="mx-auto max-w-2xl space-y-4 p-5">
       <h1 className="text-3xl font-semibold">Bank transfer and payment proof</h1>
       {loading?<p role="status">Checking annual invoices…</p>:error?<p role="alert">{error} <button className={button} onClick={onReload}>Retry</button></p>:
         <><h2 className="text-xl font-semibold">No annual bank-transfer invoice</h2>
-          <p>For annual bank transfers, Global Admin issues an invoice for your workspace. Its payment instructions and receipt upload appear here.</p>
-          <a className="inline-block py-2 font-semibold underline" href="mailto:support@quixo.online?subject=Annual%20bank-transfer%20invoice">Contact billing about an annual invoice</a>
-          <p><a className="font-semibold underline" href="/dashboard/subscription">View management subscription</a> for monthly billing.</p></>}
+          <p>When an annual invoice is issued, its payment instructions and receipt upload will appear here.</p>
+          {unenrolled&&data.enrollment&&<a className="inline-flex min-h-11 items-center rounded-lg bg-teal-900 px-4 py-2 font-semibold text-white" href={savedChoice?.plan==='annual_transfer'?'/dashboard/subscription':'/dashboard/subscription?enroll=annual'}>{savedChoice?.plan==='annual_transfer'?'View saved annual preference':'Choose annual bank transfer'}</a>}
+          <p><a className="inline-flex min-h-11 items-center font-semibold underline" href="/dashboard/subscription">View management subscription</a></p>
+          <p className="text-sm text-slate-600">For invoice help, email <a className="underline" href="mailto:support@quixo.online?subject=Annual%20bank-transfer%20invoice">support@quixo.online</a>.</p></>}
     </section>;
   }
   if(data?.mode==='annual_sandbox'){
@@ -190,12 +195,13 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest
   const bruneiReview=data?.enrolled && data.configured && data.market==='BN' && data.status==='pending';
   const quantity=data?.status==='pending'?data.proposedInventoryQuantity:data?.inventoryQuantity;
   const workspace=<div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-  {!bruneiReview&&<header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">A monthly subscription for the dwellings your organization manages.</p></header>}
-  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Sandbox test · No live charging</strong><p className="mt-1">This test does not change your workspace’s existing access. Rent, deposits and renter documents are separate from this subscription.</p></div>
+  {!bruneiReview&&<header><p className="text-sm font-semibold uppercase tracking-wider text-teal-700">Workspace billing</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Management subscription</h1><p className="mt-2 text-slate-600">{unenrolled?'Choose a payment plan for the dwellings your workspace manages.':'A monthly subscription for the dwellings your organization manages.'}</p></header>}
+  {!unenrolled&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Sandbox test · No live charging</strong><p className="mt-1">This test does not change your workspace’s existing access. Rent, deposits and renter documents are separate from this subscription.</p></div>}
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error} <button onClick={onReload} className="underline">Retry</button></p>}
   {notice&&<p role="status" className="rounded-xl bg-slate-100 p-4 text-slate-800">{notice}</p>}
   {loading&&!data?<p role="status">Loading subscription…</p>:data&&<>
-    <div className="grid gap-4 sm:grid-cols-3">{[['Managed dwellings',data.inventoryQuantity],['Current billed quantity',data.billedQuantity],['Subscription',data.status.replaceAll('_',' ')]].map(([title,value])=><section key={title} className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-sm text-slate-500">{title}</h2><p className="mt-2 text-2xl font-semibold capitalize">{value}</p></section>)}</div>
+    <div className="grid gap-4 sm:grid-cols-3">{[['Managed dwellings',data.inventoryQuantity],['Current billed quantity',data.billedQuantity],['Subscription',unenrolled&&savedChoice?'Pending activation':data.status.replaceAll('_',' ')]].map(([title,value])=><section key={title} className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-sm text-slate-500">{title}</h2><p className="mt-2 text-2xl font-semibold capitalize">{value}</p></section>)}</div>
+    {unenrolled&&<OwnerEnrollment key={savedChoice?.version??0} enrollment={data.enrollment} dwellings={data.inventory} busy={busy} onSave={onSaveEnrollment} annualEntry={annualEntry}/>}
     {data.stagingEnabled&&<section aria-labelledby="prepared-stock-title" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <h2 id="prepared-stock-title" className="text-xl font-semibold">Prepare additions</h2>
       <p className="text-sm text-slate-600">Prepare a dwelling before billing is set up. It stays private and unavailable for tenancy until billing is confirmed. No payment or subscription change is made by preparing it.</p>
@@ -203,7 +209,7 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest
       {tenantId&&<StockImportForm key={tenantId} tenantId={tenantId} busy={busy} onAction={onAction}/>}
       {data.pendingStock?.length>0&&<div><h3 className="font-semibold">Awaiting billing confirmation</h3><ul className="mt-2 space-y-2 text-sm">{data.pendingStock.map(item=><li key={item.id}>{item.label} · {item.kind==='property'?'Property':'Unit'}</li>)}</ul>
         <button className={`${button} mt-3`} disabled={busy} onClick={()=>onAction('stock/withdraw',{ids:data.pendingStock.map(item=>item.id),reason:'Organization administrator withdrew prepared additions before management activation.'})}>Withdraw prepared additions</button>
-        <p className="mt-3 text-sm">Your reviewed total will be {data.proposedInventoryQuantity} managed {data.proposedInventoryQuantity===1?'dwelling':'dwellings'}. {data.enrolled?'Use the billing actions below to review and confirm the change.':'A platform administrator must enroll this test workspace before checkout.'}</p>
+        <p className="mt-3 text-sm">Your reviewed total will be {data.proposedInventoryQuantity} managed {data.proposedInventoryQuantity===1?'dwelling':'dwellings'}. {data.enrolled?'Use the billing actions below to review and confirm the change.':'You can save your payment preference above.'}</p>
       </div>}
     </section>}
     {data.pendingQuantity>data.billedQuantity&&!data.cancelAtPeriodEnd&&<section className="rounded-2xl border border-teal-200 bg-teal-50 p-5"><h2 className="text-xl font-semibold">Scheduled quantity increase</h2><p className="mt-2">Your billed quantity remains {data.billedQuantity} this period and becomes {data.pendingQuantity} at renewal{renewalDate?` on ${renewalDate} (UTC)`:''}. The split creates no immediate charge or proration.</p></section>}
@@ -213,8 +219,8 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest
       {!renewalDate&&<p className="mt-2 text-sm">The renewal date is not available yet.</p>}
       <p className="mt-2 text-sm">The current period remains billed for {data.billedQuantity} dwellings. No current-period refund.</p>
     </section>}
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-xl font-semibold">Billing actions</h2>
-      {!data.enrolled?<p className="text-slate-600">A platform administrator must enroll this development workspace before sandbox checkout is available.</p>:!data.configured?<p className="text-slate-600">The sandbox connection is being configured. Your existing records remain available.</p>:<>
+    {data.enrolled&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"><h2 className="text-xl font-semibold">Billing actions</h2>
+      {!data.configured?<p className="text-slate-600">The sandbox connection is being configured. Your existing records remain available.</p>:<>
         <p className="text-sm text-slate-600">{data.status==='trialing'?'This existing trial does not grant management access. You can end management without a new charge or credit.':'Monthly, no trial. Additions are prorated onto the next regular invoice. Reductions apply at renewal. A failed renewal has a seven-day grace period.'}</p>
         {data.status==='pending'&&data.checkoutBaseFee&&<section aria-labelledby="checkout-base-fee" className="space-y-1 text-sm">
           <h3 id="checkout-base-fee" className="font-semibold">Monthly base fee</h3>
@@ -253,7 +259,7 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,proofRequest
             :<button className={`${button} mt-3`} disabled={busy} onClick={()=>onAction('cancellation',{cancelAtPeriodEnd:!data.cancelAtPeriodEnd})}>{data.cancelAtPeriodEnd?'Keep subscription renewing':'End subscription at renewal'}</button>}
         </div>}
       </>}
-    </section>
+    </section>}
     {data.reactivationAvailable&&reactivation&&<section aria-labelledby="reactivation-title" className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50 p-5 text-teal-950">
       <h2 id="reactivation-title" className="text-xl font-semibold">Start a new paid period</h2>
       <p>{reactivation.label?`${reactivation.label} will return to management. `:''}The first month covers {reactivation.quantity} managed {reactivation.quantity===1?'dwelling':'dwellings'} for <strong>{formatMinor(reactivation.amountMinor,reactivation.currency)}</strong>. {reactivation.currency.toLowerCase()==='lkr'?'At renewal, the monthly fee also depends on the agreed rent under your workspace pricing.':'The subscription renews monthly at the reviewed rate per dwelling.'} There is no restart fee or charge for the inactive gap.</p>
@@ -305,6 +311,7 @@ export default function ManagementSubscription({proofsOnly=false}){
 }
 
 function WorkspaceSubscription({proofsOnly}){
+  const [searchParams,setSearchParams]=useSearchParams();
   const {user,membership}=useAuth();
   const tenantId=membership?.tenant_id || user?.tenant_id;
   const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[preview,setPreview]=useState(null);
@@ -316,6 +323,26 @@ function WorkspaceSubscription({proofsOnly}){
   const requests=useRef(new Map());
   const load=async()=>{const scope=context.current;setLoading(true);setError('');try{const result=await requestMssqlApi('/api/management-billing/status');if(context.current===scope){setData(result);}}catch(e){if(context.current===scope){setError(e.message);}}finally{if(context.current===scope){setLoading(false);}}};
   useEffect(()=>{setData(null);setPreview(null);setCessation(null);setRestoration(null);setReactivation(null);setRestorationReason('');setCessationReason('');setStockDraft({id:crypto.randomUUID(),name:'',country:'LK',type:'house'});setNotice('');requests.current.clear();load();},[user?.id,tenantId]);
+  const saveEnrollment=async payload=>{
+    const scope=context.current;
+    const headers=buildRequestContextHeaders();
+    if(!tenantId || (headers['x-tenant-id']&&headers['x-tenant-id'].toLowerCase()!==tenantId.toLowerCase())){
+      throw new Error('Your workspace changed. Reopen its subscription page.');
+    }
+    setBusy(true);setNotice('');
+    try{
+      const choice=await requestMssqlApi('/api/management-billing/enrollment-choice',{method:'POST',headers:{...headers,'x-tenant-id':tenantId},body:payload});
+      if(context.current===scope){
+        if(searchParams.has('enroll')){
+          const next=new URLSearchParams(searchParams);next.delete('enroll');setSearchParams(next,{replace:true});
+        }
+        setData(current=>({...current,enrollment:{...current.enrollment,choice}}));
+      }
+    }catch(e){
+      if(e.status===409&&context.current===scope){await load();setNotice(e.message);}
+      throw e;
+    }finally{if(context.current===scope){setBusy(false);}}
+  };
   const action=async(kind,payload,resumeId)=>{
     const scope=context.current;setBusy(true);setNotice('');
     const key=`${scope}:${kind}:${JSON.stringify(payload)}`;
@@ -352,5 +379,5 @@ function WorkspaceSubscription({proofsOnly}){
       return context.current===scope?result:undefined;
     }catch(e){if(context.current===scope){setNotice(e.message);if(e.status>=400&&e.status<500){requests.current.delete(key);}await load();}}finally{if(context.current===scope){setBusy(false);}}
   };
-  return <ManagementSubscriptionView proofsOnly={proofsOnly} key={context.current} {...{tenantId,data,loading,error,busy,notice,preview,stockDraft,cessation,cessationReason,restoration,restorationReason,reactivation}} onRestorationReason={setRestorationReason} onStockDraftChange={setStockDraft} onCessationReason={setCessationReason} onReload={load} onAction={action}/>;
+  return <ManagementSubscriptionView annualEntry={searchParams.get('enroll')==='annual'} onSaveEnrollment={saveEnrollment} proofsOnly={proofsOnly} key={context.current} {...{tenantId,data,loading,error,busy,notice,preview,stockDraft,cessation,cessationReason,restoration,restorationReason,reactivation}} onRestorationReason={setRestorationReason} onStockDraftChange={setStockDraft} onCessationReason={setCessationReason} onReload={load} onAction={action}/>;
 }

@@ -128,10 +128,10 @@ jobs:
 
           # Both entrypoints are read-only and require the isolated identity.
           verification_script="scripts/run-production-migration-verify.sh"
-          verification_marker="Strict read-only migration verification passed for 31 managed migrations;"
+          verification_marker="Strict read-only migration verification passed for 32 managed migrations;"
           if [ "$VERIFICATION_MODE" = "preflight" ]; then
             verification_script="scripts/run-production-migration-preflight.sh"
-            verification_marker="Read-only executor preflight passed for 31 managed migrations;"
+            verification_marker="Read-only executor preflight passed for 32 managed migrations;"
           fi
 
           # Per-execution overrides do not change the resting job definition.
@@ -206,7 +206,8 @@ jobs:
             20261201_01_lk_live_checkout
             20261204_01_sandbox_annual_payments
             20261204_02_sandbox_annual_transfer_proofs
-            20261204_03_annual_payment_destinations"
+            20261204_03_annual_payment_destinations
+            20261205_01_owner_enrollment_preferences"
 
             local -a preflight_rows=()
             local state
@@ -247,20 +248,20 @@ jobs:
                   echo "| $migration_id | LEDGERED | SCHEMA_OK |"
                 done
                 echo
-                echo "**31/31 ledger/schema checks passed.** Raw Azure logs are not published."
+                echo "**32/32 ledger/schema checks passed.** Raw Azure logs are not published."
               else
                 echo "| Migration | Preflight state |"
                 echo "| --- | --- |"
                 printf '%s\n' "${preflight_rows[@]}"
                 echo
-                echo "Pre-apply preflight inspected all 31 migrations with no database writes."
+                echo "Pre-apply preflight inspected all 32 migrations with no database writes."
                 echo "Preflight allows PENDING and SATISFIED_UNTRACKED. It does not certify an applied schema."
                 echo "Production apply still requires separate authorization; strict acceptance must follow apply."
                 echo "Raw Azure logs are not published."
               fi
             } >> "$GITHUB_STEP_SUMMARY"
 
-            echo "Retained 31 redacted $VERIFICATION_MODE results for execution $execution_name."
+            echo "Retained 32 redacted $VERIFICATION_MODE results for execution $execution_name."
             rm -f "$log_file"
           }
 
