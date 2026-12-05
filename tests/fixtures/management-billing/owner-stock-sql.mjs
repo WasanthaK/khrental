@@ -51,6 +51,8 @@ export async function verifyOwnerStockScreen({store, tenantId, actorId, stripe, 
     const pendingRows = async () => (await store.pendingStock(tenantId)).map(row => [row.id, row.payload_hash]).sort();
     await page.waitForSelector('#prepared-stock-title');
     await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Start enrollment');
+    await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement.closest('label')?.textContent), 'Property name');
     await page.keyboard.press('Enter');
     assert.equal(await page.$eval('form input', input => input.validity.valueMissing), true);
@@ -120,6 +122,18 @@ export async function verifyOwnerStockScreen({store, tenantId, actorId, stripe, 
     assert.equal((await store.inventory(tenantId)).length, 0);
     assert.equal(await store.account(tenantId), null);
     console.log('R5_OWNER_IMPORT=PASS property_and_unit_readback exact_retry malformed_file atomic_conflict no_managed_or_billed_stock');
+    await page.locator('::-p-text(Start enrollment)').click();
+    const enrollment = 'section[aria-labelledby="enrollment-title"]';
+    await page.select(enrollment + ' select', 'BN');
+    await page.locator(enrollment + ' input[value="annual_transfer"]').click();
+    await page.locator('::-p-text(Save preference)').click();
+    await waitForText('Pending activation');
+    await page.reload();
+    await waitForText('Your enrollment preference');
+    assert.match(await page.$eval(enrollment, el => el.innerText), /Brunei · Annual by bank transfer or QR/);
+    assert.deepEqual((await store.ownerEnrollment(tenantId)).choice, {market:'BN', plan:'annual_transfer', version:1});
+    assert.equal(await store.account(tenantId), null);
+    console.log('PASS: owner saved an annual preference through the billing API and read it back from SQL after reload');
     return before.map(([id]) => id);
   } finally {
     await browser?.close();
