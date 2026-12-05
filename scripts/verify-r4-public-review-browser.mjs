@@ -78,13 +78,13 @@ try{
       livePanel:document.querySelector('[data-public-listing-market]')?.dataset.publicListingEnabled,
       liveTitles:[...document.querySelectorAll('[data-public-listing-cards] h3')].map(n=>n.textContent),
       examplesHidden:!document.querySelector('.results .cards:not([data-public-listing-cards])')||document.querySelector('.results .cards:not([data-public-listing-cards])').hidden,
-      enabledButtons:document.querySelectorAll('button:not([disabled]):not([data-catalog-retry])').length,
+      enabledButtons:document.querySelectorAll('button:not([disabled]):not([data-catalog-retry]):not(.journey-pager button[data-step])').length,
       liveWarnings:document.body.textContent.includes('UNPUBLISHED DESIGN DRAFT')||document.body.textContent.includes('PUBLIC DESIGN REVIEW')||document.body.textContent.includes('LIMITED PUBLIC PILOT'),
       photos:[...document.querySelectorAll('img.preview-photo,img.approved-wordmark,img[src$=".webp"]')].map(i=>({src:i.getAttribute('src'),width:i.naturalWidth,loaded:i.complete})),
       photoStyles:[...document.querySelectorAll('.hero,.home-hero,.review-market-card,.category-grid a,.owner-hero')].map(n=>getComputedStyle(n).backgroundImage).filter(s=>s.includes('.webp'))
     }));
     assert.equal(data.site,'quixo-homes-marketing',p);
-    assert.equal(data.robots,'noindex,nofollow',p);
+    assert.equal(data.robots,p==='/'?'index,follow':'noindex,nofollow',p);
     assert.equal(data.h1,1,p+' needs exactly one h1');
     assert.ok(data.main&&data.logo,p+' structure/logo');
     assert.equal(data.liveWarnings,false,p+' no obsolete pilot restriction');
@@ -128,7 +128,7 @@ try{
       assert.equal(data.enabledButtons,1,p+' only apply-filters control is enabled');
     }else {assert.ok(!data.forms&&!data.enabledButtons,p+' unsafe live actions');}
     const expectedListingPanel=['/lk/','/bn/','/lk/search/','/bn/search/','/lk/property/','/bn/property/'].includes(p);
-    assert.deepEqual(data.scripts,(expectedListingPanel||p==='/')?['/assets/public-listing-client.mjs']:[],p+' only approved dormant read-only script');
+    assert.deepEqual(data.scripts,p==='/'?['/assets/public-listing-client.mjs','/assets/rental-carousel.mjs']:expectedListingPanel?['/assets/public-listing-client.mjs']:[],p+' only approved dormant read-only script');
     if(expectedListingPanel){assert.equal(data.livePanel,(p.startsWith('/lk/')?lkLive:bnLive)?'true':'false',p+' live country pages');}
     if(liveMarket){
       assert.equal(catalogRequests,1,'Exactly one anonymous catalog request');
@@ -162,6 +162,25 @@ try{
       assert.equal(u.origin,origin,p+' unexpected origin '+l);
       const file=path.resolve(base,'.'+u.pathname+(u.pathname.endsWith('/')?'index.html':''));
       assert.ok(file.startsWith(base+path.sep)&&fs.existsSync(file),p+' broken internal link '+l);
+    }
+    if(p==='/'){
+      for(const role of ['renter','owner']){
+        const card=await page.$('#for-'+role+'s');
+        const question=()=>card.$eval('li:not([hidden]) h3',el=>el.textContent);
+        const first=await question();
+        await card.click('[data-step="1"]');
+        assert.notEqual(await question(),first);
+        const href=await card.$eval('li:not([hidden]) .guide-link',el=>el.href);
+        const guide=await browser.newPage();
+        await guide.setJavaScriptEnabled(false);
+        const result=await guide.goto(href);
+        assert.equal(result.status(),200);
+        const heading=await guide.$eval(new URL(href).hash+' h2',el=>el.textContent);
+        assert.equal(heading,await question(),'Public guide answers the active carousel question without scripts');
+        await guide.close();
+        await card.click('[data-step="-1"]');
+        assert.equal(await question(),first);
+      }
     }
     if(p==='/'&&(width===390||width===1280)){
       fs.mkdirSync('verification-browse-proof',{recursive:true});

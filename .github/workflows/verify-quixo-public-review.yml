@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'marketing/**'
+      - 'scripts/build-rental-guides.mjs'
+      - 'scripts/rental-guide-content.json'
+      - 'scripts/verify-rental-search.py'
       - 'src/components/DatabaseReadiness.jsx'
       - 'src/utils/databaseReadiness.js'
       - 'scripts/test-database-wakeup-browser.mjs'
@@ -22,6 +25,8 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: node scripts/build-rental-guides.mjs --check
+      - run: python3 scripts/verify-rental-search.py
       - run: npm ci
       - name: Verify release paths in a localhost Chromium browser
         run: node scripts/verify-r4-public-review-browser.mjs

@@ -1,0 +1,350 @@
+{
+  "guides": [
+    {
+      "slug": "finding-a-rental",
+      "title": "Finding a rental or listing a property",
+      "description": "Browse long-term homes and commercial spaces in Sri Lanka and Brunei, compare monthly rent, or list a vacant property for rent.",
+      "intro": "Start with the country where the property is located. A renter can browse before contacting an owner. An owner can manage an occupied property privately and publish a vacancy when it is ready."
+    },
+    {
+      "slug": "viewings-applications-and-offers",
+      "title": "Rental enquiries, viewings and offers",
+      "description": "Keep property enquiries, viewing confirmations, applications and offers tied to the right rental listing.",
+      "intro": "A conversation starts with a particular listing. Return to that enquiry when you need the viewing time or application status. Check the proposed rent and dates in an offer before you decide."
+    },
+    {
+      "slug": "lease-agreements-and-renewals",
+      "title": "Lease agreements, signatures and renewals",
+      "description": "Find tenancy agreements, check lease signature progress and review new rent or dates before renewing.",
+      "intro": "An offer records proposed terms. The tenancy agreement is where the parties review and sign the contract. At renewal, compare the proposed rent and dates with the current agreement before responding."
+    },
+    {
+      "slug": "rent-payments-and-receipts",
+      "title": "Rent payments, transfer proof and receipts",
+      "description": "Match a bank transfer to a rent invoice, check payment verification, find rent receipts and see what is still due.",
+      "intro": "For a rent transfer, start with the invoice for the correct property and billing period. The transfer confirmation shows what the renter sent. The payment record shows what the property team verified and how much rent remains outstanding."
+    },
+    {
+      "slug": "rental-income-and-tax-records",
+      "title": "Rental income records for tax preparation",
+      "description": "Gather issued rent invoices, verified payment receipts and account summaries when preparing rental income records for an accountant.",
+      "intro": "Start with the property, tenant and period your accountant needs. An issued invoice documents the amount billed. Verified receipts show payments recorded against it. A partial payment is one reason those totals can differ."
+    },
+    {
+      "slug": "rental-repairs-and-maintenance",
+      "title": "Rental repairs and maintenance requests",
+      "description": "Report a leaking roof or broken tap, find repair photos and follow the property team’s updates on an existing request.",
+      "intro": "A useful report identifies the dwelling, the room and what has happened. For example, tell the team which bathroom tap is leaking. Keeping later comments and photos on the same request gives the renter and the person handling it a shared history."
+    },
+    {
+      "slug": "utility-bills-and-meter-readings",
+      "title": "Utility bills and meter readings",
+      "description": "Submit electricity or water meter readings, keep a meter photo, handle a replacement and trace the reading used for a rental utility bill.",
+      "intro": "Check which meter belongs to the dwelling and which utility you are recording. A meter reading is the number on the meter. Consumption is the difference between readings. A replaced meter may start below the last recorded value."
+    },
+    {
+      "slug": "move-in-deposits-and-move-out",
+      "title": "Move-in checklists, security deposits and move-out",
+      "description": "Document a rental handover, check the deposit received, compare move-out condition and review the amount to return.",
+      "intro": "Record the deposit and the condition of the property at handover. When the tenant leaves, compare each item with that starting record. Review the deposit received, deductions and unpaid invoices before recording the settlement."
+    }
+  ],
+  "renter": [
+    {
+      "guide": "finding-a-rental",
+      "id": "rent-within-budget",
+      "label": "Search",
+      "question": "What can I rent within my budget?",
+      "answer": "Choose an area and a maximum monthly rent to see available homes and business spaces in your country."
+    },
+    {
+      "guide": "rental-repairs-and-maintenance",
+      "id": "report-a-leaking-roof",
+      "label": "Repairs",
+      "question": "The roof is leaking. Who do I tell?",
+      "answer": "If your owner manages the property in Quixo, report the leak in your tenant portal. Describe where it is and follow updates on the same request."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "check-rent-payment",
+      "label": "Payment history",
+      "question": "Did my rent payment go through?",
+      "answer": "Open the invoice to see the payments recorded against it, their dates and whether each one has been verified."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "read-my-lease",
+      "label": "My contract",
+      "question": "What did I agree to in my lease?",
+      "answer": "Open your tenancy agreement to check the rent and the dates you agreed with the owner."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "find-my-enquiry",
+      "label": "Enquiries",
+      "question": "Which flat did I message about?",
+      "answer": "Start an enquiry from the listing. Your conversation stays attached to that property when the owner replies."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "confirm-a-viewing",
+      "label": "Viewings",
+      "question": "Did the owner confirm my viewing?",
+      "answer": "When viewings are offered, request a time in the property enquiry and check there for the owner’s response."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "track-my-application",
+      "label": "Applications",
+      "question": "What happened to my application?",
+      "answer": "Where applications are open, follow yours from the enquiry for the property you want to rent."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "review-a-rental-offer",
+      "label": "Rental offers",
+      "question": "What exactly is the owner offering?",
+      "answer": "When you receive an offer, review its rent and proposed terms before deciding whether to accept."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "submit-bank-transfer-proof",
+      "label": "Transfer proof",
+      "question": "I paid by bank transfer. Where do I send the proof?",
+      "answer": "Attach your transfer confirmation to the matching rent invoice so the property team can verify it."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "find-a-rent-receipt",
+      "label": "Receipts",
+      "question": "I need a receipt for a past payment.",
+      "answer": "Open the relevant invoice and find the receipt recorded after the payment was verified."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "check-part-paid-rent",
+      "label": "Outstanding rent",
+      "question": "I paid part of the bill. What is left?",
+      "answer": "Your invoice shows the outstanding balance after verified payments, so you can check what you still owe."
+    },
+    {
+      "guide": "rental-repairs-and-maintenance",
+      "id": "track-a-broken-tap-repair",
+      "label": "Repair updates",
+      "question": "Has anyone started fixing the broken tap?",
+      "answer": "Reopen your maintenance request to see its status and the updates shared with you. Add a comment if the problem has changed."
+    },
+    {
+      "guide": "utility-bills-and-meter-readings",
+      "id": "submit-a-meter-reading",
+      "label": "Meter readings",
+      "question": "Where do I send this month’s meter reading?",
+      "answer": "Enter a reading for the utility set up at your rental. Your property manager can review it for billing."
+    },
+    {
+      "guide": "utility-bills-and-meter-readings",
+      "id": "compare-utility-readings",
+      "label": "Utility history",
+      "question": "Why is this month’s reading higher?",
+      "answer": "Look back at readings for your property and compare this month’s entry with earlier ones."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "review-renewal-terms",
+      "label": "Renewal offers",
+      "question": "My lease is ending. What are the new terms?",
+      "answer": "When your owner sends a renewal, open it in your agreements and respond to the offer there."
+    },
+    {
+      "guide": "finding-a-rental",
+      "id": "search-commercial-rentals",
+      "label": "Commercial rentals",
+      "question": "Can I search for a shop or an office?",
+      "answer": "Choose commercial rentals in the country where you want to rent. Use the office or retail category to narrow the available spaces."
+    },
+    {
+      "guide": "rental-repairs-and-maintenance",
+      "id": "find-repair-photos",
+      "label": "Maintenance photos",
+      "question": "Where is the photo of the leak?",
+      "answer": "Open the original maintenance request and look for its images. Select a photo to see the details alongside the request history."
+    },
+    {
+      "guide": "utility-bills-and-meter-readings",
+      "id": "photograph-a-meter",
+      "label": "Meter photos",
+      "question": "Can I attach a photo of the electricity meter?",
+      "answer": "When entering the reading, take a photo or select an existing one. Include the display so the property team can compare the number with your entry."
+    },
+    {
+      "guide": "utility-bills-and-meter-readings",
+      "id": "record-a-replacement-meter",
+      "label": "Replacement meters",
+      "question": "My new meter reads less than the old one. What do I enter?",
+      "answer": "Enter the number on the replacement meter and select the reset or replacement option. This explains why the current reading is below the previous one."
+    }
+  ],
+  "owner": [
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "track-rent-received",
+      "label": "Payment history",
+      "question": "Has this month’s rent come in?",
+      "answer": "Open the tenant’s invoice to see verified payments, receipts and the balance still due. A transfer awaiting review is marked separately."
+    },
+    {
+      "guide": "rental-repairs-and-maintenance",
+      "id": "assign-a-repair",
+      "label": "Repair coordination",
+      "question": "Who is handling the leaking roof?",
+      "answer": "Assign the tenant’s request to someone on your team and follow it from the first report through completion."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "find-the-signed-lease",
+      "label": "Contracts",
+      "question": "Which version of the lease was signed?",
+      "answer": "Open the agreement record to check signature progress and retrieve the completed document once it is available."
+    },
+    {
+      "guide": "rental-income-and-tax-records",
+      "id": "prepare-rental-income-records",
+      "label": "Tax records",
+      "question": "My accountant needs the rent records.",
+      "answer": "Find the original issued invoices and the receipts for verified payments, so you can gather the supporting records for tax preparation."
+    },
+    {
+      "guide": "finding-a-rental",
+      "id": "list-a-vacant-property",
+      "label": "Vacancies",
+      "question": "How do I reach people looking for a place?",
+      "answer": "Publish an eligible vacant home or business space so renters can find its details, monthly rent and enquiry options."
+    },
+    {
+      "guide": "finding-a-rental",
+      "id": "manage-an-occupied-property",
+      "label": "Occupied properties",
+      "question": "I already have a tenant. Can I just manage the property?",
+      "answer": "Keep the tenancy, invoices and repair requests together. You can keep the property private while it is occupied."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "answer-a-property-enquiry",
+      "label": "Enquiries",
+      "question": "Which property was this renter asking about?",
+      "answer": "Read and answer enquiries in the workspace inbox, with each conversation linked to its listing."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "confirm-a-viewing-time",
+      "label": "Viewings",
+      "question": "Which viewing time did we agree?",
+      "answer": "When viewings are enabled, respond to requests from the property enquiry so the renter can see your decision."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "review-a-rental-application",
+      "label": "Applications",
+      "question": "Where is the application for this dwelling?",
+      "answer": "Review applications associated with the property enquiry when applications are available for that listing."
+    },
+    {
+      "guide": "viewings-applications-and-offers",
+      "id": "send-a-rental-offer",
+      "label": "Rental offers",
+      "question": "How do I get the proposed rent and dates in writing?",
+      "answer": "Send the applicant a rental offer with the terms to review before moving on to an agreement."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "reuse-a-lease-template",
+      "label": "Lease templates",
+      "question": "Must I retype the same lease for each tenant?",
+      "answer": "Start with an agreement template and review the details for this tenancy before sending it for signature."
+    },
+    {
+      "guide": "move-in-deposits-and-move-out",
+      "id": "record-the-move-in-handover",
+      "label": "Move-in checklist",
+      "question": "What did we hand over at move-in?",
+      "answer": "Use the property’s checklist to record the handover for this tenancy and review it again at move-out."
+    },
+    {
+      "guide": "move-in-deposits-and-move-out",
+      "id": "record-a-security-deposit",
+      "label": "Security deposits",
+      "question": "Was the full deposit received?",
+      "answer": "Record the deposit amount and payment reference at move-in, and compare it with the amount required."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "prepare-monthly-rent-invoices",
+      "label": "Monthly invoicing",
+      "question": "Do I have to prepare every rent bill by hand?",
+      "answer": "Generate monthly invoices for selected active tenancies using the agreed rent and any approved utility readings."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "verify-a-bank-transfer",
+      "label": "Payment verification",
+      "question": "Does this transfer match the invoice?",
+      "answer": "Review the tenant’s proof against the bank credit. Verify the amount or return the submission with a reason."
+    },
+    {
+      "guide": "utility-bills-and-meter-readings",
+      "id": "trace-a-utility-charge",
+      "label": "Utility charges",
+      "question": "Which reading went into this utility bill?",
+      "answer": "Review submitted readings before billing. Approved readings are linked to the invoice that includes them."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "offer-a-new-rent",
+      "label": "Renewals",
+      "question": "How do I record a new rent for the next term?",
+      "answer": "Prepare a renewal offer with the proposed dates and rent, then follow the tenant’s response."
+    },
+    {
+      "guide": "move-in-deposits-and-move-out",
+      "id": "compare-move-out-condition",
+      "label": "Move-out inspection",
+      "question": "What changed while the tenant lived here?",
+      "answer": "Use the move-in checklist during the final inspection to record item condition and any proposed deduction."
+    },
+    {
+      "guide": "move-in-deposits-and-move-out",
+      "id": "calculate-a-deposit-refund",
+      "label": "Deposit settlement",
+      "question": "How much deposit should I return?",
+      "answer": "Review the deposit received, approved deductions and outstanding invoices together before recording settlement."
+    },
+    {
+      "guide": "rental-income-and-tax-records",
+      "id": "download-original-rent-invoice",
+      "label": "Original invoices",
+      "question": "Where can I download the original rent invoice PDF?",
+      "answer": "Open the issued invoice. When the retained original is available, choose “Download original issued PDF” to get the document that was issued for that billing period."
+    },
+    {
+      "guide": "rent-payments-and-receipts",
+      "id": "resend-an-issued-invoice",
+      "label": "Invoice delivery",
+      "question": "My tenant lost the invoice email. Can I send it again?",
+      "answer": "Check the delivery status on the existing invoice. When resending is available, use “Resend existing invoice” so the tenant receives a copy of the same bill."
+    },
+    {
+      "guide": "lease-agreements-and-renewals",
+      "id": "check-lease-signing-progress",
+      "label": "Signature progress",
+      "question": "Is the lease still waiting for signatures?",
+      "answer": "Open the agreement to check its signing status. A partially signed agreement still has a signature outstanding. Retrieve the completed document once signing finishes."
+    },
+    {
+      "guide": "rental-income-and-tax-records",
+      "id": "reconcile-a-rent-payment",
+      "label": "Account reconciliation",
+      "question": "Which invoice does this bank payment belong to?",
+      "answer": "Compare the payment reference shown on the issued invoice with the bank entry. Check the amount and the tenant before using the verified receipt in your records."
+    }
+  ]
+}
