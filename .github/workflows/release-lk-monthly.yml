@@ -38,6 +38,33 @@ jobs:
         if: inputs.operation == 'prepare' || inputs.operation == 'open'
         with:
           node-version: '22'
+      - name: Verify renewal permissions before opening paid checkout
+        if: inputs.operation == 'open'
+        shell: bash
+        env:
+          STRIPE_LIVE_BILLING_KEY: ${{ secrets.STRIPE_LIVE_BILLING_KEY }}
+        run: |
+          set -euo pipefail
+          probe=$(cat /proc/sys/kernel/random/uuid)
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          check_access() {
+            local resource="$1" status
+            shift
+            status=$(curl --silent --show-error --max-time 20 --output "$response" --write-out '%{http_code}' \
+              -H "Authorization: Bearer $STRIPE_LIVE_BILLING_KEY" -H 'Stripe-Version: 2026-09-30.endive' \
+              "https://api.stripe.com/v1/$resource" "$@")
+            if [[ "$status" != 400 && "$status" != 404 ]] || ! jq -e '.error.code == "resource_missing"' "$response" >/dev/null; then
+              echo "::error::Stripe permission check for ${resource%%/*} returned HTTP $status. Check the restricted key's request log."
+              jq -r '[.error.message // "" | scan("rak_[a-z_]+")] | unique | join(", ")' "$response"
+              return 1
+            fi
+          }
+          # Only nonexistent resources are referenced. Never leave a pending item for a real customer.
+          check_access invoiceitems -H "Idempotency-Key: quixo-permission-$probe" \
+            -d "customer=cus_quixo_probe_$probe" -d "invoice=in_quixo_probe_$probe" -d currency=lkr -d amount=0
+          check_access "invoice_payments/inpay_quixo_probe_$probe"
+          echo "Sri Lanka renewal invoice-item write and invoice-payment read permissions verified"
       - name: Check the serving revision and apply the selected operation
         shell: bash
         env:
