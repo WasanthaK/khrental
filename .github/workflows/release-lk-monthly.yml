@@ -90,6 +90,44 @@ jobs:
               if [[ -n "${!name}" ]]; then echo "$name in Production: present"; else echo "$name in Production: missing"; fi
               jq -r --arg n "$name" '"Runtime reference for "+$n+": "+([.properties.template.containers[0].env[]|select(.name==$n)|has("secretRef")][0] // false|tostring)' "$cfg"
             done
+            ready
+            rev=$(jq -r '.properties.latestReadyRevisionName' "$cfg")
+            diagnostic=$(base64 -w0 <<'JS'
+            (async () => {
+              const {getMssqlPool} = await import('/app/src/api/mssql/pool.js');
+              const {pricingVersion, baseMinor} = await import('/app/src/api/managementBilling/liveCatalog.js');
+              const pool = await getMssqlPool();
+              try {
+                const {recordset: [row]} = await pool.request().input('version', pricingVersion).query(`
+                  SELECT p.rules_json, i.legal_name, i.country_code, t.vat_status, t.withholding_status
+                  FROM (VALUES (1)) anchor_row(n)
+                  LEFT JOIN dbo.management_pricing_versions p
+                    ON p.id=@version AND p.market='LK' AND p.status='sandbox_published'
+                  OUTER APPLY dbo.management_invoice_issuer_at('LK',SYSUTCDATETIME()) i
+                  OUTER APPLY dbo.management_market_tax_rule_at('LK',SYSUTCDATETIME()) t`);
+                const rules = row.rules_json && JSON.parse(row.rules_json);
+                const state = (present, matches) => present == null ? 'missing' : matches ? 'matches' : 'differs';
+                console.log('LK_CONFIG_price=' + state(rules, rules?.billingCurrency === 'LKR' &&
+                  rules?.baseFeeMinor === baseMinor && rules?.includedRentMinor === 2500000 && rules?.excessRateBasisPoints === 200));
+                console.log('LK_CONFIG_issuer=' + state(row.legal_name, row.legal_name === 'Quixo Inc.' && row.country_code === 'US'));
+                console.log('LK_CONFIG_tax=' + state(row.vat_status, row.vat_status === 'disabled' && row.withholding_status === 'disabled'));
+              } finally {
+                await pool.close();
+              }
+            })().catch(error => {
+              const code = String(error.number ?? error.code ?? 'UNKNOWN');
+              console.log('LK_CONFIG_error=' + (/^[A-Z0-9_]{1,32}$/.test(code) ? code : 'UNKNOWN'));
+              process.exitCode = 1;
+            });
+          JS
+            )
+            printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" \
+              --command "node -e \"eval(Buffer.from('$diagnostic','base64').toString())\""
+            script -q -e -c "$command" /dev/null > "$runtime" 2>&1 || true
+            grep -Eo 'LK_CONFIG_(price|issuer|tax)=(missing|matches|differs)|LK_CONFIG_error=[A-Z0-9_]+' "$runtime" || true
+            for field in price issuer tax; do
+              grep -Eq "LK_CONFIG_${field}=(missing|matches|differs)" "$runtime" || { echo "::error::Incomplete database inspection"; exit 1; }
+            done
             exit 0
           fi
           if [[ "$MODE" == pause ]]; then
