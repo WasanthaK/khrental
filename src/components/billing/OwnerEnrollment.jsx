@@ -6,7 +6,7 @@ const plans={monthly_card:'Monthly by card',annual_transfer:'Annual by bank tran
 const lkr=new Intl.NumberFormat('en-LK',{style:'currency',currency:'LKR',currencyDisplay:'code',maximumFractionDigits:0});
 const primary='min-h-11 rounded-lg bg-teal-900 whitespace-nowrap !px-4 py-2 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50';
 
-export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annualEntry}){
+export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annualEntry,reviewing=false}){
   const saved=enrollment?.choice;
   const suggestedMarket=Object.hasOwn(markets,enrollment?.suggestedMarket)?enrollment.suggestedMarket:'';
   const [editing,setEditing]=useState(annualEntry);
@@ -26,8 +26,8 @@ export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annual
   return <section aria-labelledby="enrollment-title" className="space-y-4 rounded-2xl border border-teal-200 bg-white !p-4 sm:!p-6">
     <h2 id="enrollment-title" className="text-xl font-semibold text-slate-950">{saved?'Your enrollment preference':'Enroll in property management'}</h2>
     {!enrollment?<p role="status">Enrollment preferences are temporarily unavailable. Try again later.</p>:<>
-      {saved&&<p role="status"><strong>Pending activation</strong> · {markets[saved.market]} · {plans[saved.plan]}</p>}
-      <p className="text-sm text-slate-700">{saved?'Your choice is saved. Nothing has been charged. You can change it here.':'Choose how you’d like to pay for this workspace.'} Paid enrollment is on hold. You’ll review and confirm payment before billing starts.</p>
+      {saved&&!reviewing&&<p role="status"><strong>Pending activation</strong> · {markets[saved.market]} · {plans[saved.plan]}</p>}
+      <p className="text-sm text-slate-700">{saved?'Your choice is saved. Nothing has been charged. You can change it here.':'Choose how you’d like to pay for this workspace.'} {enrollment.lkMonthlyAvailable?'Monthly card checkout is available for eligible Sri Lanka dwellings. Other plans are awaiting activation.':'Paid enrollment is on hold.'} You’ll review and confirm payment before billing starts.</p>
       {!editing&&saved?.plan==='annual_transfer'&&<AnnualRateTerms rate={enrollment.annualRates?.find(row=>row.market===saved.market)} showTotal/>}
       {editing?<form className="space-y-4" onSubmit={submit}>
         <label className="block text-sm font-semibold">Billing country

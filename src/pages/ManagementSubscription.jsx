@@ -79,14 +79,15 @@ function LiveRenewal({renewal,paidThrough,busy,onAction}) {
   </section>;
 }
 
-function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onReload}) {
+function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onReload,onSaveEnrollment,annualEntry}) {
+  const canReview=data.checkoutOpen&&(data.status==='pending'||data.resumeCheckout);
   const scheduledToEnd=data.renewal?.state==='ending';
   return <div className="mx-auto max-w-3xl space-y-4 p-5">
       <h1 className="text-3xl font-semibold">Management subscription</h1>
       {sandbox&&<p role="note" className="font-semibold text-amber-900">Sandbox test · No live charging</p>}
       <p>Issued by Quixo Inc. · Sri Lanka</p>
       <dl className="grid gap-4 rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:grid-cols-2">
-        {data.status==='pending'&&data.checkoutOpen&&<div>
+        {canReview&&<div>
           <dt className="font-semibold">Due today</dt>
           <dd className="text-2xl font-bold">{formatMinor(data.firstTotalMinor,'LKR')}</dd>
           {data.discountMinor>0&&<dd>First invoice includes a one-time discount of {formatMinor(data.discountMinor,'LKR')}.</dd>}
@@ -102,9 +103,12 @@ function OwnerCheckoutReview({data,sandbox=false,busy,error,notice,onAction,onRe
       <p>Subscription status: {data.renewal?.state==='ended'?'ended':data.status.replaceAll('_',' ')}.</p>
       {!sandbox&&data.renewal&&<LiveRenewal key={data.renewal.orderId+':'+data.renewal.periodEnd}
         renewal={data.renewal} paidThrough={data.status==='active'?data.paidThrough:null} busy={busy} onAction={onAction}/>}
-      {data.checkoutOpen&&data.status==='pending'?
-        <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-teal-900 bg-teal-900 text-white" disabled={busy||!data.inventoryQuantity} onClick={()=>onAction('checkout',{inventoryHash:data.inventoryHash})}>Review payment in Stripe</button>:
+      {canReview?
+        <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-teal-900 bg-teal-900 text-white" disabled={busy||!data.inventoryQuantity} onClick={()=>onAction(data.marketCheckout?'live/checkout':'checkout',{inventoryHash:data.inventoryHash})}>{data.resumeCheckout?'Resume payment in Stripe':'Review payment in Stripe'}</button>:
         !data.checkoutOpen&&!sandbox&&data.status==='pending'&&<p>New paid subscriptions are on hold.</p>}
+      {data.enrollment&&<details open={annualEntry||undefined}><summary className="min-h-11 cursor-pointer py-2 font-semibold">Payment preference</summary>
+        <OwnerEnrollment reviewing enrollment={data.enrollment} dwellings={data.inventory} busy={busy} onSave={onSaveEnrollment} annualEntry={annualEntry}/>
+      </details>}
       {(error||notice)&&<p role="status">{error||notice}</p>}
       {data.invoices.map(row=><p key={row.invoice_id}>Paid {formatMinor(Number(row.paid_minor),'LKR')} · {row.invoice_id}</p>)}
       <button className="min-h-12 w-full rounded-lg border-2 px-5 py-3 text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 border-slate-600 bg-white text-slate-950" onClick={onReload} disabled={busy}>Refresh billing status</button>
@@ -201,7 +205,7 @@ export const ManagementSubscriptionView=({tenantId,proofsOnly=false,annualEntry=
     </section>;
   }
   if(data?.mode==='live'){
-    return <OwnerCheckoutReview {...reviewProps} data={{...data,excessRateBasisPoints:200,includedRentMinor:2500000}}/>;
+    return <OwnerCheckoutReview {...reviewProps} onSaveEnrollment={onSaveEnrollment} annualEntry={annualEntry} data={{...data,excessRateBasisPoints:200,includedRentMinor:2500000}}/>;
   }
   const fee=data?.checkoutBaseFee;
   const sandboxReview=data?.enrolled && data.configured && fee?.currency==='LKR' && data.checkoutRenewalTerms;
@@ -344,12 +348,12 @@ function WorkspaceSubscription({proofsOnly}){
     }
     setBusy(true);setNotice('');
     try{
-      const choice=await requestMssqlApi('/api/management-billing/enrollment-choice',{method:'POST',headers:{...headers,'x-tenant-id':tenantId},body:payload});
+      await requestMssqlApi('/api/management-billing/enrollment-choice',{method:'POST',headers:{...headers,'x-tenant-id':tenantId},body:payload});
       if(context.current===scope){
         if(searchParams.has('enroll')){
           const next=new URLSearchParams(searchParams);next.delete('enroll');setSearchParams(next,{replace:true});
         }
-        setData(current=>({...current,enrollment:{...current.enrollment,choice}}));
+        await load();
       }
     }catch(e){
       if(e.status===409&&context.current===scope){await load();setNotice(e.message);}
@@ -363,11 +367,11 @@ function WorkspaceSubscription({proofsOnly}){
     if(!requestId){requestId=crypto.randomUUID();requests.current.set(key,requestId);}
     try{
       let headers;
-      if(kind==='stock/prepare'){
+      if(['stock/prepare','live/checkout','checkout','cancel-renewal'].includes(kind)){
         headers=buildRequestContextHeaders();
         const selected=headers['x-tenant-id'];
         if(!tenantId || (selected && selected.toLowerCase()!==tenantId.toLowerCase())){
-          throw new Error('Your workspace changed. Open the inventory in the selected workspace and try again.');
+          throw new Error('Your workspace changed. Reopen its subscription page and try again.');
         }
         headers['x-tenant-id']=tenantId;
       }

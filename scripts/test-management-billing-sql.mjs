@@ -1,3 +1,4 @@
+import {checkoutAdmission} from '../src/api/managementBilling/liveAdmission.js';
 import {commercialAnnualRates,publishCommercialAnnualRate} from '../src/api/managementBilling/commercialAnnualRates.js';
 import {verifyAnnualPayments} from './test-annual-payments-sql.mjs';
 import {verifyLivePathWithSandbox} from './test-lk-live-checkout.mjs';
@@ -273,6 +274,20 @@ async function verifyCustomerComp(pool,store,actorId) {
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     try{await assertManagementWrite({tenantId:id,transaction,env});}finally{await transaction.rollback();}
   };
+  const marketEnv={MANAGEMENT_LK_LIVE_MARKET_ENABLED:'true'};
+  const admission=()=>store.locked(tenantId,q=>checkoutAdmission(store,q,tenantId,marketEnv));
+  const property=crypto.randomUUID();
+  await store.read("INSERT dbo.properties(id,tenant_id,name,propertytype,country_code) VALUES(@property,@tenantId,'Market test dwelling','house','LK')",{property,tenantId});
+  await store.read("INSERT dbo.management_owner_enrollment_preferences(tenant_id,market,payment_plan,version,updated_by) VALUES(@tenantId,'LK','monthly_card',1,@actorId)",{tenantId,actorId});
+  assert.equal(await admission(),true);
+  const canHold=condition=>store.read('UPDATE dbo.management_owner_enrollment_preferences SET '+condition+' WHERE tenant_id=@tenantId',{tenantId});
+  await canHold("market='BN'");assert.equal(await admission(),false);
+  await canHold("market='LK',payment_plan='annual_transfer'");assert.equal(await admission(),false);
+  await canHold("payment_plan='monthly_card'");
+  await store.read("UPDATE dbo.properties SET country_code='BN' WHERE id=@property",{property});
+  assert.equal(await admission(),false);
+  await store.read("UPDATE dbo.properties SET country_code='LK' WHERE id=@property",{property});
+  assert.equal(await admission(),true);
   const authorize=async()=>{};
   const input={mode:'ongoing',expiresAt:null,expectedVersion:1,reason:'Synthetic real customer pilot decision.'};
   const save=(updates={},auth=authorize)=>changeCustomerComp({store,tenantId,actorId,authorize:auth,input:{...input,...updates}});
@@ -282,7 +297,7 @@ async function verifyCustomerComp(pool,store,actorId) {
   const decisions=await Promise.allSettled([save(),save()]);
   assert.equal(decisions.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(decisions.find(r=>r.status==='rejected').reason.code,'CUSTOMER_COMP_CHANGED');
-  await checkWrite(tenantId);assert.equal(await store.customerComp(other),null);
+  await checkWrite(tenantId);assert.equal(await admission(),false);assert.equal(await store.customerComp(other),null);
   const stripe={configured:()=>true,catalog:()=>assert.fail('No payment provider call is allowed')};
   const paid=createLiveCheckout({store:{...store,assertActor:async()=>{}},stripe,
     env:{...env,QUIXO_LK_LIVE_TENANT_ID:tenantId,MANAGEMENT_LK_LIVE_RECEIVER_ENABLED:'true',STRIPE_LIVE_WEBHOOK_SECRET:'fixture'}});
@@ -292,7 +307,7 @@ async function verifyCustomerComp(pool,store,actorId) {
   await store.read('UPDATE dbo.management_live_release SET checkout_open=0 WHERE tenant_id=@tenantId',{tenantId});
   await save({mode:'fixed',expectedVersion:2,expiresAt:new Date(Date.now()+86400000).toISOString()});
   await store.read('UPDATE dbo.management_customer_comps SET expires_at=DATEADD(second,-1,SYSUTCDATETIME()) WHERE tenant_id=@tenantId',{tenantId});
-  await assert.rejects(checkWrite(tenantId),{code:'MANAGEMENT_READ_ONLY'});await checkWrite(other);
+  await assert.rejects(checkWrite(tenantId),{code:'MANAGEMENT_READ_ONLY'});await checkWrite(other);assert.equal(await admission(),false);
   await save({expectedVersion:3});await save({mode:'revoke',expectedVersion:4});
   await assert.rejects(checkWrite(tenantId),{code:'MANAGEMENT_READ_ONLY'});
   assert.equal((await store.read("SELECT id FROM dbo.management_live_orders WHERE tenant_id=@tenantId",{tenantId})).length,0);

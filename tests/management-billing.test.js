@@ -227,7 +227,7 @@ test('management write expiry uses the locked database timestamp rather than the
     paid_through:new Date('2026-11-09T00:00:00Z'),entitlement_checked_at:new Date('2026-11-10T00:00:00Z')};
   t.mock.method(sql.Request.prototype,'query',async function(statement){
     // Before the customer grant migration SQL Server returns no result set for the optional read.
-    if(statement.includes('management_customer_comps')){return {};}
+    if(statement.includes('management_customer_comps')||statement.includes('management_live_orders')){return {};}
     assert.equal(this.parent,transaction);
     assert.equal(this.parameters.tenantId.value,tenant);
     return {recordset:row?[row]:[]};
@@ -640,7 +640,7 @@ test('cancellation reconciliation API requires a genuine organization administra
       user:{id:tenant,is_dev_bypass:denied==='bypass'},
       membership:{tenant_id:tenant,status:denied==='revoked'?'inactive':'active',role:denied==='participant'?'rentee':'admin'}};
     const router=createManagementBillingRouter({env:{MANAGEMENT_BILLING_SCHEMA_READY:'true'},
-      store:{customerComp:async()=>null,locked:async()=>{accessed=true;throw Error('Must reject before store access');}},
+      store:{read:async()=>[],customerComp:async()=>null,locked:async()=>{accessed=true;throw Error('Must reject before store access');}},
       stripe:{assertAccount:async()=>{}},resolveContext:(req,_res,next)=>{Object.assign(req,identity);next();}});
     await withServer(router,async origin=>{
       const response=await fetch(`${origin}/reconcile-cancellation`,{method:'POST',headers:{'Content-Type':'application/json'},

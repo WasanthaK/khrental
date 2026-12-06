@@ -342,6 +342,8 @@ try{
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-review',{waitUntil:'networkidle2'});
    assert.equal(await page.$eval('dl',el=>el.innerText.replace(/\s+/g,' ')),priceSummary);
    assert.deepEqual(await page.$$eval('main button, h1 ~ button',els=>els.filter(el=>el.offsetWidth>0).map(el=>[el.textContent,el.className])),sandboxButtons);
+   await page.focus('button::-p-text(Review payment in Stripe)');await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.body.innerText.includes('Fixture action: live/checkout'));
    await page.goto(origin+'/tests/fixtures/management-billing/index.html?screen=subscription&scenario=lk-live-renewal',{waitUntil:'networkidle2'});
    await page.evaluate(()=>sessionStorage.removeItem('fixture-live-renewal'));await page.reload();
    await page.click('button::-p-text(Cancel at end of billing period)');

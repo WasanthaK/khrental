@@ -79,6 +79,7 @@ test('an authenticated owner sends raw proof bytes and only Global Admin can dow
   const file=Buffer.from('%PDF-1.7 sample proof');
   let saved,global=false,role='admin';
   const q=async(statement,params)=>{
+    if(statement.includes('dbo.management_live_orders')){return [];}
     if(statement.includes('OBJECT_ID')){return [{ready:1,proofTable:1}];}
     if(statement.includes('a.annual_bank_transfer=1')){return [{totalMinor:10000,receivedMinor:0}];}
     if(statement.startsWith('INSERT dbo.management_sandbox_annual_proofs')){saved=params;return [];}

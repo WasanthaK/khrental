@@ -5,8 +5,9 @@ import {liveMismatch} from './liveStripe.js';
 import {firstRenewalFailure,invoiceSubscription,objectId} from './stripe.js';
 import {applyLocalRenewal,issuedLocalReceipt} from './localRenewal.js';
 
-const supported=new Set(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired',
+export const liveBillingEvents=Object.freeze(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired',
   'invoice.created','invoice.paid','invoice.payment_failed','customer.subscription.deleted','charge.refunded','charge.dispute.created']);
+const supported=new Set(liveBillingEvents);
 
 async function verifyPaidIntent(stripe,invoice) {
   const receipts=await stripe.request('GET','/v1/invoice_payments',{invoice:invoice.id,status:'paid',limit:2});
@@ -96,6 +97,11 @@ export function createLiveEventHandler({store,stripe}) {
     if(saved.id!==event.id||saved.type!==event.type||saved.livemode!==stripe.livemode||
       (saved.account??null)!==(event.account??null)||obj?.id!==event.data.object.id||
       obj.object!==event.data.object.object){throw liveMismatch();}
+    // Initial invoices contain the reviewed base fee. Their creation can arrive before
+    // Checkout finishes. Only the later verified paid event grants access.
+    if(event.type==='invoice.created'&&obj.object==='invoice'&&obj.billing_reason==='subscription_create'){
+      return {ignored:true};
+    }
     let op=obj.metadata?.quixo_operation||obj.parent?.subscription_details?.metadata?.quixo_operation;
     const subId=obj.object==='invoice'?invoiceSubscription(obj):obj.object==='subscription'?obj.id:objectId(obj.subscription);
     const risk=event.type==='charge.refunded'||event.type==='charge.dispute.created';
