@@ -91,8 +91,7 @@ jobs:
               jq -r --arg n "$name" '"Runtime reference for "+$n+": "+([.properties.template.containers[0].env[]|select(.name==$n)|has("secretRef")][0] // false|tostring)' "$cfg"
             done
             ready
-            rev=$(jq -r '.properties.latestReadyRevisionName' "$cfg")
-            diagnostic=$(base64 -w0 <<'JS'
+            diagnostic=$(cat <<'JS'
             (async () => {
               const {getMssqlPool} = await import('/app/src/api/mssql/pool.js');
               const {pricingVersion, baseMinor} = await import('/app/src/api/managementBilling/liveCatalog.js');
@@ -121,10 +120,32 @@ jobs:
             });
           JS
             )
-            printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" \
-              --command "node -e \"eval(Buffer.from('$diagnostic','base64').toString())\""
-            script -q -e -c "$command" /dev/null > "$runtime" 2>&1 || true
+            job=(-g khrental-prod-rg -n khrental-db-migrator)
+            container=$(az containerapp job show "${job[@]}" --query 'properties.template.containers[0]' -o json)
+            test "$(jq -r '.args[0]' <<<"$container")" = scripts/run-production-migration-plan.sh
+            name=$(jq -er '.name' <<<"$container")
+            server=$(jq -er '.env[] | select(.name=="MSSQL_SERVER") | .value' <<<"$container")
+            database=$(jq -er '.env[] | select(.name=="MSSQL_DATABASE") | .value' <<<"$container")
+            test "$server" = "$(flag MSSQL_SERVER)" && test "$database" = "$(flag MSSQL_DATABASE)"
+            image=$(jq -er '.properties.template.containers[0].image' "$cfg")
+            execution=$(az containerapp job start "${job[@]}" --container-name "$name" --image "$image" \
+              --cpu "$(jq -er '.resources.cpu' <<<"$container")" --memory "$(jq -er '.resources.memory' <<<"$container")" \
+              --command node --args="--eval=$diagnostic" --env-vars MSSQL_SERVER="$server" MSSQL_DATABASE="$database" \
+              MSSQL_AUTHENTICATION=managed-identity --query name -o tsv)
+            test -n "$execution"
+            for attempt in {1..60}; do
+              status=$(az containerapp job execution show "${job[@]}" --job-execution-name "$execution" --query properties.status -o tsv)
+              case "$status" in Succeeded|Failed|Stopped) break;; esac
+              sleep 5
+            done
+            echo "Read-only inspection $execution finished with status $status"
+            for attempt in {1..12}; do
+              if az containerapp job logs show "${job[@]}" --execution "$execution" --container "$name" \
+                --tail 50 --format text > "$runtime" 2>/dev/null && grep -Eq 'LK_CONFIG_(tax|error)=' "$runtime"; then break; fi
+              sleep 5
+            done
             grep -Eo 'LK_CONFIG_(price|issuer|tax)=(missing|matches|differs)|LK_CONFIG_error=[A-Z0-9_]+' "$runtime" || true
+            test "$status" = Succeeded
             for field in price issuer tax; do
               grep -Eq "LK_CONFIG_${field}=(missing|matches|differs)" "$runtime" || { echo "::error::Incomplete database inspection"; exit 1; }
             done
@@ -162,8 +183,11 @@ jobs:
           check=--catalog; evidence=LK_LIVE_CATALOG_AND_DESTINATION=PASS
           if [[ "$MODE" == open ]]; then check=--database; evidence=LK_LIVE_MARKET_DATABASE=PASS; fi
           printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" --command "node /app/scripts/check-lk-live-market.mjs $check"
-          script -q -e -c "$command" /dev/null > "$runtime" 2>&1
-          grep -Fq "$evidence" "$runtime"
+          if ! script -q -e -c "$command" /dev/null > "$runtime" 2>&1 || ! grep -Fq "$evidence" "$runtime"; then
+            grep -Eo 'Effective Sri Lanka issuer, tax rule and pricing version required|Review the effective issuer and tax terms|Review the current Sri Lanka price terms|ELOGIN|ETIMEOUT|EREQUEST|ECONNRESET|WebSocket connection failed' "$runtime" | sort -u || true
+            echo "::error::The serving revision did not confirm $evidence"
+            exit 1
+          fi
           node scripts/check-lk-live-market.mjs --transport
           if [[ "$MODE" == open ]]; then
             az containerapp update "${app[@]}" --set-env-vars MANAGEMENT_LK_LIVE_MARKET_ENABLED=true -o none
