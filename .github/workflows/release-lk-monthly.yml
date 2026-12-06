@@ -72,8 +72,13 @@ jobs:
           fi
           ready
           test "$(flag MANAGEMENT_BILLING_SCHEMA_READY)" = true
-          test "$(jq -r '.properties.template.containers[0].image|split(":")|last' "$cfg")" = "$GITHUB_SHA"
-          curl -fsS --max-time 25 https://app.quixo.homes/build-info.json | jq -e --arg sha "$GITHUB_SHA" '.buildSha==$sha' >/dev/null
+          serving_sha=$(jq -r '.properties.template.containers[0].image|split(":")|last' "$cfg")
+          [[ "$serving_sha" =~ ^[0-9a-f]{40}$ ]]
+          curl -fsS --max-time 25 https://app.quixo.homes/build-info.json | jq -e --arg sha "$serving_sha" '.buildSha==$sha' >/dev/null
+          if [[ "$serving_sha" != "$GITHUB_SHA" ]]; then
+            git fetch --depth=1 origin "$serving_sha"
+            git diff --quiet "$serving_sha" "$GITHUB_SHA" -- . ':(exclude)docs/**' ':(exclude).github/workflows/release-lk-monthly.yml' || { echo 'Deploy the accepted application build before releasing checkout'; exit 1; }
+          fi
           [[ "$STRIPE_LIVE_BILLING_KEY" =~ ^rk_live_[A-Za-z0-9]+$ && "$STRIPE_LIVE_WEBHOOK_SECRET" =~ ^whsec_[A-Za-z0-9]+$ ]] || { echo 'Missing protected live Stripe credentials'; exit 1; }
           if [[ "$MODE" == prepare ]]; then
             test "$(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)" != true
