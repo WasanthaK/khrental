@@ -80,7 +80,7 @@ jobs:
             node scripts/check-lk-live-market.mjs --catalog
             az containerapp secret set "${app[@]}" --secrets stripe-live-billing-key="$STRIPE_LIVE_BILLING_KEY" stripe-live-webhook="$STRIPE_LIVE_WEBHOOK_SECRET" -o none
             az containerapp update "${app[@]}" --set-env-vars STRIPE_LIVE_BILLING_KEY=secretref:stripe-live-billing-key STRIPE_LIVE_WEBHOOK_SECRET=secretref:stripe-live-webhook \
-              QUIXO_LK_LIVE_ACCOUNT_ID="$QUIXO_LK_LIVE_ACCOUNT_ID" QUIXO_LK_LIVE_PRODUCT_ID="$QUIXO_LK_LIVE_PRODUCT_ID" QUIXO_LK_LIVE_PRICE_ID="$QUIXO_LK_LIVE_PRICE_ID" \
+              QUIXO_LK_LIVE_ACCOUNT_ID="$QUIXO_LK_LIVE_ACCOUNT_ID" QUIXO_LK_LIVE_PRODUCT_ID="$QUIXO_LK_LIVE_PRODUCT_ID" QUIXO_LK_LIVE_PRICE_ID="$QUIXO_LK_LIVE_PRICE_ID" QUIXO_LK_LIVE_WEBHOOK_ID="$QUIXO_LK_LIVE_WEBHOOK_ID" \
               MANAGEMENT_LK_LIVE_RECEIVER_ENABLED=true MANAGEMENT_LK_LIVE_MARKET_ENABLED=false -o none
             wait_ready
           else
@@ -89,9 +89,11 @@ jobs:
           fi
           test "$(flag MANAGEMENT_LK_LIVE_RECEIVER_ENABLED)" = true
           rev=$(jq -r '.properties.latestReadyRevisionName' "$cfg")
-          printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" --command 'node /app/scripts/check-lk-live-market.mjs --database'
+          check=--catalog; evidence=LK_LIVE_CATALOG_AND_DESTINATION=PASS
+          if [[ "$MODE" == open ]]; then check=--database; evidence=LK_LIVE_MARKET_DATABASE=PASS; fi
+          printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" --command "node /app/scripts/check-lk-live-market.mjs $check"
           script -q -e -c "$command" /dev/null > "$runtime" 2>&1
-          grep -Fq LK_LIVE_MARKET_DATABASE=PASS "$runtime"
+          grep -Fq "$evidence" "$runtime"
           node scripts/check-lk-live-market.mjs --transport
           if [[ "$MODE" == open ]]; then
             az containerapp update "${app[@]}" --set-env-vars MANAGEMENT_LK_LIVE_MARKET_ENABLED=true -o none
