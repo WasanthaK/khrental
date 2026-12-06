@@ -16,7 +16,7 @@ import {liveWorkspace} from './liveStripe.js';
 export const withManagementEntitlement = async ({ tenantId, action, guard, env = process.env }) => {
   if (!guard) {
     const { managementWriteEnforced } = await import('./contract.js');
-    if (env.MANAGEMENT_BILLING_SCHEMA_READY!=='true'&&!liveWorkspace(tenantId,env)&&!managementWriteEnforced(tenantId, env)) {return action();}
+    if (env.MANAGEMENT_BILLING_SCHEMA_READY!=='true'&&env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED!=='true'&&!liveWorkspace(tenantId,env)&&!managementWriteEnforced(tenantId, env)) {return action();}
   }
   const run = guard || (await import('./store.js')).withManagementWrite;
   return run({ tenantId, action: () => action() });

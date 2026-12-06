@@ -135,3 +135,42 @@ test('a live owner can end renewal during checkout hold and recover a lost respo
   const ended=await service.summary(tenant);
   assert.equal(ended.renewal.state,'ended');assert.deepEqual(ended.invoices,before.invoices);
 });
+
+test('Sri Lanka market checkout rechecks eligibility inside both transactions and never uses a pilot discount',async()=>{
+  const {hash}=await import('../src/api/managementBilling/contract.js');
+  const inventory=[{propertyId:op,key:'property:'+op,label:'House'}];
+  const env={MANAGEMENT_LK_LIVE_MARKET_ENABLED:'true',MANAGEMENT_LK_LIVE_RECEIVER_ENABLED:'true',
+    STRIPE_LIVE_WEBHOOK_SECRET:'fixture',QUIXO_LK_LIVE_PROMOTION_ID:'promo_pilot'};
+  let phase=0,allowSecond=false,reserved,creates=0,override=[];
+  const q=async(statement,params)=>{
+    if(statement.startsWith('SELECT checkout_open')){return override;}
+    if(statement.includes('SELECT p.tenant_id')){return phase%2===1||allowSecond?[{tenant_id:tenant}]:[];}
+    if(statement.startsWith('SELECT id,country_code')){return [{id:op,country_code:'LK'}];}
+    if(statement.startsWith('SELECT * FROM dbo.management_live_orders WHERE tenant_id=@tenantId AND closed_at IS NULL')){return reserved?[reserved]:[];}
+    if(statement.startsWith('INSERT dbo.management_live_orders')){
+      reserved={...order,created_at:new Date(),subscription_id:null,session_id:null,customer_id:null,
+        inventory_hash:params.inventoryHash,promo_id:params.promo,discount_minor:params.discount};
+    }
+    return [];
+  };
+  const store={locked:async(_tenant,fn)=>{phase++;return fn(q);},assertActor:async()=>{},inventory:async()=>inventory,account:async()=>null};
+  const remote={...stripe,catalog:async()=>{},promotion:()=>assert.fail('Pilot promotion leaked'),request:async(method,path,body)=>{
+    creates++;assert.equal(method,'POST');assert.equal(path,'/v1/checkout/sessions');
+    assert.deepEqual(body.payment_method_types,['card']);assert.equal(body.allow_promotion_codes,false);
+    return {...session,metadata:body.metadata,status:'open',amount_total:150000,url:'https://checkout.stripe.com/c/pay/fixture'};
+  }};
+  const service=createLiveCheckout({store,stripe:remote,env});
+  const args={tenantId:tenant,actorId:tenant,id:op,inventoryHash:hash(inventory)};
+  await assert.rejects(service.checkout(args),{code:'LIVE_CHECKOUT_ON_HOLD'});assert.equal(creates,0);
+  allowSecond=true;assert.equal((await service.checkout(args)).sessionId,session.id);assert.equal(creates,1);
+  assert.equal(reserved.promo_id,null);override=[{checkout_open:false}];
+  await assert.rejects(service.checkout(args),{code:'LIVE_CHECKOUT_ON_HOLD'});assert.equal(creates,1);
+});
+
+test('initial invoice creation is acknowledged before Checkout completes without granting management access',async()=>{
+  const event={id:'evt_initial',type:'invoice.created',livemode:true,data:{object:{
+    id:'in_initial',object:'invoice',billing_reason:'subscription_create',metadata}}};
+  const handle=createLiveEventHandler({store:{read:()=>assert.fail('No payment has been verified')},
+    stripe:{...stripe,request:async()=>event}});
+  assert.deepEqual(await handle(event),{ignored:true});
+});

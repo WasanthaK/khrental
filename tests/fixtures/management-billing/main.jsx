@@ -69,7 +69,7 @@ function Fixture(){
     Object.assign(data,{mode:'live',checkoutOpen:false,baseMinor:150000,invoices:[],paidThrough:new Date(periodEnd*1000).toISOString(),
       renewal:{state:ending?'ending':'renewing',orderId:'11111111-1111-4111-8111-111111111111',periodEnd,endsAt:ending?periodEnd:null}});
   }
-  if(scenario==='lk-live-review'){Object.assign(data,{mode:'live',status:'pending',checkoutOpen:true,inventoryQuantity:2,baseMinor:150000,discountMinor:0,firstTotalMinor:300000,invoices:[]});}
+  if(scenario==='lk-live-review'){Object.assign(data,{mode:'live',marketCheckout:true,status:'pending',checkoutOpen:true,inventoryQuantity:2,baseMinor:150000,discountMinor:0,firstTotalMinor:300000,invoices:[]});}
   if(['cessation-grace','cessation-trial'].includes(scenario)){Object.assign(data,{status:scenario==='cessation-grace'?'past_due':'trialing',entitlement:{state:scenario==='cessation-grace'?'grace':'payment_pending'},pendingQuantity:null});}
   if(scenario==='cessation-grace'){data.inventoryQuantity=2;data.inventory=[data.inventory[0],{key:'unit:2',label:'Second example residence'}];}
   if(scenario==='restore-ending'){data.cancelAtPeriodEnd=true;data.entitlement={state:'ending'};data.pendingQuantity=0;}

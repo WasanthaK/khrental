@@ -1,0 +1,104 @@
+name: Sri Lanka monthly Stripe checkout
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect bindings, prepare the receiver, open checkout, or pause new checkout
+        type: choice
+        required: true
+        options: [inspect, prepare, open, pause]
+permissions:
+  contents: read
+concurrency:
+  group: khrental-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: Production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MODE: ${{ inputs.operation }}
+      QUIXO_LK_LIVE_ACCOUNT_ID: acct_1UTgcELiLhw7y1tf
+      QUIXO_LK_LIVE_PRODUCT_ID: prod_VjNSxcJqBRT8Gt
+      QUIXO_LK_LIVE_PRICE_ID: price_1UhuhyLiLhw7y1tfKU4Z0VMw
+      QUIXO_LK_LIVE_WEBHOOK_ID: we_1UjexOLiLhw7y1tfVMsdP678
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: 3d42a180-fda5-4013-afcc-fdba10266f9b
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: inputs.operation == 'prepare' || inputs.operation == 'open'
+        with:
+          node-version: '22'
+      - name: Check the serving revision and apply the selected operation
+        shell: bash
+        env:
+          STRIPE_LIVE_BILLING_KEY: ${{ secrets.STRIPE_LIVE_BILLING_KEY }}
+          STRIPE_LIVE_WEBHOOK_SECRET: ${{ secrets.STRIPE_LIVE_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade --only-show-errors >/dev/null
+          app=(-g khrental-prod-rg -n khrental-app)
+          cfg=$(mktemp); runtime=$(mktemp); trap 'rm -f "$cfg" "$runtime"' EXIT
+          observe() { az containerapp show "${app[@]}" -o json > "$cfg"; }
+          ready() { jq -e '.properties.configuration.activeRevisionsMode=="Single" and .properties.latestRevisionName==.properties.latestReadyRevisionName' "$cfg" >/dev/null; }
+          flag() { jq -r --arg n "$1" '[.properties.template.containers[0].env[]|select(.name==$n)|.value][0] // "unset"' "$cfg"; }
+          wait_ready() {
+            for i in {1..60}; do observe; if ready; then return; fi; sleep 5; done
+            return 1
+          }
+          observe
+          echo "Market admission: $(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)"
+          echo "Receiver: $(flag MANAGEMENT_LK_LIVE_RECEIVER_ENABLED)"
+          if [[ "$MODE" == inspect ]]; then
+            for name in STRIPE_LIVE_BILLING_KEY STRIPE_LIVE_WEBHOOK_SECRET; do
+              if [[ -n "${!name}" ]]; then echo "$name in Production: present"; else echo "$name in Production: missing"; fi
+              jq -r --arg n "$name" '"Runtime reference for "+$n+": "+([.properties.template.containers[0].env[]|select(.name==$n)|has("secretRef")][0] // false|tostring)' "$cfg"
+            done
+            exit 0
+          fi
+          if [[ "$MODE" == pause ]]; then
+            az containerapp update "${app[@]}" --set-env-vars MANAGEMENT_LK_LIVE_MARKET_ENABLED=false -o none
+            wait_ready; test "$(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)" = false
+            exit 0
+          fi
+          ready
+          test "$(flag MANAGEMENT_BILLING_SCHEMA_READY)" = true
+          test "$(jq -r '.properties.template.containers[0].image|split(":")|last' "$cfg")" = "$GITHUB_SHA"
+          curl -fsS --max-time 25 https://app.quixo.homes/build-info.json | jq -e --arg sha "$GITHUB_SHA" '.buildSha==$sha' >/dev/null
+          [[ "$STRIPE_LIVE_BILLING_KEY" =~ ^rk_live_[A-Za-z0-9]+$ && "$STRIPE_LIVE_WEBHOOK_SECRET" =~ ^whsec_[A-Za-z0-9]+$ ]] || { echo 'Missing protected live Stripe credentials'; exit 1; }
+          if [[ "$MODE" == prepare ]]; then
+            test "$(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)" != true
+            node scripts/check-lk-live-market.mjs --catalog
+            az containerapp secret set "${app[@]}" --secrets stripe-live-billing-key="$STRIPE_LIVE_BILLING_KEY" stripe-live-webhook="$STRIPE_LIVE_WEBHOOK_SECRET" -o none
+            az containerapp update "${app[@]}" --set-env-vars STRIPE_LIVE_BILLING_KEY=secretref:stripe-live-billing-key STRIPE_LIVE_WEBHOOK_SECRET=secretref:stripe-live-webhook \
+              QUIXO_LK_LIVE_ACCOUNT_ID="$QUIXO_LK_LIVE_ACCOUNT_ID" QUIXO_LK_LIVE_PRODUCT_ID="$QUIXO_LK_LIVE_PRODUCT_ID" QUIXO_LK_LIVE_PRICE_ID="$QUIXO_LK_LIVE_PRICE_ID" QUIXO_LK_LIVE_WEBHOOK_ID="$QUIXO_LK_LIVE_WEBHOOK_ID" \
+              MANAGEMENT_LK_LIVE_RECEIVER_ENABLED=true MANAGEMENT_LK_LIVE_MARKET_ENABLED=false -o none
+            wait_ready
+          else
+            test "$MODE" = open
+            node scripts/check-lk-live-market.mjs --ready
+          fi
+          test "$(flag MANAGEMENT_LK_LIVE_RECEIVER_ENABLED)" = true
+          rev=$(jq -r '.properties.latestReadyRevisionName' "$cfg")
+          check=--catalog; evidence=LK_LIVE_CATALOG_AND_DESTINATION=PASS
+          if [[ "$MODE" == open ]]; then check=--database; evidence=LK_LIVE_MARKET_DATABASE=PASS; fi
+          printf -v command '%q ' az containerapp exec "${app[@]}" --revision "$rev" --command "node /app/scripts/check-lk-live-market.mjs $check"
+          script -q -e -c "$command" /dev/null > "$runtime" 2>&1
+          grep -Fq "$evidence" "$runtime"
+          node scripts/check-lk-live-market.mjs --transport
+          if [[ "$MODE" == open ]]; then
+            az containerapp update "${app[@]}" --set-env-vars MANAGEMENT_LK_LIVE_MARKET_ENABLED=true -o none
+            if ! (wait_ready && test "$(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)" = true && node scripts/check-lk-live-market.mjs --transport); then
+              az containerapp update "${app[@]}" --set-env-vars MANAGEMENT_LK_LIVE_MARKET_ENABLED=false -o none
+              wait_ready; exit 1
+            fi
+          fi

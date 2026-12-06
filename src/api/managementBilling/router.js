@@ -1,3 +1,4 @@
+import {hasLiveHistory,marketCandidate,marketOpen,marketStock} from './liveAdmission.js';
 import {customerCompChoices,changeCustomerComp} from './customerComplimentary.js';
 import {commercialAnnualRates,publishCommercialAnnualRate} from './commercialAnnualRates.js';
 import {currentDestination,destinationSchemaReady,displayDestination,saveDestination,withdrawDestination} from './annualDestinations.js';
@@ -42,10 +43,13 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   const globalAdmin=wrap(async(req,_res,next)=>{if(!await checkPlatformAdmin(req.user)) {throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');}next();});
   const orgAdmin=wrap(async(req,_res,next)=>{assertBillingAdministrator(req);next();});
   const live=createLiveCheckout({store,stripe:liveStripe,env});
+  const billingReady=()=>env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED==='true'&&Boolean(env.STRIPE_LIVE_WEBHOOK_SECRET)&&liveStripe.configured();
+  const onLivePath=async tenantId=>liveWorkspace(tenantId,env)||await hasLiveHistory(store.read,tenantId)||
+    (billingReady()&&await marketCandidate(store,store.read,tenantId,env));
   router.post('/admin/live/:tenantId/hold',globalAdmin,wrap(async(req,res)=>{
     exact(req.body,[]);
     const tenantId=identifier(req.params.tenantId);
-    if(!liveWorkspace(tenantId,env)){throw problem(404,'LIVE_SCOPE_MISSING','Live workspace not found.');}
+    if(!await onLivePath(tenantId)){throw problem(404,'LIVE_SCOPE_MISSING','Live workspace not found.');}
     send(res,await holdLiveCheckout({store,stripe:liveStripe,tenantId}));
   }));
   router.use(wrap(async(req,res,next)=>{
@@ -59,13 +63,20 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
     }
     throw problem(409,'CUSTOMER_COMP_CHECKOUT_CLOSED','Paid checkout is unavailable for this complimentary customer workspace.');
   }));
-  router.use((req,res,next)=>{
-    if(req.path.startsWith('/admin/')||!liveWorkspace(req.tenantId,env)){return next();}
-    return wrap(async()=>{
+  router.use(wrap(async(req,res,next)=>{
+      if(req.path.startsWith('/admin/')||req.path==='/enrollment-choice'||!await onLivePath(req.tenantId)){return next();}
       assertBillingAdministrator(req);
-      if(req.method==='GET'&&req.path==='/status'){return send(res,await live.summary(req.tenantId));}
-      if(req.method==='POST'&&req.path==='/refresh'){exact(req.body,[]);return send(res,await live.summary(req.tenantId));}
-      if(req.method==='POST'&&req.path==='/checkout'){
+      if((req.method==='GET'&&req.path==='/status')||(req.method==='POST'&&req.path==='/refresh')){
+        if(req.method==='POST'){exact(req.body,[]);}
+        const summary=await live.summary(req.tenantId);
+        if(!liveWorkspace(req.tenantId,env)&&!await hasLiveHistory(store.read,req.tenantId)){
+          summary.inventory=await store.inventory(req.tenantId);
+          summary.enrollment=await store.ownerEnrollment(req.tenantId,summary.inventory);
+          if(summary.enrollment){summary.enrollment.lkMonthlyAvailable=summary.checkoutOpen;}
+        }
+        return send(res,summary);
+      }
+      if(req.method==='POST'&&(req.path==='/live/checkout'||(req.path==='/checkout'&&liveWorkspace(req.tenantId,env)))){
         exact(req.body,['requestId','inventoryHash']);
         return send(res,await live.checkout({tenantId:req.tenantId,actorId:req.user.id,id:req.body.requestId,inventoryHash:req.body.inventoryHash}));
       }
@@ -74,8 +85,7 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
         return send(res,await live.cancelRenewal({...req.body,tenantId:req.tenantId,actorId:req.user.id}));
       }
       throw problem(409,'LIVE_ACTION_UNAVAILABLE','This action is unavailable for this live workspace.');
-    })(req,res,next);
-  });
+  }));
   const authorizeAdmin=req=>async q=> {
       if (!await checkPlatformAdmin(req.user,{query:async(statement,params)=>(await q(statement,params))[0]||null,env})) {
         throw problem(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator access is required.');
@@ -309,7 +319,12 @@ export const createManagementBillingRouter=({env=process.env,store=createBilling
   }));
   router.get('/status',orgAdmin,wrap(async(req,res)=>{
     const summary=await service.summary(req.tenantId);
-    if(summary.status==='not_enrolled'){summary.enrollment=await store.ownerEnrollment(req.tenantId,summary.inventory);}
+    if(summary.status==='not_enrolled'){
+      summary.enrollment=await store.ownerEnrollment(req.tenantId,summary.inventory);
+      if(summary.enrollment&&marketOpen(env)&&billingReady()){
+        summary.enrollment.lkMonthlyAvailable=await marketStock(store,store.read,req.tenantId);
+      }
+    }
     send(res,summary);
   }));
   router.post('/enrollment-choice',orgAdmin,wrap(async(req,res)=>{

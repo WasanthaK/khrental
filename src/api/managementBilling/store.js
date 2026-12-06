@@ -1,3 +1,4 @@
+import {hasLiveHistory} from './liveAdmission.js';
 import {customerCompQuery,readCustomerComp} from './customerComplimentary.js';
 import {annualEnrollmentEstimates} from './commercialAnnualRates.js';
 import {baseMinor} from './liveCatalog.js';
@@ -15,7 +16,7 @@ import {BILLING_ACCOUNT, BILLING_PRICE, hash, problem, identifier, dwellingInven
 export const assertManagementWrite = async ({tenantId, transaction, env = process.env}) => {
   const live=liveWorkspace(tenantId,env);
   const sandbox=managementWriteEnforced(tenantId,env);
-  if (!live&&!sandbox&&env.MANAGEMENT_BILLING_SCHEMA_READY!=='true') {return;}
+  if (!live&&!sandbox&&env.MANAGEMENT_LK_LIVE_RECEIVER_ENABLED!=='true'&&env.MANAGEMENT_BILLING_SCHEMA_READY!=='true') {return;}
   if (env.MANAGEMENT_BILLING_SCHEMA_READY !== 'true' || !(transaction instanceof sql.Transaction)) {
     throw problem(503, 'BILLING_ACCESS_UNAVAILABLE', 'Management access could not be verified. Try again later.');
   }
@@ -24,8 +25,11 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
   const comp=(await request.query(customerCompQuery)).recordset?.[0];
   if(comp?.active){return;}
   if(comp&&!live){throw problem(403,'MANAGEMENT_READ_ONLY','Complimentary management access has ended. Existing records remain available.');}
-  if(!live&&!sandbox){return;}
-  if(live){
+  const subscribed=live||Boolean((await request.query(`IF OBJECT_ID('dbo.management_live_orders','U') IS NOT NULL
+    SELECT TOP 1 id FROM dbo.management_live_orders WITH (HOLDLOCK)
+    WHERE tenant_id=@tenantId AND (subscription_id IS NOT NULL OR risk_hold=1)`)).recordset?.length);
+  if(!subscribed&&!sandbox){return;}
+  if(subscribed){
     const result=await request.query(`SELECT id FROM dbo.management_live_orders WITH (UPDLOCK,HOLDLOCK)
       WHERE tenant_id=@tenantId AND closed_at IS NULL AND risk_hold=0 AND
       (paid_through>SYSUTCDATETIME() OR (paid_through IS NOT NULL AND grace_started_at<=SYSUTCDATETIME()
@@ -144,7 +148,9 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
       ORDER BY p.updated_at DESC,t.id`);
     const [schema]=await read("SELECT OBJECT_ID('dbo.management_customer_comps','U') AS ready");
     const comps=schema?.ready?await read('SELECT tenant_id FROM dbo.management_customer_comps'):[];
-    const pilotIds=new Set(comps.map(row=>identifier(row.tenant_id)));
+    const [liveSchema]=await read("SELECT OBJECT_ID('dbo.management_live_orders','U') AS ready");
+    const orders=liveSchema?.ready?await read('SELECT DISTINCT tenant_id FROM dbo.management_live_orders'):[];
+    const pilotIds=new Set([...orders,...comps].map(row=>identifier(row.tenant_id)));
     return rows.filter(row=>!liveWorkspace(row.workspaceId,env)&&!pilotIds.has(identifier(row.workspaceId)));
   };
   const saveEnrollmentChoice=async({tenantId,actorId,market,plan,expectedVersion})=>{
@@ -154,7 +160,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     }
     return locked(tenantId,async q=>{
       await assertActor(q,tenantId,actorId);
-      if(liveWorkspace(tenantId,env)||await account(tenantId,q)||await readCustomerComp(q,tenantId)){
+      if(liveWorkspace(tenantId,env)||await account(tenantId,q)||await readCustomerComp(q,tenantId)||await hasLiveHistory(q,tenantId)){
         throw problem(409,'ENROLLMENT_STATE_CHANGED','Billing has already been set up. Review the current subscription.');
       }
       if(!await preferenceSchemaReady(q)){
@@ -517,6 +523,7 @@ export const createBillingStore = ({getPool = getMssqlPool,env=process.env,clock
     return {id,version:expectedVersion+1};
   });
   const enroll = ({tenantId,actorId,reason,market,useApprovedSandboxBaseline=false}) => locked(tenantId,async q => {
+    if(liveWorkspace(tenantId,env)||await hasLiveHistory(q,tenantId)){throw problem(409,'LIVE_SCOPE_REVIEW','This workspace uses live billing.');}
     if(await readCustomerComp(q,tenantId)){throw problem(409,'CUSTOMER_COMP_WORKSPACE','This customer workspace cannot be enrolled for sandbox billing.');}
     if(market==='BN'&&useApprovedSandboxBaseline){throw problem(400,'BILLING_CURRENCY_INVALID','Choose a published BND price for Brunei.');}
     const existing = await account(tenantId,q);
