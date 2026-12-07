@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Inspect bindings, prepare the receiver, open checkout, or pause new checkout
+        description: Inspect billing, record the approved Sri Lanka tax rule, prepare the receiver, open checkout, or pause new checkout
         type: choice
         required: true
-        options: [inspect, prepare, open, pause]
+        options: [inspect, record-approved-tax, prepare, open, pause]
 permissions:
   contents: read
 concurrency:
@@ -85,7 +85,10 @@ jobs:
           observe
           echo "Market admission: $(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)"
           echo "Receiver: $(flag MANAGEMENT_LK_LIVE_RECEIVER_ENABLED)"
-          if [[ "$MODE" == inspect ]]; then
+          if [[ "$MODE" == inspect || "$MODE" == record-approved-tax ]]; then
+            if [[ "$MODE" == record-approved-tax ]]; then
+              test "$(flag MANAGEMENT_LK_LIVE_MARKET_ENABLED)" != true
+            fi
             for name in STRIPE_LIVE_BILLING_KEY STRIPE_LIVE_WEBHOOK_SECRET; do
               if [[ -n "${!name}" ]]; then echo "$name in Production: present"; else echo "$name in Production: missing"; fi
               jq -r --arg n "$name" '"Runtime reference for "+$n+": "+([.properties.template.containers[0].env[]|select(.name==$n)|has("secretRef")][0] // false|tostring)' "$cfg"
@@ -97,6 +100,39 @@ jobs:
               const {pricingVersion, baseMinor} = await import('/app/src/api/managementBilling/liveCatalog.js');
               const pool = await getMssqlPool();
               try {
+                if (process.env.LK_BILLING_OPERATION === 'record-approved-tax') {
+                  const {recordset: [saved]} = await pool.request().query(`
+                    SET NOCOUNT ON;
+                    SET XACT_ABORT ON;
+                    BEGIN TRANSACTION;
+                    DECLARE @actor uniqueidentifier = (
+                      SELECT u.id FROM dbo.app_users u JOIN dbo.platform_admins a ON a.app_user_id=u.id
+                      WHERE u.email=N'wweerakoone@gmail.com' AND u.status=N'active' AND a.status=N'active'
+                    );
+                    IF @actor IS NULL THROW 51300, 'Approved platform owner is unavailable', 1;
+                    DECLARE @latest uniqueidentifier, @approved uniqueidentifier='cae379ea-20c8-4f8a-aed6-a4b636a05159';
+                    SELECT TOP (1) @latest=id FROM dbo.management_market_tax_rules WITH (UPDLOCK,HOLDLOCK)
+                      WHERE market='LK' ORDER BY effective_at_utc DESC;
+                    DECLARE @now datetime2(7)=SYSUTCDATETIME();
+                    IF NOT EXISTS (SELECT 1 FROM dbo.management_invoice_issuer_at('LK',@now)
+                      WHERE legal_name=N'Quixo Inc.' AND country_code='US')
+                      THROW 51301, 'The effective Sri Lanka issuer changed', 1;
+                    IF @latest IS NULL
+                      INSERT dbo.management_market_tax_rules(id,market,effective_at_utc,approval_reference,
+                        vat_status,vat_rate_basis_points,vat_invoice_treatment,withholding_status,
+                        withholding_rate_basis_points,withholding_basis,withholding_settlement_treatment,created_by)
+                      VALUES(@approved,'LK',@now,N'Owner approval 2026-12-07: 0% VAT and 0% withholding on Quixo Inc. Sri Lanka management subscription fees.',
+                        'disabled',0,'none','disabled',0,'none','none',@actor);
+                    ELSE IF @latest<>@approved THROW 51302, 'An existing Sri Lanka tax decision needs review', 1;
+                    IF NOT EXISTS (SELECT 1 FROM dbo.management_market_tax_rule_at('LK',@now)
+                      WHERE id=@approved AND vat_status='disabled' AND vat_rate_basis_points=0 AND vat_invoice_treatment='none'
+                      AND withholding_status='disabled' AND withholding_rate_basis_points=0
+                      AND withholding_basis='none' AND withholding_settlement_treatment='none')
+                      THROW 51303, 'Approved tax record did not verify', 1;
+                    COMMIT TRANSACTION;
+                    SELECT CONVERT(varchar(27), effective_at_utc,126) AS effective FROM dbo.management_market_tax_rules WHERE id=@approved;`);
+                  console.log('LK_TAX_EFFECTIVE_UTC=' + saved.effective + 'Z');
+                }
                 const {recordset: [row]} = await pool.request().input('version', pricingVersion).query(`
                   SELECT p.rules_json, i.legal_name, i.country_code, t.vat_status, t.withholding_status
                   FROM (VALUES (1)) anchor_row(n)
@@ -131,14 +167,14 @@ jobs:
             execution=$(az containerapp job start "${job[@]}" --container-name "$name" --image "$image" \
               --cpu "$(jq -er '.resources.cpu' <<<"$container")" --memory "$(jq -er '.resources.memory' <<<"$container")" \
               --command node --args="--eval=$diagnostic" --env-vars MSSQL_SERVER="$server" MSSQL_DATABASE="$database" \
-              MSSQL_AUTHENTICATION=managed-identity --query name -o tsv)
+              MSSQL_AUTHENTICATION=managed-identity LK_BILLING_OPERATION="$MODE" --query name -o tsv)
             test -n "$execution"
             for attempt in {1..60}; do
               status=$(az containerapp job execution show "${job[@]}" --job-execution-name "$execution" --query properties.status -o tsv)
               case "$status" in Succeeded|Failed|Stopped) break;; esac
               sleep 5
             done
-            echo "Read-only inspection $execution finished with status $status"
+            echo "Billing operation $MODE ($execution) finished with status $status"
             for attempt in {1..12}; do
               if az containerapp job logs show "${job[@]}" --execution "$execution" --container "$name" \
                 --tail 50 --format text > "$runtime" 2>/dev/null && grep -Eq 'LK_CONFIG_(tax|error)=' "$runtime"; then break; fi
@@ -146,6 +182,10 @@ jobs:
             done
             grep -Eo 'LK_CONFIG_(price|issuer|tax)=(missing|matches|differs)|LK_CONFIG_error=[A-Z0-9_]+' "$runtime" || true
             test "$status" = Succeeded
+            if [[ "$MODE" == record-approved-tax ]]; then
+              grep -Eo 'LK_TAX_EFFECTIVE_UTC=[0-9TZ:.-]+' "$runtime"
+              grep -Fq 'LK_CONFIG_tax=matches' "$runtime"
+            fi
             for field in price issuer tax; do
               grep -Eq "LK_CONFIG_${field}=(missing|matches|differs)" "$runtime" || { echo "::error::Incomplete database inspection"; exit 1; }
             done
