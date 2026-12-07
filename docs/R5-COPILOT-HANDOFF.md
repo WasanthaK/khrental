@@ -4,6 +4,8 @@
 
 Work in `WasanthaK/khrental` from current `main`. The [45-row checklist](R5-LK-CLOSURE.md) owns scope, pass conditions and status. This handoff supplies the execution order. Read the [engineering rules](../PROJECT_RULES.md) and [fixture boundaries](R5-SELF-HANDOFF-20261115.md#execution-and-safety-boundaries). Keep accepted evidence and existing deferrals. Use existing credentials only through their authorized environment.
 
+**7 December release status.** Live monthly card checkout is open to eligible Sri Lanka owners. Row 45 awaits the first consenting customer payment and reconciliation. [Production verification](R5-LK-CLOSURE.md).
+
 **1 December execution checkpoint.** Rows 01–43 passed. The owner recorded HOLD in row 44, accepted rollback ownership and authorized live-payment preparation. Row 45 remains blocked. Live charging is off.
 
 **Continue only the next ready checklist row.** The consolidated commercial packet has already been sent once; do not repeat it or infer a decision from an acknowledgment. Apply only specific signed answers, keep independent engineering work moving, and present the single final release decision only after rows 01–43 are passed and indexed.
@@ -101,7 +103,7 @@ A go with activation authorized lets the operator execute once and verify the ac
 
 > Execute docs/R5-COPILOT-HANDOFF.md against current main. Begin row 01 and assemble the commercial decision packet in parallel. Continue through ready rows without routine questions. Use docs/R5-LK-CLOSURE.md for the exact finish conditions and status. Consolidate missing human inputs, retain evidence and cleanup, and leave live activation for the scoped final go.
 
-### Sri Lanka live checkout preparation on HOLD
+### Earlier single-workspace checkout preparation
 
 The management subscription page selects live billing only for the server-designated workspace. Apply migration `20261201_01_lk_live_checkout` before configuring that workspace. It creates separate order, invoice and event records and leaves admission closed. Existing sandbox subscriptions retain their original billing records and webhook.
 
@@ -115,6 +117,8 @@ Use the protected **R5 genuine sandbox LKR renewal with disposable SQL** workflo
 
 
 ### Sri Lanka monthly paid rollout
+
+Production opened monthly card checkout on 7 December. The tax record, price and issuer passed the database checks. The nine-event live Stripe destination and webhook signature checks passed. KH Rentals showed **Start enrollment**, 9 managed dwellings and 0 billed. On the first owner-confirmed payment, match the Stripe event and paid invoice to the app’s payment record, access and settlement. [Tax record](https://github.com/WasanthaK/khrental/actions/runs/47853276801) · [Production release](https://github.com/WasanthaK/khrental/actions/runs/47853730203).
 
 The 6 December approval covers active workspaces with a saved Sri Lanka monthly-card preference and at least one managed dwelling, all in Sri Lanka. The owner reviews the first payment and confirms the subscription at Stripe. The monthly base is LKR 1,500 per dwelling. Renewals add 2% of each dwelling’s agreed monthly rent above LKR 25,000. Prior sandbox accounts and customer complimentary records stay on their existing billing paths. Global Admin can grant complimentary access before a workspace starts checkout. An expired grant requires a separate access decision.
 
