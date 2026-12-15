@@ -220,7 +220,13 @@ const uploadDocumentForV2Request = async (documentUrl, accessToken) => {
     blob = new Blob([bytes], { type: mimeType });
     fileName = `agreement_${Date.now()}.${mimeType.includes('wordprocessingml') ? 'docx' : 'pdf'}`;
   } else {
-    const documentResponse = await fetch(documentUrl);
+    const source = new URL(documentUrl, window.location.origin);
+    const apiOrigin = new URL(getApiBaseUrl(), window.location.origin).origin;
+    const protectedDocument = source.pathname.startsWith('/storage/')
+      && (source.origin === window.location.origin || source.origin === apiOrigin);
+    const documentResponse = protectedDocument
+      ? await fetch(source.href, { headers: buildRequestContextHeaders(), redirect: 'error' })
+      : await fetch(source.href);
     if (!documentResponse.ok) {
       throw new Error(`Failed to fetch agreement document: ${documentResponse.status} ${documentResponse.statusText}`);
     }
