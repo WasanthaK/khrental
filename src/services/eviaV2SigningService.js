@@ -133,6 +133,9 @@ export async function createAndSendV2SignatureRequest({
 
     const stampPayloads = buildV2StampPayloads(signatory, index);
     for (const stamp of stampPayloads) {
+      const supportMessage = `No invitations were sent by this attempt. Ask support to check Evia request ${requestId} before trying again.`;
+      const unconfirmedMessage = `Quixo could not confirm that Evia added signature field ${index + 1}. ${supportMessage}`;
+      let receipt;
       try {
         const stampResponse = await fetchImpl(
           `${EVIA_SIGN_V2_BASE_URL}/requests/${encodeURIComponent(requestId)}/signatories/${encodeURIComponent(signatoryId)}/stamps`,
@@ -142,13 +145,22 @@ export async function createAndSendV2SignatureRequest({
             body: JSON.stringify(stamp)
           }
         );
-        await parseJsonResponse(stampResponse, `Evia V2 ${stamp.Type} stamp creation`);
+        receipt = await parseJsonResponse(stampResponse, `Evia V2 ${stamp.Type} stamp creation`);
       } catch (cause) {
-        throw new Error(
-          `Quixo could not confirm placement of signature field ${index + 1}. `
-          + `No invitations were sent by this attempt. Ask support to check Evia request ${requestId} before trying again.`,
-          { cause }
-        );
+        throw new Error(unconfirmedMessage, { cause });
+      }
+
+      const confirmedRequestId = receipt?.requestId ?? receipt?.RequestId;
+      const count = receipt?.stampsCount ?? receipt?.StampsCount;
+      if (typeof confirmedRequestId !== 'string' || confirmedRequestId.toLowerCase() !== requestId.toLowerCase()) {
+        throw new Error(unconfirmedMessage);
+      }
+      if (count === 0) {
+        throw new Error(`Evia reported zero fields added for signer ${index + 1}. ${supportMessage}`);
+      }
+      // Each call submits one field for one signer.
+      if (count !== 1) {
+        throw new Error(unconfirmedMessage);
       }
     }
   }

@@ -10,6 +10,7 @@ import AgreementDocument from './AgreementDocument';
 import { toast } from 'react-hot-toast';
 import { fetchAppUser } from '../../services/appUserService';
 import { prepareRentalAgreementSignatories } from '../../utils/rentalAgreementSignatories';
+import { EVIA_SIGNATURE_ANCHORS } from '../../utils/documentUtils';
 
 const AUTH_STORAGE_KEY = 'eviaSignAuth';
 
@@ -59,13 +60,13 @@ const SignatureForm = ({
       name: currentUser?.name || '',
       email: currentUser?.email || '',
       identifier: 'landlord',
-      textMarker: 'For Landlord:'
+      textMarker: EVIA_SIGNATURE_ANCHORS.landlord
     },
     {
       name: '',
       email: '',
       identifier: 'tenant',
-      textMarker: 'For Tenant:'
+      textMarker: EVIA_SIGNATURE_ANCHORS.tenant
     }
   ]);
   const [loading, setLoading] = useState(false);
@@ -234,14 +235,14 @@ const SignatureForm = ({
             name: currentUser?.name || prev[0]?.name || '',
             email: currentUser?.email || prev[0]?.email || '',
             identifier: 'landlord',
-            textMarker: 'For Landlord:'
+            textMarker: prev[0]?.textMarker ?? EVIA_SIGNATURE_ANCHORS.landlord
           },
           {
             // Tenant (rentee)
             name: renteeData?.name || prev[1]?.name || '',
             email: renteeData?.email || renteeData?.contact_details?.email || prev[1]?.email || '',
             identifier: 'tenant',
-            textMarker: 'For Tenant:'
+            textMarker: prev[1]?.textMarker ?? EVIA_SIGNATURE_ANCHORS.tenant
           },
           ...prev.slice(2)
         ]);
@@ -610,6 +611,9 @@ const SignatureForm = ({
             <p className="block text-sm font-medium text-gray-700 mb-1">
               Signatories
             </p>
+            <p id="signing-marker-help" className="mb-3 text-sm text-gray-600">
+              Evia places each signature at the matching text in the PDF. If your agreement uses different wording, copy that exact text from the preview.
+            </p>
             {signatories.map((signatory, index) => (
               <div key={index} className="mb-4 p-3 border rounded bg-gray-50">
                 <div className="flex justify-between items-center mb-2">
@@ -663,10 +667,11 @@ const SignatureForm = ({
                   </div>
 
                   <div>
-                    <label htmlFor={`signing-review-${index}-textMarker`} className="block text-sm font-medium mb-1">Text Marker</label>
+                    <label htmlFor={`signing-review-${index}-textMarker`} className="block text-sm font-medium mb-1">Signature location text</label>
                     <input
                       type="text"
                       id={`signing-review-${index}-textMarker`}
+                      aria-describedby="signing-marker-help"
                       value={signatory.textMarker}
                       onChange={(e) => handleSignatoryChange(index, 'textMarker', e.target.value)}
                       className="w-full p-2 border rounded"
