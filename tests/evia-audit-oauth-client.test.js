@@ -114,3 +114,47 @@ test('malformed recovery success cannot be mistaken for a retained audit', async
   await assert.rejects(f.recoverEviaAuditTrail(agreementId), { status: 200 });
   assertNoProviderConnection(f);
 });
+
+test('signing reads the prepared agreement with its Quixo workspace session', async () => {
+  const origin = 'https://quixo.example';
+  const path = '/storage/files/tenants/selected/agreements/draft/document.pdf';
+  const pdf = new Blob(['%PDF-1.7 test agreement'], { type: 'application/pdf' });
+  const requestHeaders = { Authorization: 'Bearer fixture-quixo', 'x-tenant-id': 'selected' };
+  const downloads = [], uploads = [];
+  const context = vm.createContext({
+    URL, Blob, FormData, ENV: {}, getApiBaseUrl: () => origin, window: { location: { origin } },
+    buildRequestContextHeaders: () => requestHeaders,
+    fetch: async (url, options = {}) => {
+      if (options.method === 'POST') {
+        uploads.push(options);
+        return json({ documentToken: 'uploaded-document' });
+      }
+      const sourceUrl = new URL(url, origin);
+      downloads.push({ sourceUrl, options });
+      if (sourceUrl.origin === origin && options.headers?.Authorization !== requestHeaders.Authorization) {
+        return new Response(null, { status: 401 });
+      }
+      return new Response(pdf);
+    }
+  });
+  const upload = vm.runInContext(source + '\nuploadDocumentForV2Request', context);
+  for (const url of [origin + path, path, 'https://legacy.example/document.pdf']) {
+    assert.equal(await upload(url, 'fixture-evia'), 'uploaded-document');
+  }
+  for (const { options, sourceUrl } of downloads.slice(0, 2)) {
+    assert.equal(sourceUrl.href, origin + path);
+    assert.deepEqual(options.headers, requestHeaders);
+    assert.equal(options.redirect, 'error');
+  }
+  assert.equal(downloads[2].options.headers?.Authorization, undefined);
+  for (const options of uploads) {
+    assert.equal(options.headers.Authorization, 'Bearer fixture-evia');
+    assert.equal(options.headers['x-tenant-id'], undefined);
+    assert.equal(await options.body.get('File').text(), await pdf.text());
+  }
+  context.fetch = async (_url, options) => {
+    assert.notEqual(options?.method, 'POST');
+    return new Response(null, { status: 403 });
+  };
+  await assert.rejects(upload(path, 'fixture-evia'), /403/);
+});

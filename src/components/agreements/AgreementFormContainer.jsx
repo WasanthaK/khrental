@@ -159,7 +159,7 @@ const AgreementFormContainer = () => {
       // Send the prepared document that was available for review, without regenerating it.
       const documentAgreement = agreement;
       const documentUrl = documentAgreement.documenturl;
-      if (!documentUrl || typeof documentUrl !== 'string' || !documentUrl.startsWith('http')) {
+      if (typeof documentUrl !== 'string' || !/^(https?:\/\/|\/storage\/)/i.test(documentUrl)) {
         throw new Error('Generated agreement document URL is invalid');
       }
 

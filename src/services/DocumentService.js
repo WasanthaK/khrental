@@ -7,13 +7,19 @@ import { alignedTextX, readBlockTextAlignment } from '../utils/documentFormattin
 import { EVIA_SIGNATURE_ANCHORS } from '../utils/documentUtils';
 import { buildStorageUrl, downloadTenantFile, listTenantFiles, uploadTenantFile } from './storageApiService';
 
+// The standard PDF fonts lack the Indian rupee glyph. Keep the currency and
+// amount legible in the PDF while retaining the original agreement in storage.
+const pdfCurrencyText = value => String(value)
+  .replace(/₹(?=\d)/gu, 'INR ')
+  .replaceAll('₹', 'INR');
+
 /**
  * Simple HTML to structured content parser
  * @param {string} html - HTML content
  * @returns {Array} - Array of structured content objects
  */
 const parseHtmlContent = (html) => {
-  const cleanHtml = sanitizeHtml(html);
+  const cleanHtml = pdfCurrencyText(sanitizeHtml(html));
 
   // Create an array to store content pieces in the order they appear
   const contentPieces = [];
@@ -549,7 +555,7 @@ export const saveMergedDocument = async (content, agreementId) => {
       });
 
       // Ensure monthlyRent is a string
-      const monthlyRent = String(agreement.terms?.monthlyRent || 'Not specified');
+      const monthlyRent = pdfCurrencyText(agreement.terms?.monthlyRent ?? 'Not specified');
 
       page.drawText(monthlyRent, {
         x: margin + 120,
@@ -568,7 +574,7 @@ export const saveMergedDocument = async (content, agreementId) => {
       });
 
       // Ensure securityDeposit is a string
-      const securityDeposit = String(agreement.terms?.depositAmount || 'Not specified');
+      const securityDeposit = pdfCurrencyText(agreement.terms?.depositAmount ?? 'Not specified');
 
       page.drawText(securityDeposit, {
         x: width - margin - 90,

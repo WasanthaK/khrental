@@ -11,7 +11,7 @@ const entry=`import React from 'react';import {createRoot} from 'react-dom/clien
 window._env_={...window._env_,VITE_API_ENDPOINT:window.location.origin};
 window.draws=[];const original=PDFPage.prototype.drawText;PDFPage.prototype.drawText=function(text,options){window.draws.push({page:this.ref.toString(),text,x:options.x,y:options.y});return original.call(this,text,options);};
 const terms=Array.from({length:65},(_,i)=>'<p>Clause '+(i+1)+': This representative demo agreement reserves the home for the stated term. The parties retain their contract and deposit records. No signature or payment is represented by this fixture.</p>').join('');
-const html='<h1>Representative rental agreement</h1>'+terms+'<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
+const html='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+'<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
 window.proof=saveMergedDocument(html,'00000000-0000-4000-8000-000000000001').then(()=>({draws:window.draws,pdf:window.fixturePdf}));
 createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/dashboard/agreements/:id/onboarding" element={<Onboarding/>}/><Route path="/dashboard/agreements/:id/exit" element={<Exit/>}/><Route path="/audit-recovery" element={<AgreementDocument title="Signing audit" documentUrl="/storage/documents/tenants/11111111-1111-4111-8111-111111111111/agreements/22222222-2222-4222-8222-222222222222/signed/audit_trail.pdf" onRecover={()=>recoverEviaAuditTrail("22222222-2222-4222-8222-222222222222")} onClose={()=>{window.auditClosed=true;}}/>}/></Routes></BrowserRouter>);`;
 const modules={
@@ -77,6 +77,8 @@ try {
     assert.deepEqual(footers.map(d=>d.text),[`Page ${i+1} of ${pages.length}`],'exactly one correctly numbered footer on every page');
   }
   const lines=new Map();for(const draw of result.draws){const key=`${draw.page}|${draw.y}`;lines.set(key,(lines.get(key)||'')+draw.text);}
+  assert.ok([...lines.values()].some(text => text.includes('Monthly rent: INR 25,000')), 'PDF preserves rupee currency and rent amount');
+  assert.ok([...lines.values()].some(text => text.includes('Deposit (INR)')), 'PDF handles an encoded currency sign in a table');
   for(const marker of ['For Tenant:','For Landlord:']) {
     const matches=[...lines].filter(([,text])=>text.includes(marker));assert.equal(matches.length,1);
     const [p,yValue]=matches[0][0].split('|'),y=Number(yValue);
