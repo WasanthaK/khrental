@@ -1,6 +1,6 @@
 import {rentalOfferSchedule} from '../utils/rentalOfferSchedule.js';
 import { AGREEMENT_STATUS } from '../constants/agreementStatus';
-import { populateMergeFields } from '../utils/documentUtils';
+import { ensureEviaSignatureAnchors, populateMergeFields } from '../utils/documentUtils';
 import { saveMergedDocument } from './DocumentService';
 import { fetchAppUser } from './appUserService';
 import {
@@ -202,7 +202,8 @@ export const renderAgreementContent = async ({ templateContent, agreement, relat
   }
 
   const mergeData = await buildAgreementMergeData(agreement, related);
-  return populateMergeFields(templateContent, mergeData);
+  const content = await populateMergeFields(templateContent, mergeData);
+  return content.trim() ? ensureEviaSignatureAnchors(content) : content;
 };
 
 const buildAgreementPersistencePayload = ({ formData, status, existingId = null }) => {

@@ -119,41 +119,34 @@ test('V2 send follows create -> signatories -> stamps -> send sequence', async (
   assert.deepEqual(secondSignatureStamp, { Identifier: 'For Tenant:', Type: 'signature' });
 });
 
-test('V2 send fails closed and does not send if stamp creation fails', async () => {
-  const calls = [];
-  const fetchImpl = async (url, init = {}) => {
-    calls.push({ url, init });
+for (const [name, failStamp] of [
+  ['an invalid stamp', () => Response.json({ error: 'Invalid stamp identifier' }, { status: 400 })],
+  ['a gateway timeout', () => new Response('Gateway Timeout', { status: 504 })],
+  ['a response hidden by CORS', () => { throw new TypeError('Failed to fetch'); }]
+]) {
+  test(`V2 preserves the existing request reference and stops before send after ${name}`, async () => {
+    const calls = [];
+    const fetchImpl = async url => {
+      calls.push(url);
+      if (url.endsWith('/requests?type=0')) {return Response.json({ requestId: 'request-456' });}
+      if (url.endsWith('/signatories')) {return Response.json({ signatoryId: 'signer-1' });}
+      if (url.endsWith('/stamps')) {return failStamp();}
+      throw new Error('Unexpected provider call');
+    };
 
-    if (url.endsWith('/requests?type=0')) {
-      return new Response(JSON.stringify({ requestId: 'request-456' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
-    if (url.endsWith('/signatories')) {
-      return new Response(JSON.stringify({ signatoryId: 'signer-1' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
-    if (url.endsWith('/stamps')) {
-      return new Response(JSON.stringify({ error: 'Invalid stamp identifier' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
-    throw new Error('The request must not reach send after a failed stamp.');
-  };
-
-  await assert.rejects(
-    createAndSendV2SignatureRequest({
+    await assert.rejects(createAndSendV2SignatureRequest({
       documentToken: 'doc-token',
       signatories: [{ name: 'Owner', email: 'owner@example.com', textMarker: 'For Landlord:' }],
       accessToken: 'access-token',
       fetchImpl
-    }),
-    /Invalid stamp identifier/
-  );
+    }), error => {
+      assert.match(error.message, /signature field 1/);
+      assert.match(error.message, /check Evia request request-456 before trying again/);
+      assert.ok(error.cause instanceof Error);
+      return true;
+    });
 
-  assert.equal(calls.some(({ url }) => url.endsWith('/send')), false);
-});
+    assert.equal(calls.length, 3);
+    assert.equal(calls.some(url => url.endsWith('/send')), false);
+  });
+}

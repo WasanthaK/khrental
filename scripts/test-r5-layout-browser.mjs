@@ -7,14 +7,26 @@ import react from '@vitejs/plugin-react';
 import puppeteer from 'puppeteer';
 const output='r5-browser-proof';
 const model={agreement:{id:'fixture',status:'signed',signature_status:'completed',propertyid:'property'},rentee:{name:'Demo renter'},property:{name:'Demo home'},readiness:{requiredDeposit:125000,securityDepositReceived:125000,checks:{tenantAssigned:true,propertyAssigned:true,accountAccepted:true,membershipActive:true,agreementSigned:true,securityDepositSatisfied:true,moveInChecklistComplete:false},canActivate:false,blockingReasons:['Move-in checklist is not complete.']},checklist:{id:'empty',status:'completed',items:[]},deposit:{confirmationAdvance:0,transactions:[{id:'test',transaction_type:'security_deposit',amount:125000,status:'received',payment_method:'SIMULATED TEST',payment_reference:'SIMULATED-R5-01',received_at:'2026-11-05',notes:'Demo test only; no funds received.'}]}};
-const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter,Routes,Route} from 'react-router-dom';import {PDFPage} from 'pdf-lib';import {saveMergedDocument} from '/src/services/DocumentService.js';import Onboarding from '/src/pages/TenancyOnboarding.jsx';import Exit from '/src/pages/TenancyExit.jsx';import AgreementDocument from '/src/components/agreements/AgreementDocument.jsx';import {recoverEviaAuditTrail} from '/src/services/eviaSignService.js';import '/src/index.css';
+const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter,Routes,Route} from 'react-router-dom';import {PDFPage} from 'pdf-lib';import {generateAndAttachAgreementDocument} from '/src/services/agreementWorkflowService.js';import Onboarding from '/src/pages/TenancyOnboarding.jsx';import Exit from '/src/pages/TenancyExit.jsx';import AgreementDocument from '/src/components/agreements/AgreementDocument.jsx';import {recoverEviaAuditTrail} from '/src/services/eviaSignService.js';import '/src/index.css';
 window._env_={...window._env_,VITE_API_ENDPOINT:window.location.origin};
 window.draws=[];const original=PDFPage.prototype.drawText;PDFPage.prototype.drawText=function(text,options){window.draws.push({page:this.ref.toString(),text,x:options.x,y:options.y});return original.call(this,text,options);};
 const terms=Array.from({length:65},(_,i)=>'<p>Clause '+(i+1)+': This representative demo agreement reserves the home for the stated term. The parties retain their contract and deposit records. No signature or payment is represented by this fixture.</p>').join('');
-const html='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+'<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
-window.proof=saveMergedDocument(html,'00000000-0000-4000-8000-000000000001').then(()=>({draws:window.draws,pdf:window.fixturePdf}));
+const signatureSection=new URLSearchParams(location.search).has('customSignatureLabels')
+  ? '<p>Signature on behalf of the property owner:</p><p>Signature on behalf of the renter:</p>'
+  : '<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
+window.fixtureTemplate='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+signatureSection;
+const agreement={id:'00000000-0000-4000-8000-000000000001',templateid:'sample'};
+window.proof=generateAndAttachAgreementDocument({agreement,finalStatus:'review'}).then(saved=>({draws:window.draws,pdf:window.fixturePdf,html:saved.processedcontent}));
 createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/dashboard/agreements/:id/onboarding" element={<Onboarding/>}/><Route path="/dashboard/agreements/:id/exit" element={<Exit/>}/><Route path="/audit-recovery" element={<AgreementDocument title="Signing audit" documentUrl="/storage/documents/tenants/11111111-1111-4111-8111-111111111111/agreements/22222222-2222-4222-8222-222222222222/signed/audit_trail.pdf" onRecover={()=>recoverEviaAuditTrail("22222222-2222-4222-8222-222222222222")} onClose={()=>{window.auditClosed=true;}}/>}/></Routes></BrowserRouter>);`;
 const modules={
+  agreementService:`
+    let record;
+    export const getTemplate=async()=>({content:window.fixtureTemplate});
+    export const updateAgreementData=async(id,changes)=>(record={id,...changes});
+    export const fetchAgreement=async()=>record;
+    export const fetchProperty=async()=>null, fetchPropertyUnit=async()=>null, saveAgreement=async()=>null;`,
+  appUserService:`export const fetchAppUser=async()=>null;`,
+  mssqlApiClient:`export const isMssqlApiEnabled=()=>false;export const requestMssqlApi=()=>{throw Error('Unexpected SQL request')};`,
   eviaSignServiceLegacy:`export {};`,
   requestContext:`export const buildRequestContextHeaders=(headers={})=>({...headers,Authorization:'Bearer fixture-quixo-session','x-tenant-id':'fixture-tenant'});`,
   platformClient:`const model=${JSON.stringify(model)};let schedule={};export const updateOwnerBillingSchedule=async(id,billingDay,paymentDueDay)=>{schedule={billingDay,paymentDueDay};return {data:schedule}};export const platform={from:()=>({select:()=>({eq:()=>({single:async()=>({data:{property:{name:'Demo home'},rentee:{name:'Demo renter'},terms:{monthlyRent:125000,depositAmount:125000}}})})})})};export const getTenancyOnboarding=async()=>{const currency=new URLSearchParams(location.search).get('currency')||'LKR';const owner=new URLSearchParams(location.search).has('owner');return {data:{...model,canSetBillingSchedule:owner,billingSchedule:schedule,agreement:{...model.agreement,status:owner?'active':model.agreement.status,terms:currency==='missing'?{}:currency==='malformed'?'{broken':JSON.stringify({currency})}}};};export const initializeMoveInChecklist=async()=>({error:{message:'Add required items to the property checklist.'}});export const activateTenancy=async()=>{throw Error('Must stay blocked')};export const recordManualAgreementSignature=async()=>{throw Error('No signatures')};export const recordTenancyDeposit=async()=>{throw Error('No funds')};export const updateMoveInChecklistItem=async()=>{throw Error('No inspection')};`,
@@ -23,7 +35,7 @@ const modules={
   tenancyExitService:`const noWrite=async()=>{throw Error('Read-only fixture')};export const addTenancySettlementItem=noWrite,approveTenancySettlement=noWrite,closeTenancy=noWrite,completeMoveOutInspection=noWrite,createRenewalDraft=noWrite,createTenancyNotice=noWrite,initializeMoveOutInspection=noWrite,reviewTenancySettlementItem=noWrite,settleTenancy=noWrite,updateMoveOutInspectionItem=noWrite;export const getTenancyExit=async()=>{const currency=new URLSearchParams(location.search).get('currency')||'LKR';return {data:{agreement:{id:'fixture',status:'closed',terms:currency==='missing'?{}:currency==='malformed'?'{broken':{currency}},notices:[],inspection:{status:'completed',items:[]},settlement:{status:'settled',deposit_received:125000,approved_deductions:1000,outstanding_invoices:2500,refund_amount:121500,amount_due:0,items:[{id:'deduction',description:'Synthetic deduction',item_type:'damage',amount:1000,status:'approved'}]}}};};`,
   invitationService:`export const resendInvitation=async()=>{throw Error('No invitations')};`
 };
-const plugin={name:'r5-fixtures',enforce:'pre',resolveId(source,importer){if(source==='virtual:r5'){return '\0r5.jsx';}if(source.startsWith('\0')){return source;}if(!importer?.includes('/src/')){return;}const key=source.split('/').at(-1).replace(/\.js$/,'');if(modules[key]){return '\0r5-'+key;}},async load(id){if(id==='\0r5.jsx'){return transformWithEsbuild(entry,'r5.jsx',{loader:'jsx',jsx:'automatic'});}if(id.startsWith('\0r5-')){return modules[id.slice(4)];}}};
+const plugin={name:'r5-fixtures',enforce:'pre',resolveId(source,importer){if(source==='virtual:r5'){return '\0r5.jsx';}if(source.startsWith('\0')){return source;}if(!importer?.includes('/src/')){return;}const key=source.split('/').at(-1).replace(/\.js$/,'');if(['agreementService','appUserService','mssqlApiClient'].includes(key)&&!importer.endsWith('/agreementWorkflowService.js')){return;}if(modules[key]){return '\0r5-'+key;}},async load(id){if(id==='\0r5.jsx'){return transformWithEsbuild(entry,'r5.jsx',{loader:'jsx',jsx:'automatic'});}if(id.startsWith('\0r5-')){return modules[id.slice(4)];}}};
 let vite,server,browser;
 try {
   await fs.mkdir(output,{recursive:true});
@@ -70,22 +82,33 @@ try {
   await ownerPage.waitForFunction(() => document.body.innerText.includes('Changes apply to future invoice drafts.'));
   assert.equal(await ownerPage.$eval(dueDay, input => input.value), '22');
   await ownerPage.close();
-  const result=await page.evaluate(()=>window.proof);assert.ok(result?.pdf,'actual renderer produced PDF');
-  const pages=[...new Set(result.draws.map(d=>d.page))];assert.ok(pages.length>=4,'representative multipage contract');
-  for(const [i,p] of pages.entries()) {
-    const footers=result.draws.filter(d=>d.page===p&&d.y===30);
-    assert.deepEqual(footers.map(d=>d.text),[`Page ${i+1} of ${pages.length}`],'exactly one correctly numbered footer on every page');
-  }
-  const lines=new Map();for(const draw of result.draws){const key=`${draw.page}|${draw.y}`;lines.set(key,(lines.get(key)||'')+draw.text);}
-  assert.ok([...lines.values()].some(text => text.includes('Monthly rent: INR 25,000')), 'PDF preserves rupee currency and rent amount');
-  assert.ok([...lines.values()].some(text => text.includes('Deposit (INR)')), 'PDF handles an encoded currency sign in a table');
-  for(const marker of ['For Tenant:','For Landlord:']) {
-    const matches=[...lines].filter(([,text])=>text.includes(marker));assert.equal(matches.length,1);
-    const [p,yValue]=matches[0][0].split('|'),y=Number(yValue);
-    assert.ok(y>=150,'signature region kept above footer');
-    const below=result.draws.filter(d=>d.page===p&&d.y<y&&d.y>30);
-    assert.ok(below.every(d=>y-d.y>=100),'signature has clear space before following heading or closing text');
-  }
+  const assertAgreementLayout = (result) => {
+    const pages=[...new Set(result.draws.map(d=>d.page))];assert.ok(pages.length>=4,'representative multipage contract');
+    for(const [i,p] of pages.entries()) {
+      const footers=result.draws.filter(d=>d.page===p&&d.y===30);
+      assert.deepEqual(footers.map(d=>d.text),[`Page ${i+1} of ${pages.length}`],'exactly one correctly numbered footer on every page');
+    }
+    const lines=new Map();for(const draw of result.draws){const key=`${draw.page}|${draw.y}`;lines.set(key,(lines.get(key)||'')+draw.text);}
+    assert.ok([...lines.values()].some(text => text.includes('Monthly rent: INR 25,000')), 'PDF preserves rupee currency and rent amount');
+    assert.ok([...lines.values()].some(text => text.includes('Deposit (INR)')), 'PDF handles an encoded currency sign in a table');
+    for(const marker of ['For Tenant:','For Landlord:']) {
+      assert.equal(result.html.split(marker).length-1,1,'owner workflow persists each signing marker once');
+      const matches=[...lines].filter(([,text])=>text.includes(marker));assert.equal(matches.length,1);
+      const [p,yValue]=matches[0][0].split('|'),y=Number(yValue);
+      assert.ok(y>=150,'signature region kept above footer');
+      const below=result.draws.filter(d=>d.page===p&&d.y<y&&d.y>30);
+      assert.ok(below.every(d=>y-d.y>=100),'signature has clear space before following heading or closing text');
+    }
+  };
+  const result=await page.evaluate(()=>window.proof);
+  assert.ok(result?.pdf,'actual renderer produced PDF');
+  assertAgreementLayout(result);
+  const customPage=await browser.newPage();
+  await customPage.goto(`${origin}/dashboard/agreements/fixture/onboarding?customSignatureLabels`);
+  const custom=await customPage.evaluate(()=>window.proof);
+  assert.ok(custom?.pdf,'custom template produced PDF');
+  assertAgreementLayout(custom);
+  await customPage.close();
   await fs.writeFile(`${output}/representative-contract.pdf`,Buffer.from(result.pdf,'base64'));
   await fs.writeFile(`${output}/layout-geometry.json`,JSON.stringify(result.draws,null,2));
   for(const width of [1440,390]) {
