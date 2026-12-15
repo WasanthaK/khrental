@@ -11,7 +11,7 @@ const entry = `import React from 'react';import {createRoot} from 'react-dom/cli
 const modules = {
   platformClient: `export const platform={auth:{getTenantContext:async()=>{const r=await fetch('/api/context');return r.json();},getSession:async()=>({data:{session:{user:{id:'owner-global'}}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};`,
   agreementService: `export const listTemplates=async()=>[{id:'template',name:'Fixture'},{id:'slow-template',name:'Delayed fixture'},{id:'latest-template',name:'Latest fixture'},{id:'failed-template',name:'Failed fixture'}];export const listProperties=async()=>[{id:'property',name:'House',propertytype:'house',rentalvalues:{rent:100,deposit:0}}];export const listPropertyUnits=async()=>[];export const fetchProperty=async()=>({id:'property',propertytype:'house',rentalvalues:{rent:100,deposit:0}});export const fetchPropertyUnit=async()=>null;export const getTemplate=async(id)=>{const r=await fetch('/api/template/'+id);if(!r.ok)throw Error('Synthetic template failure');return r.json();};export const fetchAgreement=async()=>null;`,
-  appUserService: `export const fetchAppUser=async()=>({id:'renter-global',name:'Membership Renter',email:'renter@example.invalid'});`,
+  appUserService: `export const fetchAppUser=async()=>{const r=await fetch('/fixture/tenant-profile');return r.json();};`,
   agreementWorkflowService: `const call=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};export const renderAgreementContent=async({templateContent})=>templateContent;export const saveAgreementForStatus=async(args)=>call('/api/save',args);export const generateAndAttachAgreementDocument=async(args)=>call('/api/prepare',args);export const updateAgreementCanonical=async(id,body)=>call('/api/update',{id,...body});`,
   eviaSignService: `export const getAuthorizationUrl=async()=>{throw Error('Unexpected real authentication')};export const handleAuthCallback=async()=>{};export const getEviaAgreementCallbackUrl=async()=>'/fixture-callback';export const sendDocumentForSignature=async(body)=>{const r=await fetch('/api/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return r.json();};`,
   databaseReadiness: `export const ensureDatabaseReady=async()=>{};`,
@@ -41,7 +41,7 @@ try {
   app.get('/api/template/:id',(req,res)=>{
     if(req.params.id==='slow-template'){delayedTemplates.push(res);return;}
     if(req.params.id==='failed-template'&&templateFailure){templateFailure=false;return res.status(503).json({error:'Synthetic template failure'});}
-    res.json({content:'<p>Selected template '+req.params.id+'</p><p>For Tenant:</p><p>For Landlord:</p>'});
+    res.json({content:'<p>Selected template '+req.params.id+'</p><p>Tenant signs here:</p><p>Landlord signs here:</p>'});
   });
   app.get('/api/mssql/rentees', (req, res) => {
     assert.equal(req.query.status, 'active');
@@ -67,6 +67,7 @@ try {
     counts.sent++;
     assert.equal(req.body.documentUrl, saved.documenturl, 'Send exactly the previewed document');
     assert.equal(req.body.signatories.length, 2);
+    assert.deepEqual(req.body.signatories.map(person => person.textMarker), ['Landlord signs here:', 'Tenant signs here:']);
     await new Promise(resolve => setTimeout(resolve, 200));
     res.json({ success: true, requestId: 'fixture-request' });
   });
@@ -87,7 +88,15 @@ try {
     const page = await browser.newPage(); page.setDefaultTimeout(15000);
     await page.setViewport({ width, height: 1000 });
     await page.setRequestInterception(true);
-    page.on('request', request => request.url().startsWith(origin) || /^(data:|blob:)/.test(request.url()) ? request.continue() : request.abort());
+    let releaseTenantProfile;
+    const pendingTenantProfile = new Promise(resolve => { releaseTenantProfile = resolve; });
+    page.on('request', async request => {
+      if (request.url() === origin + '/fixture/tenant-profile') {
+        await pendingTenantProfile;
+        return request.respond({contentType:'application/json',body:JSON.stringify({id:'renter-global',name:'Membership Renter',email:'renter@example.invalid'})});
+      }
+      return request.url().startsWith(origin) || /^(data:|blob:)/.test(request.url()) ? request.continue() : request.abort();
+    });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.evaluateOnNewDocument(() => localStorage.setItem('eviaSignAuth', JSON.stringify({ authToken: 'fixture-only', expiresAt: Date.now() + 600000 })));
     await page.goto(origin, { waitUntil: 'networkidle0' });
@@ -140,6 +149,14 @@ try {
     await page.waitForFunction(() => document.body.innerText.includes('Preparation temporarily unavailable'));
     await click(page, 'Review and send');
     await page.waitForFunction(() => document.body.innerText.includes('Review and send agreement'));
+    for (const [index, role] of ['Landlord', 'Tenant'].entries()) {
+      const marker = '#signing-review-' + index + '-textMarker';
+      assert.equal(await page.$eval(marker, input => input.value), 'For ' + role + ':');
+      await page.click(marker, {clickCount: 3});
+      await page.type(marker, role + ' signs here:');
+    }
+    releaseTenantProfile();
+    await page.waitForFunction(() => document.querySelector('#signing-review-1-email')?.value === 'renter@example.invalid');
     const recipientLabels=await page.$$eval('form label',labels=>labels.map(label=>({text:label.textContent.trim(),id:label.control?.id})));
     assert.equal(recipientLabels.length,10,'Title, message and both recipients have accessible field labels');
     assert.equal(new Set(recipientLabels.map(label=>label.id)).size,10,'Review labels target distinct fields');

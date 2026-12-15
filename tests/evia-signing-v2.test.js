@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { prepareRentalAgreementSignatories } from '../src/utils/rentalAgreementSignatories.js';
 import {
   buildV2CreateRequestPayload,
   buildV2SignatoryPayload,
@@ -42,7 +43,7 @@ test('V2 signatory and required signature AutoStamp preserve the KH Rentals anch
   ]);
 });
 
-test('V2 send follows create -> signatories -> stamps -> send sequence', async () => {
+test('V2 send follows create -> signatories -> stamps -> send sequence with the reviewed text for each signer', async () => {
   const calls = [];
   let signerCounter = 0;
   const fetchImpl = async (url, init = {}) => {
@@ -64,10 +65,9 @@ test('V2 send follows create -> signatories -> stamps -> send sequence', async (
     }
 
     if (url.endsWith('/stamps')) {
-      return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      });
+      return signerCounter === 1
+        ? Response.json({ requestId: 'request-123', stampsCount: 1 })
+        : Response.json({ RequestId: 'REQUEST-123', StampsCount: 1 });
     }
 
     if (url.endsWith('/send')) {
@@ -84,10 +84,10 @@ test('V2 send follows create -> signatories -> stamps -> send sequence', async (
     documentToken: 'doc-token',
     title: 'Rental Agreement',
     message: 'Please sign',
-    signatories: [
-      { name: 'Property Owner', email: 'owner@example.com', textMarker: 'For Landlord:' },
-      { name: 'Tenant', email: 'tenant@example.com', textMarker: 'For Tenant:' }
-    ],
+    signatories: prepareRentalAgreementSignatories([
+      { name: 'Property Owner', email: 'owner@example.com', identifier: 'landlord', textMarker: '  Lessor [A]: ' },
+      { name: 'Tenant', email: 'tenant@example.com', identifier: 'tenant', textMarker: 'Lessee (B):' }
+    ]).submitted,
     callbackUrl: 'https://example.com/api/evia/webhook?callback_token=abc',
     callbackTypes: [0],
     completedDocumentsAttached: true,
@@ -111,15 +111,23 @@ test('V2 send follows create -> signatories -> stamps -> send sequence', async (
   const firstSignerBody = JSON.parse(calls[1].init.body);
   assert.equal(firstSignerBody.SignatoryType, 1);
   const firstSignatureStamp = JSON.parse(calls[2].init.body);
-  assert.deepEqual(firstSignatureStamp, { Identifier: 'For Landlord:', Type: 'signature' });
+  assert.deepEqual(firstSignatureStamp, { Identifier: '  Lessor [A]: ', Type: 'signature' });
 
   const secondSignerBody = JSON.parse(calls[3].init.body);
   assert.equal(secondSignerBody.Email, 'tenant@example.com');
   const secondSignatureStamp = JSON.parse(calls[4].init.body);
-  assert.deepEqual(secondSignatureStamp, { Identifier: 'For Tenant:', Type: 'signature' });
+  assert.deepEqual(secondSignatureStamp, { Identifier: 'Lessee (B):', Type: 'signature' });
 });
 
-for (const [name, failStamp] of [
+for (const [name, failStamp, expectedMessage = /could not confirm/] of [
+  ['zero fields added', () => Response.json({ requestId: 'request-456', stampsCount: 0 }), /Evia reported zero fields added/],
+  ['a bare success flag', () => Response.json({ success: true })],
+  ['a missing count', () => Response.json({ requestId: 'request-456' })],
+  ['an unexpected count', () => Response.json({ requestId: 'request-456', stampsCount: 2 })],
+  ['a count for another request', () => Response.json({ requestId: 'request-other', stampsCount: 1 })],
+  ['a zero count for another request', () => Response.json({ requestId: 'request-other', stampsCount: 0 })],
+  ['a missing request reference', () => Response.json({ stampsCount: 1 })],
+  ['an empty successful response', () => new Response(null, { status: 204 })],
   ['an invalid stamp', () => Response.json({ error: 'Invalid stamp identifier' }, { status: 400 })],
   ['a gateway timeout', () => new Response('Gateway Timeout', { status: 504 })],
   ['a response hidden by CORS', () => { throw new TypeError('Failed to fetch'); }]
@@ -140,9 +148,9 @@ for (const [name, failStamp] of [
       accessToken: 'access-token',
       fetchImpl
     }), error => {
-      assert.match(error.message, /signature field 1/);
+      assert.match(error.message, /(?:signature field|signer) 1/);
       assert.match(error.message, /check Evia request request-456 before trying again/);
-      assert.ok(error.cause instanceof Error);
+      assert.match(error.message, expectedMessage);
       return true;
     });
 
@@ -150,3 +158,27 @@ for (const [name, failStamp] of [
     assert.equal(calls.some(url => url.endsWith('/send')), false);
   });
 }
+
+test('one confirmed landlord field cannot authorize sending with an unconfirmed tenant field', async () => {
+  const stamps = [];
+  let nextSigner = 0;
+  let sent = false;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/requests?type=0')) {return Response.json({ requestId: 'request-pair' });}
+    if (url.endsWith('/signatories')) {return Response.json({ signatoryId: `signer-${++nextSigner}` });}
+    if (url.endsWith('/stamps')) {
+      stamps.push(JSON.parse(init.body).Identifier);
+      return Response.json({ requestId: 'request-pair', stampsCount: stamps.length === 1 ? 1 : 0 });
+    }
+    if (url.endsWith('/send')) {sent = true;}
+    throw new Error('Unexpected provider call');
+  };
+  await assert.rejects(createAndSendV2SignatureRequest({
+    documentToken: 'doc-token',
+    signatories: [{ email: 'owner@example.com' }, { email: 'tenant@example.com' }],
+    accessToken: 'access-token',
+    fetchImpl
+  }), /zero fields added for signer 2.*request-pair/);
+  assert.deepEqual(stamps, ['For Landlord:', 'For Tenant:']);
+  assert.equal(sent, false);
+});

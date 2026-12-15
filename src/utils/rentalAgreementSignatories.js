@@ -12,8 +12,8 @@ export const prepareRentalAgreementSignatories = (signatories) => {
     const name = nonempty(person?.name);
     const email = nonempty(person?.email).toLowerCase();
     const identifier = nonempty(person?.identifier).toLowerCase();
-    const textMarker = nonempty(person?.textMarker);
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !identifier || !textMarker) {
+    const textMarker = person?.textMarker;
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !identifier || typeof textMarker !== 'string' || !textMarker.trim()) {
       throw new Error('Every signatory needs a name, valid email, identifier and signature marker.');
     }
     if (identifiers.has(identifier) || emails.has(email)) {
