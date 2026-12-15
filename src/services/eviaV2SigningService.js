@@ -133,15 +133,23 @@ export async function createAndSendV2SignatureRequest({
 
     const stampPayloads = buildV2StampPayloads(signatory, index);
     for (const stamp of stampPayloads) {
-      const stampResponse = await fetchImpl(
-        `${EVIA_SIGN_V2_BASE_URL}/requests/${encodeURIComponent(requestId)}/signatories/${encodeURIComponent(signatoryId)}/stamps`,
-        {
-          method: 'POST',
-          headers: authHeaders(accessToken),
-          body: JSON.stringify(stamp)
-        }
-      );
-      await parseJsonResponse(stampResponse, `Evia V2 ${stamp.Type} stamp creation`);
+      try {
+        const stampResponse = await fetchImpl(
+          `${EVIA_SIGN_V2_BASE_URL}/requests/${encodeURIComponent(requestId)}/signatories/${encodeURIComponent(signatoryId)}/stamps`,
+          {
+            method: 'POST',
+            headers: authHeaders(accessToken),
+            body: JSON.stringify(stamp)
+          }
+        );
+        await parseJsonResponse(stampResponse, `Evia V2 ${stamp.Type} stamp creation`);
+      } catch (cause) {
+        throw new Error(
+          `Quixo could not confirm placement of signature field ${index + 1}. `
+          + `No invitations were sent by this attempt. Ask support to check Evia request ${requestId} before trying again.`,
+          { cause }
+        );
+      }
     }
   }
 
