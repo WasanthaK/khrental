@@ -167,29 +167,13 @@ const AgreementFormContainer = () => {
       }
       storeAgreementState(rosterRecord);
 
-      const {
-        getEviaAgreementCallbackUrl,
-        sendDocumentForSignature
-      } = await import('../../services/eviaSignService');
-
-      let callbackUrl = null;
-      const isProduction = window.location.hostname !== 'localhost'
-        && window.location.hostname !== '127.0.0.1';
-
-      if (isProduction) {
-        callbackUrl = await getEviaAgreementCallbackUrl(agreement.id);
-      }
+      const { sendDocumentForSignature } = await import('../../services/eviaSignService');
 
       const signatureResult = await sendDocumentForSignature({
         documentUrl,
         title: signatureData.title || 'Rental Agreement',
         message: signatureData.message || 'Please sign this rental agreement',
         signatories: submitted,
-        ...(callbackUrl && {
-          callbackUrl,
-          callbackTypes: [0],
-          completedDocumentsAttached: true
-        }),
         agreementId: agreement.id
       });
 
