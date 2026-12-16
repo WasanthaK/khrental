@@ -12,7 +12,7 @@ const modules = {
   platformClient: `export const platform={auth:{getTenantContext:async()=>{const r=await fetch('/api/context');return r.json();},getSession:async()=>({data:{session:{user:{id:'owner-global'}}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};`,
   agreementService: `export const listTemplates=async()=>[{id:'template',name:'Fixture'},{id:'slow-template',name:'Delayed fixture'},{id:'latest-template',name:'Latest fixture'},{id:'failed-template',name:'Failed fixture'}];export const listProperties=async()=>[{id:'property',name:'House',propertytype:'house',rentalvalues:{rent:100,deposit:0}}];export const listPropertyUnits=async()=>[];export const fetchProperty=async()=>({id:'property',propertytype:'house',rentalvalues:{rent:100,deposit:0}});export const fetchPropertyUnit=async()=>null;export const getTemplate=async(id)=>{const r=await fetch('/api/template/'+id);if(!r.ok)throw Error('Synthetic template failure');return r.json();};export const fetchAgreement=async()=>null;`,
   appUserService: `export const fetchAppUser=async()=>{const r=await fetch('/fixture/tenant-profile');return r.json();};`,
-  agreementWorkflowService: `const call=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};export const renderAgreementContent=async({templateContent})=>templateContent;export const saveAgreementForStatus=async(args)=>call('/api/save',args);export const generateAndAttachAgreementDocument=async(args)=>call('/api/prepare',args);export const updateAgreementCanonical=async(id,body)=>call('/api/update',{id,...body});`,
+  agreementWorkflowService: `const call=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};export const renderAgreementContent=async({templateContent})=>templateContent;export const saveAgreementForStatus=async(args)=>call('/api/save',args);export const generateAndAttachAgreementDocument=async({onDocumentText,...args})=>{const saved=await call('/api/prepare',args);for(const line of ['Tenant signs here:','Landlord signs here:'])onDocumentText(line);return saved;};export const updateAgreementCanonical=async(id,body)=>call('/api/update',{id,...body});`,
   eviaSignService: `export const getAuthorizationUrl=async()=>{throw Error('Unexpected real authentication')};export const handleAuthCallback=async()=>{};export const getEviaAgreementCallbackUrl=async()=>'/fixture-callback';export const sendDocumentForSignature=async(body)=>{const r=await fetch('/api/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return r.json();};`,
   databaseReadiness: `export const ensureDatabaseReady=async()=>{};`,
   env: `export const getApiBaseUrl=()=>location.origin;export const isMssqlApiEnabled=()=>true;`,
@@ -149,6 +149,7 @@ try {
     await page.waitForFunction(() => document.body.innerText.includes('Preparation temporarily unavailable'));
     await click(page, 'Review and send');
     await page.waitForFunction(() => document.body.innerText.includes('Review and send agreement'));
+    assert.equal(await page.$$eval('input[aria-invalid="true"]', inputs => inputs.length), 2);
     for (const [index, role] of ['Landlord', 'Tenant'].entries()) {
       const marker = '#signing-review-' + index + '-textMarker';
       assert.equal(await page.$eval(marker, input => input.value), 'For ' + role + ':');
@@ -157,6 +158,17 @@ try {
     }
     releaseTenantProfile();
     await page.waitForFunction(() => document.querySelector('#signing-review-1-email')?.value === 'renter@example.invalid');
+    const tenantMarker = '#signing-review-1-textMarker';
+    await page.click(tenantMarker, {clickCount: 3});
+    await page.type(tenantMarker, 'tenant signs here:');
+    await click(page, 'Send for Signature');
+    await page.waitForFunction(() => document.activeElement?.id === 'signing-review-1-textMarker');
+    assert.equal(await page.$eval(tenantMarker, el => el.getAttribute('aria-invalid')), 'true');
+    assert.equal(await page.$eval('#signing-review-0-textMarker', el => el.getAttribute('aria-invalid')), 'false');
+    assert.equal(counts.sent, 0);
+    assert.equal(saved.signatories_status, undefined, 'missing text blocks the roster write');
+    await page.click(tenantMarker, {clickCount: 3});
+    await page.type(tenantMarker, 'Tenant signs here:');
     const recipientLabels=await page.$$eval('form label',labels=>labels.map(label=>({text:label.textContent.trim(),id:label.control?.id})));
     assert.equal(recipientLabels.length,10,'Title, message and both recipients have accessible field labels');
     assert.equal(new Set(recipientLabels.map(label=>label.id)).size,10,'Review labels target distinct fields');

@@ -1,6 +1,6 @@
 import {rentalOfferSchedule} from '../utils/rentalOfferSchedule.js';
 import { AGREEMENT_STATUS } from '../constants/agreementStatus';
-import { ensureEviaSignatureAnchors, populateMergeFields } from '../utils/documentUtils';
+import { populateMergeFields } from '../utils/documentUtils';
 import { saveMergedDocument } from './DocumentService';
 import { fetchAppUser } from './appUserService';
 import {
@@ -202,8 +202,7 @@ export const renderAgreementContent = async ({ templateContent, agreement, relat
   }
 
   const mergeData = await buildAgreementMergeData(agreement, related);
-  const content = await populateMergeFields(templateContent, mergeData);
-  return content.trim() ? ensureEviaSignatureAnchors(content) : content;
+  return populateMergeFields(templateContent, mergeData);
 };
 
 const buildAgreementPersistencePayload = ({ formData, status, existingId = null }) => {
@@ -261,7 +260,8 @@ export const persistAgreementForm = async ({
 export const generateAndAttachAgreementDocument = async ({
   agreement,
   finalStatus = null,
-  related = {}
+  related = {},
+  onDocumentText
 }) => {
   if (!agreement?.id) {
     throw new Error('Agreement must be saved before document generation.');
@@ -283,7 +283,7 @@ export const generateAndAttachAgreementDocument = async ({
   });
 
   const mergedContent=renderedContent+rentalOfferSchedule(agreement);
-  const documentUrl = await saveMergedDocument(mergedContent, agreement.id);
+  const documentUrl = await saveMergedDocument(mergedContent, agreement.id, onDocumentText);
   if (!documentUrl) {
     throw new Error('Agreement document could not be saved to storage.');
   }

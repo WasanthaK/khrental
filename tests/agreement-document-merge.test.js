@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ensureEviaSignatureAnchors, populateMergeFields } from '../src/utils/documentUtils.js';
+import { populateMergeFields } from '../src/utils/documentUtils.js';
 
 test('agreement merge resolves property and unit shorthand fields used by KH Rentals templates', async () => {
   const template = [
@@ -61,19 +61,15 @@ test('agreement merge resolves property and unit shorthand fields used by KH Ren
 });
 
 
-test('agreement signing anchors are guaranteed without duplicating existing markers', () => {
-  const withoutAnchors = ensureEviaSignatureAnchors('<html><body><p>Agreement terms</p></body></html>');
-  assert.match(withoutAnchors, /For Landlord:/);
-  assert.match(withoutAnchors, /For Tenant:/);
-  assert.match(withoutAnchors, /data-evia-signature-anchors="true"/);
-
-  const withAnchors = ensureEviaSignatureAnchors(
-    '<p>For Landlord: __________________</p><p>For Tenant: __________________</p>'
-  );
-  assert.equal((withAnchors.match(/For Landlord:/g) || []).length, 1);
-  assert.equal((withAnchors.match(/For Tenant:/g) || []).length, 1);
+test('agreement merge preserves the signature wording and formatting supplied by the author', async () => {
+  for (const section of [
+    '<p><strong>signature on behalf of Landloard:</strong></p><p>signature on behalf of Rentee:</p>',
+    '<p>For Landlord:</p><p>Renter signs here:</p>',
+    '<p>Special terms only.</p>'
+  ]) {
+    assert.equal(await populateMergeFields(section, {}), section);
+  }
 });
-
 
 test('unused agreement document generation wrapper stays removed', () => {
   const source = readFileSync(new URL('../src/services/agreementService.js', import.meta.url), 'utf8');

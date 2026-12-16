@@ -1,9 +1,9 @@
 import React, { useCallback, useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { platform as platformClient } from '../../services/platformClient';
-import { getEviaAgreementCallbackUrl, getSignatureStatus, sendDocumentForSignature } from '../../services/eviaSignService';
+import { getSignatureStatus } from '../../services/eviaSignService';
 import { STATUS } from '../../contexts/AgreementFormContext';
-import { fetchAppUser } from '../../services/appUserService';
 import { updateAgreementData } from '../../services/agreementService';
 import { isMssqlApiEnabled } from '../../services/mssqlApiClient';
 import Button from '../ui/Button';
@@ -48,6 +48,7 @@ const summarizePolledSignatories = (value) => (
 );
 
 const AgreementActions = ({ agreement, onStatusChange, signatureManagementEnabled = true }) => {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [showDocumentViewer, setShowDocumentViewer] = useState(false);
   const [error, setError] = useState(null);
@@ -270,101 +271,6 @@ const AgreementActions = ({ agreement, onStatusChange, signatureManagementEnable
     }
   };
 
-  const handleSendForSignature = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-
-      if (!agreement.documenturl) {
-        throw new Error('No document available for signature');
-      }
-
-      const renteeData = await fetchAppUser(agreement.renteeid);
-      const landlordData = await fetchAppUser(agreement.landlordid);
-
-      let webhookUrl = null;
-      const isProduction = window.location.hostname !== 'localhost' && 
-                         window.location.hostname !== '127.0.0.1';
-
-      if (isProduction) {
-        webhookUrl = await getEviaAgreementCallbackUrl(agreement.id);
-        console.log('Using secure agreement-bound Evia webhook URL');
-      } else {
-        console.log('Running in development environment - webhook notifications disabled');
-      }
-
-      const signatories = [
-        {
-          name: landlordData.name,
-          email: landlordData.email,
-          identifier: 'landlord',
-          textMarker: 'For Landlord:',
-          mobile: landlordData.contact_details?.phone
-        },
-        {
-          name: renteeData.name,
-          email: renteeData.email,
-          identifier: 'tenant',
-          textMarker: 'For Tenant:',
-          mobile: renteeData.contact_details?.phone
-        }
-      ];
-
-      const signatureData = {
-        documentUrl: agreement.documenturl,
-        title: `Rental Agreement - ${agreement.id}`,
-        message: `Please sign this rental agreement between ${landlordData.name} and ${renteeData.name}`,
-        signatories,
-        ...(webhookUrl && {
-          callbackUrl: webhookUrl,
-          callbackTypes: [0],
-          completedDocumentsAttached: true
-        })
-      };
-
-      const result = await sendDocumentForSignature(signatureData);
-
-      if (!result.success) {
-        throw new Error(result.error || 'Failed to send document for signature');
-      }
-
-      const sentAt = new Date().toISOString();
-      await updateAgreementData(agreement.id, {
-        status: STATUS.PENDING_SIGNATURE,
-        signature_status: 'pending',
-        signature_sent_at: sentAt,
-        eviasignreference: result.requestId,
-        signatories_status: signatories.map((signatory) => ({
-          name: signatory.name,
-          email: signatory.email,
-          type: signatory.identifier,
-          status: 'pending',
-          email_delivery_status: 'queued',
-          email_status_updated_at: sentAt
-        })),
-        updatedat: sentAt
-      });
-
-      if (onStatusChange) {
-        onStatusChange(STATUS.PENDING_SIGNATURE);
-      }
-      toast.success('Document sent for signature');
-
-      setSignatureStatus('pending');
-      setLastChecked(sentAt);
-
-      console.log('Signature request created with ID:', result.requestId);
-      console.log('Status updates will be received via webhook at:', webhookUrl);
-
-    } catch (error) {
-      console.error('Error sending for signature:', error);
-      setError(error.message);
-      toast.error('Failed to send for signature: ' + error.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleViewDocument = () => {
     if (viewDocumentUrl) {
       setShowDocumentViewer(true);
@@ -448,11 +354,11 @@ const AgreementActions = ({ agreement, onStatusChange, signatureManagementEnable
             size="sm"
             intent="primary"
             className="min-w-[140px] text-xs sm:text-sm px-2 py-1 sm:px-3 sm:py-1.5 whitespace-nowrap"
-            onClick={handleSendForSignature}
+            onClick={() => navigate(`/dashboard/agreements/${agreement.id}`)}
             loading={loading}
             disabled={disableSendButton}
           >
-            Send for Signature
+            Review and send
           </Button>
         )}
 

@@ -28,7 +28,7 @@
 import { platform as platformClient } from './platformClient';
 import { toast } from 'react-hot-toast';
 import { saveMergedDocument } from './DocumentService';
-import { ensureEviaSignatureAnchors, populateMergeFields } from '../utils/documentUtils';
+import { populateMergeFields } from '../utils/documentUtils';
 import { toDatabaseFormat } from '../utils/dataUtils';
 import { fetchAppUser, updateAppUser } from './appUserService';
 import { isMssqlApiEnabled, requestMssqlApi } from './mssqlApiClient';
@@ -430,8 +430,7 @@ export const saveAgreement = async (agreement) => {
 
         // Merge the template content with the data
         console.log('Populating merge fields in template...');
-        const populatedContent = await populateMergeFields(templateContent, mergeData);
-        const mergedContent = ensureEviaSignatureAnchors(populatedContent);
+        const mergedContent = await populateMergeFields(templateContent, mergeData);
         console.log('Merged content length:', mergedContent.length);
 
         // Save the merged document
