@@ -39,6 +39,7 @@ import { createAuthenticatedTenantStorageRouter } from './src/api/storage/authen
 import { createEviaCallbackToken, createEviaWebhookRouter } from './src/api/evia/webhook.js';
 import { exchangeEviaV2Token } from './src/api/evia/oauthV2.js';
 import { retrieveAndStoreEviaCompletedDocuments } from './src/api/evia/completedDocuments.js';
+import { createPlacementTestRouter } from './src/api/evia/placementTestRouter.js';
 import { createEviaPreparationRouter } from './src/api/evia/prepareAgreementRouter.js';
 import { createEviaAuditRecoveryRouter } from './src/api/evia/auditRecoveryRouter.js';
 import { normalizeEmailAttachments, sendViaSendGrid, writeEmailDeliveryLog } from './src/api/email/sendGridDelivery.js';
@@ -267,6 +268,8 @@ async function createServer() {
     auditLabel: 'evia-signed-document',
     auditUnsafeOnly: false
   });
+
+  app.use('/api/evia/admin/placement-test', requireApiSession, createPlacementTestRouter());
 
   app.use('/api/evia', createEviaPreparationRouter({
     requireApiSession,
