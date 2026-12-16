@@ -373,7 +373,7 @@ const parseHtmlContent = (html) => {
  * @param {string} agreementId - ID of the agreement
  * @returns {Promise<string|null>} - URL of the saved document or null if save failed
  */
-export const saveMergedDocument = async (content, agreementId) => {
+export const saveMergedDocument = async (content, agreementId, onDocumentText) => {
   try {
     console.log('Saving merged document for agreement:', agreementId);
 
@@ -616,6 +616,7 @@ export const saveMergedDocument = async (content, agreementId) => {
         }
       }
 
+      onDocumentText?.(tokens.map(token => token.text).join(''));
       const lines = [];
       let current = [];
       let currentWidth = 0;
@@ -686,6 +687,7 @@ export const saveMergedDocument = async (content, agreementId) => {
 
     // Helper function to add text with wrapping
     const addWrappedText = (text, fontSize, isHeading = false, alignment = 'left') => {
+      onDocumentText?.(String(text));
       const font = isHeading ? helveticaBold : helveticaFont;
       const maxWidth = width - (margin * 2);
       const drawLine = (value) => {
@@ -788,6 +790,7 @@ export const saveMergedDocument = async (content, agreementId) => {
         const maxWidth = width - (indentation + 20) - margin;
         // Ensure text is a string
         const itemText = String(item.text || '');
+        onDocumentText?.(itemText);
         const words = itemText.split(' ');
         let currentLine = '';
         let firstLine = true;
@@ -915,7 +918,8 @@ export const saveMergedDocument = async (content, agreementId) => {
                 ? cellText.substring(0, maxChars - 3) + '...' 
                 : cellText;
 
-              // Draw cell text
+              // Only the displayed portion of a table cell can contain a signature location.
+              onDocumentText?.(displayText);
               page.drawText(displayText, {
                 x: cellX + 5,
                 y: tableY - rowHeight/2 + fontSize/2,

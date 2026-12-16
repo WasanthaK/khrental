@@ -35,7 +35,7 @@ const AgreementFormContainer = () => {
   const [initialData, setInitialData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showSignatureForm, setShowSignatureForm] = useState(false);
-  const [formDataToSign, setFormDataToSign] = useState(null);
+  const [documentText, setDocumentText] = useState([]);
   const [agreement, setAgreement] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const sentEviaRequestRef = useRef(false);
@@ -109,15 +109,13 @@ const AgreementFormContainer = () => {
         sentEviaRequestRef.current = false;
         // Retain the saved ID even if document preparation fails, so retry updates it.
         const normalizedDraft = storeAgreementState(savedDraft);
-        const preparedAgreement = storeAgreementState(await generateAndAttachAgreementDocument({
+        const renderedText = [];
+        storeAgreementState(await generateAndAttachAgreementDocument({
           agreement: normalizedDraft,
-          finalStatus: AGREEMENT_STATUS.REVIEW
+          finalStatus: AGREEMENT_STATUS.REVIEW,
+          onDocumentText: text => renderedText.push(text)
         }));
-        setFormDataToSign({
-          ...formData,
-          id: preparedAgreement.id,
-          processedContent: preparedAgreement.processedcontent || formData.processedContent || null
-        });
+        setDocumentText(renderedText);
         setShowSignatureForm(true);
         toast.success('Agreement saved and prepared. Review the document and recipients before sending.', { id: 'agreement-preparation' });
         return;
@@ -253,7 +251,7 @@ const AgreementFormContainer = () => {
         <SignatureForm
           agreement={agreement}
           currentUser={currentUser}
-          formData={formDataToSign}
+          documentText={documentText}
           onSuccess={handleSignatureFormSuccess}
           onCancel={() => setShowSignatureForm(false)}
         />

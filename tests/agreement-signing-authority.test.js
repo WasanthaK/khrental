@@ -40,7 +40,7 @@ test('signed agreement state is immutable in SQL even for generic writable field
 test('browser Evia polling cannot invent terminal state or external signed-document URLs', () => {
   const source = fs.readFileSync(new URL('../src/components/agreements/AgreementActions.jsx', import.meta.url), 'utf8');
   const begin = source.indexOf('const checkSignatureStatus = useCallback(async');
-  const end = source.indexOf('const handleSendForSignature = async');
+  const end = source.indexOf('const handleViewDocument =');
   const polling = source.slice(begin, end);
   assert.ok(begin >= 0 && end > begin);
   assert.doesNotMatch(polling, /updateAgreementData\(/);

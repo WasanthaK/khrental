@@ -16,6 +16,7 @@ const AUTH_STORAGE_KEY = 'eviaSignAuth';
 
 const SignatureForm = ({
   agreement = {},
+  documentText,
   onSuccess = () => {},
   onCancel = () => {},
   currentUser = {}
@@ -71,6 +72,7 @@ const SignatureForm = ({
   ]);
   const [loading, setLoading] = useState(false);
   const submissionRef = useRef(false);
+  const [previewChecked, setPreviewChecked] = useState(false);
   const [showDocument, setShowDocument] = useState(false);
   const [error, setError] = useState('');
   const [isEviaAuthenticated, setIsEviaAuthenticated] = useState(false);
@@ -401,6 +403,7 @@ const SignatureForm = ({
 
   // Function to add a signatory
   const addSignatory = () => {
+    setPreviewChecked(false);
     setSignatories([
       ...signatories,
       {
@@ -419,6 +422,10 @@ const SignatureForm = ({
   };
 
   // Function to handle form submission
+  const linkedDocument = documentText.length === 0 && agreement.documenturl === (agreement.processedContent || agreement.processedcontent);
+  const missingLocation = signatory => !linkedDocument && Boolean(signatory.textMarker)
+    && !documentText.some(text => text.includes(signatory.textMarker));
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submissionRef.current) {
@@ -465,6 +472,14 @@ const SignatureForm = ({
       console.log('Signatory fields all filled');
 
       prepareRentalAgreementSignatories(signatories);
+      const missingIndex = signatories.findIndex(missingLocation);
+      if (missingIndex >= 0) {
+        document.getElementById(`signing-review-${missingIndex}-textMarker`)?.focus();
+        return;
+      }
+      if (linkedDocument && !previewChecked) {
+        throw new Error('Open the linked PDF and confirm the signature locations before sending.');
+      }
 
       // Check Evia Sign authentication before proceeding
       const storedAuth = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || '{}');
@@ -521,6 +536,7 @@ const SignatureForm = ({
 
   // Update the handleInputChange function to properly update signatory data
   const handleSignatoryChange = (index, field, value) => {
+    if (field === 'textMarker') {setPreviewChecked(false);}
     setSignatories(prev => {
       const updated = [...prev];
       if (!updated[index]) {
@@ -573,7 +589,7 @@ const SignatureForm = ({
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-100 text-red-700 rounded">
+          <div role="alert" className="mb-4 p-3 bg-red-100 text-red-700 rounded">
             {error}
           </div>
         )}
@@ -671,12 +687,18 @@ const SignatureForm = ({
                     <input
                       type="text"
                       id={`signing-review-${index}-textMarker`}
-                      aria-describedby="signing-marker-help"
+                      aria-invalid={missingLocation(signatory)}
+                      aria-describedby={missingLocation(signatory) ? `signing-marker-help missing-location-${index}` : 'signing-marker-help'}
                       value={signatory.textMarker}
                       onChange={(e) => handleSignatoryChange(index, 'textMarker', e.target.value)}
                       className="w-full p-2 border rounded"
                       required
                     />
+                    {missingLocation(signatory) && (
+                      <p id={`missing-location-${index}`} className="mt-1 text-sm text-red-700">
+                        This text is missing from the prepared agreement. Copy the exact wording from the preview or revise the template.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -690,6 +712,12 @@ const SignatureForm = ({
             </button>
           </div>
 
+          {linkedDocument && (
+            <label className="mb-4 flex items-center gap-2">
+              <input type="checkbox" checked={previewChecked} onChange={event => setPreviewChecked(event.target.checked)} required />
+              I checked each signature location in the linked PDF preview.
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -729,6 +757,7 @@ const SignatureForm = ({
 };
 
 SignatureForm.propTypes = {
+  documentText: PropTypes.arrayOf(PropTypes.string).isRequired,
   agreement: PropTypes.shape({
     id: PropTypes.string.isRequired,
     renteeid: PropTypes.string.isRequired,

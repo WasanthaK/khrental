@@ -12,11 +12,12 @@ window._env_={...window._env_,VITE_API_ENDPOINT:window.location.origin};
 window.draws=[];const original=PDFPage.prototype.drawText;PDFPage.prototype.drawText=function(text,options){window.draws.push({page:this.ref.toString(),text,x:options.x,y:options.y});return original.call(this,text,options);};
 const terms=Array.from({length:65},(_,i)=>'<p>Clause '+(i+1)+': This representative demo agreement reserves the home for the stated term. The parties retain their contract and deposit records. No signature or payment is represented by this fixture.</p>').join('');
 const signatureSection=new URLSearchParams(location.search).has('customSignatureLabels')
-  ? '<p>Signature on behalf of the property owner:</p><p>Signature on behalf of the renter:</p>'
+  ? '<p><strong>signature on behalf of Landloard:</strong></p><p>signature on behalf of <b>Rentee:</b></p>'
   : '<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
 window.fixtureTemplate='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+signatureSection;
 const agreement={id:'00000000-0000-4000-8000-000000000001',templateid:'sample'};
-window.proof=generateAndAttachAgreementDocument({agreement,finalStatus:'review'}).then(saved=>({draws:window.draws,pdf:window.fixturePdf,html:saved.processedcontent}));
+const documentText=[];
+window.proof=generateAndAttachAgreementDocument({agreement,finalStatus:'review',onDocumentText:text=>documentText.push(text)}).then(saved=>({draws:window.draws,pdf:window.fixturePdf,html:saved.processedcontent,documentText,template:window.fixtureTemplate}));
 createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/dashboard/agreements/:id/onboarding" element={<Onboarding/>}/><Route path="/dashboard/agreements/:id/exit" element={<Exit/>}/><Route path="/audit-recovery" element={<AgreementDocument title="Signing audit" documentUrl="/storage/documents/tenants/11111111-1111-4111-8111-111111111111/agreements/22222222-2222-4222-8222-222222222222/signed/audit_trail.pdf" onRecover={()=>recoverEviaAuditTrail("22222222-2222-4222-8222-222222222222")} onClose={()=>{window.auditClosed=true;}}/>}/></Routes></BrowserRouter>);`;
 const modules={
   agreementService:`
@@ -107,7 +108,20 @@ try {
   await customPage.goto(`${origin}/dashboard/agreements/fixture/onboarding?customSignatureLabels`);
   const custom=await customPage.evaluate(()=>window.proof);
   assert.ok(custom?.pdf,'custom template produced PDF');
-  assertAgreementLayout(custom);
+  assert.equal(custom.html, custom.template, 'the prepared agreement keeps the authored section unchanged');
+  const renderedLines = new Map();
+  for (const draw of custom.draws) {
+    const key = `${draw.page}|${draw.y}`;
+    renderedLines.set(key, (renderedLines.get(key) || '') + draw.text);
+  }
+  for (const label of ['signature on behalf of Landloard:', 'signature on behalf of Rentee:']) {
+    assert.ok(custom.documentText.includes(label), 'review can check the exact custom text across formatting');
+    assert.equal([...renderedLines.values()].filter(line => line.includes(label)).length, 1);
+  }
+  for (const label of ['For Landlord:', 'For Tenant:']) {
+    assert.ok(!custom.documentText.some(text => text.includes(label)));
+    assert.ok(![...renderedLines.values()].some(line => line.includes(label)), 'no automatic signature line in the PDF');
+  }
   await customPage.close();
   await fs.writeFile(`${output}/representative-contract.pdf`,Buffer.from(result.pdf,'base64'));
   await fs.writeFile(`${output}/layout-geometry.json`,JSON.stringify(result.draws,null,2));
