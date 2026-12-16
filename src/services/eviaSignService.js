@@ -2,7 +2,7 @@ export * from './eviaSignServiceLegacy.js';
 
 import { ENV, getApiBaseUrl } from '../utils/env';
 import { buildRequestContextHeaders } from './requestContext';
-import { createAndSendV2SignatureRequest } from './eviaV2SigningService';
+import { createAndSendV2SignatureRequest, sendPreparedV2SignatureRequest } from './eviaV2SigningService';
 
 const EVIA_SIGN_CLIENT_ID = ENV.EVIA_SIGN_CLIENT_ID || '';
 const EVIA_AUTHORIZATION_URL = 'https://evia.enadocapp.com/_apis/falcon/auth/oauth2/authorize';
@@ -437,13 +437,31 @@ export async function getSignatureStatus(requestId) {
  *
  * Keep the proven document-upload step, then follow Evia's V2 migration flow:
  * create skeleton request -> add signatories -> add AutoStamp identifiers -> send.
- * Webhook delivery is handled by the separately configured V2 webhook
- * subscription rather than by a request-specific callback URL.
+ * For a saved rental agreement, Quixo prepares the fields and its signed callback server-side.
  */
 export async function sendDocumentForSignature(params) {
   try {
     const accessToken = await getActiveEviaAccessToken();
     const documentToken = await uploadDocumentForV2Request(params.documentUrl, accessToken);
+
+    if (params.agreementId) {
+      const response = await fetch(`/api/evia/agreements/${encodeURIComponent(params.agreementId)}/prepare-signatures`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: buildRequestContextHeaders({
+          'Content-Type': 'application/json', Accept: 'application/json', 'X-Evia-Access-Token': accessToken
+        }),
+        body: JSON.stringify({
+          documentToken, documentUrl: params.documentUrl, title: params.title,
+          message: params.message, signatories: params.signatories
+        })
+      });
+      const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
+      if (!response.ok || !data?.requestId) {
+        throw new Error(data?.error || `Signature preparation was not confirmed (HTTP ${response.status}). No invitations were sent by this attempt.`);
+      }
+      return await sendPreparedV2SignatureRequest({ requestId: data.requestId, accessToken });
+    }
 
     return await createAndSendV2SignatureRequest({
       documentToken,

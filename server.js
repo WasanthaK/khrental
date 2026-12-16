@@ -39,6 +39,7 @@ import { createAuthenticatedTenantStorageRouter } from './src/api/storage/authen
 import { createEviaCallbackToken, createEviaWebhookRouter } from './src/api/evia/webhook.js';
 import { exchangeEviaV2Token } from './src/api/evia/oauthV2.js';
 import { retrieveAndStoreEviaCompletedDocuments } from './src/api/evia/completedDocuments.js';
+import { createEviaPreparationRouter } from './src/api/evia/prepareAgreementRouter.js';
 import { createEviaAuditRecoveryRouter } from './src/api/evia/auditRecoveryRouter.js';
 import { normalizeEmailAttachments, sendViaSendGrid, writeEmailDeliveryLog } from './src/api/email/sendGridDelivery.js';
 import {createManualEmailGuards} from './src/api/email/manualEmailPolicy.js';
@@ -266,6 +267,16 @@ async function createServer() {
     auditLabel: 'evia-signed-document',
     auditUnsafeOnly: false
   });
+
+  app.use('/api/evia', createEviaPreparationRouter({
+    requireApiSession,
+    resolveTenantContext: resolveEviaSignedDocumentContext,
+    loadAgreement: (agreementId, tenantId) => runSingleQuery(
+      `SELECT TOP 1 status, documenturl, eviasignreference, signatories_status
+       FROM dbo.agreements WHERE id = @agreementId AND tenant_id = @tenantId`,
+      { agreementId, tenantId }
+    )
+  }));
 
   app.use('/api/evia', createEviaAuditRecoveryRouter({
     requireApiSession,

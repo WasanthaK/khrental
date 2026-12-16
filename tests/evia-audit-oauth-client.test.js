@@ -158,3 +158,33 @@ test('signing reads the prepared agreement with its Quixo workspace session', as
   };
   await assert.rejects(upload(path, 'fixture-evia'), /403/);
 });
+
+test('owner browser posts field preparation to Quixo and only sends after its positive response', async () => {
+  const origin = 'https://quixo.example';
+  const params = { agreementId, documentUrl: '/storage/test.pdf', signatories: [] };
+  for (const ok of [false, true]) {
+    const requests = [], sent = [];
+    const context = vm.createContext({
+      URL, Blob, FormData, ENV: {}, window: { location: { origin } }, getApiBaseUrl: () => origin,
+      localStorage: { getItem: () => JSON.stringify({ authToken: 'evia-fixture', expiresAt: Date.now() + 60_000 }) },
+      buildRequestContextHeaders: headers => ({ Authorization: 'Bearer quixo-fixture', ...headers }),
+      sendPreparedV2SignatureRequest: async ({ requestId }) => { sent.push(requestId); return { success: true }; },
+      fetch: async (url, options = {}) => {
+        requests.push(url);
+        if (url === origin + params.documentUrl) {return new Response(new Blob(['fixture']));}
+        if (url.endsWith('/Requests/document')) {return json({ documentToken: 'document-fixture' });}
+        assert.equal(url, '/api/evia/agreements/' + agreementId + '/prepare-signatures');
+        assert.equal(options.headers.Authorization, 'Bearer quixo-fixture');
+        assert.equal(options.headers['X-Evia-Access-Token'], 'evia-fixture');
+        assert.equal(options.redirect, 'error');
+        return ok ? json({ requestId: 'prepared' }) : json({ requestId: 'uncertain', error: 'Signature service HTTP 504' }, 504);
+      }
+    });
+    const send = vm.runInContext(source + '\nsendDocumentForSignature', context);
+    const result = await send(params);
+    assert.equal(result.success, ok);
+    if (!ok) {assert.match(result.error, /504/);}
+    assert.equal(requests.length, 3);
+    assert.deepEqual(sent, ok ? ['prepared'] : []);
+  }
+});

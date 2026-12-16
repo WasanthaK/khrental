@@ -30,13 +30,8 @@ test('MSSQL mode does not rely on the legacy realtime subscription', () => {
 
 test('agreement form send flow uses secure agreement-bound Evia callback', () => {
   const source = fs.readFileSync(new URL('../src/components/agreements/AgreementFormContainer.jsx', import.meta.url), 'utf8');
-
-  assert.match(source, /getEviaAgreementCallbackUrl/);
-  assert.match(source, /callbackUrl = await getEviaAgreementCallbackUrl\(agreement\.id\)/);
-  assert.match(source, /callbackUrl,/);
-  assert.match(source, /callbackTypes: \[0\]/);
-  assert.doesNotMatch(source, /VITE_EVIA_WEBHOOK_URL/);
-  assert.doesNotMatch(source, /webhookUrl,/);
+  assert.match(source, /sendDocumentForSignature\(\{[\s\S]*?agreementId: agreement\.id/);
+  assert.doesNotMatch(source, /callbackUrl|webhookUrl|VITE_EVIA_WEBHOOK_URL/);
 });
 
 test('signature progress counter prefers recorded completed signers over pending agreement status', () => {

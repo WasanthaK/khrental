@@ -67,7 +67,7 @@ export const buildV2StampPayloads = (signatory, index) => ([
   }
 ]);
 
-export async function createAndSendV2SignatureRequest({
+export async function prepareV2SignatureRequest({
   documentToken,
   title,
   message,
@@ -134,8 +134,9 @@ export async function createAndSendV2SignatureRequest({
     const stampPayloads = buildV2StampPayloads(signatory, index);
     for (const stamp of stampPayloads) {
       const supportMessage = `No invitations were sent by this attempt. Ask support to check Evia request ${requestId} before trying again.`;
-      const unconfirmedMessage = `Quixo could not confirm that Evia added signature field ${index + 1}. ${supportMessage}`;
+      const fieldMessage = `Quixo could not confirm that Evia added signature field ${index + 1}.`;
       let receipt;
+      let httpStatus;
       try {
         const stampResponse = await fetchImpl(
           `${EVIA_SIGN_V2_BASE_URL}/requests/${encodeURIComponent(requestId)}/signatories/${encodeURIComponent(signatoryId)}/stamps`,
@@ -145,26 +146,38 @@ export async function createAndSendV2SignatureRequest({
             body: JSON.stringify(stamp)
           }
         );
+        httpStatus = stampResponse.status;
         receipt = await parseJsonResponse(stampResponse, `Evia V2 ${stamp.Type} stamp creation`);
       } catch (cause) {
-        throw new Error(unconfirmedMessage, { cause });
+        const detail = httpStatus === 504 ? ' The signature service returned HTTP 504 (gateway timeout).'
+          : httpStatus >= 400 ? ` The signature service returned HTTP ${httpStatus}.` : '';
+        throw Object.assign(new Error(`${fieldMessage}${detail} ${supportMessage}`, { cause }), {
+          code: 'EVIA_STAMP_UNCONFIRMED', requestId, providerStatus: httpStatus
+        });
       }
 
       const confirmedRequestId = receipt?.requestId ?? receipt?.RequestId;
       const count = receipt?.stampsCount ?? receipt?.StampsCount;
       if (typeof confirmedRequestId !== 'string' || confirmedRequestId.toLowerCase() !== requestId.toLowerCase()) {
-        throw new Error(unconfirmedMessage);
+        throw Object.assign(new Error(`${fieldMessage} ${supportMessage}`), { code: 'EVIA_STAMP_UNCONFIRMED', requestId });
       }
       if (count === 0) {
-        throw new Error(`Evia reported zero fields added for signer ${index + 1}. ${supportMessage}`);
+        throw Object.assign(new Error(`Evia reported zero fields added for signer ${index + 1}. ${supportMessage}`), {
+          code: 'EVIA_STAMP_NOT_FOUND', requestId
+        });
       }
       // Each call submits one field for one signer.
       if (count !== 1) {
-        throw new Error(unconfirmedMessage);
+        throw Object.assign(new Error(`${fieldMessage} ${supportMessage}`), { code: 'EVIA_STAMP_UNCONFIRMED', requestId });
       }
     }
   }
 
+  return { requestId };
+}
+
+export async function sendPreparedV2SignatureRequest({ requestId, accessToken, fetchImpl = fetch }) {
+  if (!requestId || !accessToken) {throw new Error('A prepared Evia request and access token are required.');}
   const sendResponse = await fetchImpl(
     `${EVIA_SIGN_V2_BASE_URL}/requests/${encodeURIComponent(requestId)}/send`,
     {
@@ -187,4 +200,9 @@ export async function createAndSendV2SignatureRequest({
     embeddedSigningUrl: sent.embeddedSigningUrl || sent.EmbeddedSigningUrl || null,
     status: 'pending'
   };
+}
+
+export async function createAndSendV2SignatureRequest(options) {
+  const { requestId } = await prepareV2SignatureRequest(options);
+  return sendPreparedV2SignatureRequest({ ...options, requestId });
 }
