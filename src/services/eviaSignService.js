@@ -117,6 +117,20 @@ const getActiveEviaAccessToken = async ({ forceRefresh = false } = {}) => {
   }
 };
 
+export async function requestPlacementTest({ start = false } = {}) {
+  const headers = buildRequestContextHeaders({ Accept: 'application/json' });
+  if (start) {
+    headers['X-Evia-Access-Token'] = await getActiveEviaAccessToken();
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch('/api/evia/admin/placement-test', {
+    redirect: 'error', cache: 'no-store', headers,
+    ...(start && { method: 'POST', body: JSON.stringify({ confirm: 'placement-only' }) })
+  });
+  if (!response.ok) {throw new Error('Check the saved placement test result.');}
+  return response.json();
+}
+
 export async function reconcileEviaSignedDocument(agreementId) {
   if (!agreementId) {throw new Error('Agreement ID is required to retrieve the signed document.');}
 

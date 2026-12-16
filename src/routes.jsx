@@ -66,6 +66,7 @@ import TeamList from './pages/TeamList';
 import TeamMemberForm from './pages/TeamMemberForm';
 import TeamMemberDetails from './pages/TeamMemberDetails';
 import Settings from './pages/Settings';
+import SignaturePlacementTest from './pages/SignaturePlacementTest';
 import TenantAdmin from './pages/TenantAdmin';
 import ManagementPricing from './pages/ManagementPricing';
 import ManagementSubscription from './pages/ManagementSubscription';
@@ -484,6 +485,10 @@ const routes = [
           {
             path: 'owner-enrollments',
             element: <ManagementPricing paymentTool="enrollments"/>
+          },
+          {
+            path: 'signature-placement',
+            element: <SignaturePlacementTest />
           },
           {
             path: 'payment-methods',
