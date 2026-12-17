@@ -1,3 +1,5 @@
+import { contractCurrencies } from '../utils/agreementCurrency.js';
+import { populateMergeFields } from '../utils/documentUtils.js';
 import {sanitizeHtml} from '../utils/sanitizeHtml.js';
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -22,6 +24,7 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
   });
   
   // Preview state
+  const [sampleCurrency, setSampleCurrency] = useState('LKR');
   const [showPreview, setShowPreview] = useState(false);
   const [previewContent, setPreviewContent] = useState('');
   
@@ -45,12 +48,14 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
   // Define available merge fields
   const mergeFields = {
     agreement: {
+      rentalPeriod: '{{rentalPeriod}}',
       startDate: '{{startDate}}',
       endDate: '{{endDate}}',
       currentDate: '{{currentDate}}',
       agreementId: '{{agreementId}}'
     },
     property: {
+      premises: '{{premises}}',
       name: '{{propertyName}}',
       address: '{{propertyAddress}}',
       type: '{{propertyType}}',
@@ -81,6 +86,11 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
       id: '{{renteeId}}'
     },
     terms: {
+      currency: '{{currency}}',
+      monthlyRentInWords: '{{monthlyRentInWords}}',
+      depositAmountInWords: '{{depositAmountInWords}}',
+      paymentDueOrdinal: '{{paymentDueOrdinal}}',
+      additionalTerms: '{{additionalTerms}}',
       monthlyRent: '{{monthlyRent}}',
       depositAmount: '{{depositAmount}}',
       paymentDueDay: '{{paymentDueDay}}',
@@ -184,201 +194,31 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
     toast.success(`${name} field inserted`);
   };
 
-  // Sample data for preview
-  const sampleData = {
-    agreement: {
-      startDate: '01/01/2024',
-      endDate: '12/31/2024',
-      currentDate: new Date().toLocaleDateString(),
-      agreementId: 'AGR-2024-001',
-      rentAmount: '$1,500.00',
-      securityDeposit: '$3,000.00',
-      agreementType: 'Residential Lease',
-      agreementStatus: 'Active'
-    },
-    property: {
-      propertyId: 'PROP-001',
-      propertyName: 'Sunset Apartments',
-      propertyAddress: '123 Main Street, New York, NY 10001',
-      propertyCity: 'New York',
-      propertyState: 'NY',
-      propertyZip: '10001',
-      propertyType: 'Apartment Building',
-      propertySquareFeet: '10,000',
-      propertyYearBuilt: '2010',
-      propertyAmenities: 'Swimming Pool, Gym, Underground Parking',
-      propertyBankName: 'Chase Bank',
-      propertyBankBranch: 'Manhattan Branch',
-      propertyBankAccount: '1234567890'
-    },
-    unit: {
-      unitId: 'UNIT-101',
-      unitNumber: '101',
-      unitFloor: '1st',
-      unitType: 'Two Bedroom',
-      unitSize: '1,000 sq ft',
-      bedrooms: '2',
-      bathrooms: '2',
-      unitSquareFeet: '1,000',
-      unitDescription: 'Spacious corner unit with balcony',
-      unitBankName: 'Bank of America',
-      unitBankBranch: 'Downtown Branch',
-      unitBankAccount: '0987654321'
-    },
-    rentee: {
-      renteeName: 'John Smith',
-      renteeEmail: 'john.smith@example.com',
-      renteePhone: '(555) 123-4567',
-      renteeAddress: '456 Park Avenue, New York, NY 10022',
-      renteePermanentAddress: '789 Broadway, New York, NY 10003',
-      renteeNationalId: 'ID123456789',
-      renteeId: 'RENT-001'
-    },
-    terms: {
-      monthlyRent: '$1,500.00',
-      depositAmount: '$3,000.00',
-      paymentDueDay: '1st of each month',
-      noticePeriod: '60 days',
-      specialConditions: 'No smoking, No pets allowed',
-      utilities: 'Water and trash included, tenant pays electricity and gas',
-      parkingSpaces: '1 assigned spot (#101)',
-      petPolicy: 'No pets allowed',
-      maintenanceContact: 'Building Manager: (555) 987-6543',
-      emergencyContact: 'Emergency Services: 911, Property Management: (555) 789-0123',
-      leaseType: 'Fixed Term Lease',
-      paymentMethods: 'ACH, Check, Money Order',
-      lateFees: '$50 if paid after the 5th of the month',
-      insuranceRequirements: 'Renter\'s insurance with $100,000 liability coverage required'
-    }
-  };
-
-  // Function to generate preview with sample data
-  const generatePreview = async () => {
+  // Exercise the same fields and formatting used by the agreement and saved PDF.
+  const generatePreview = async (currency = sampleCurrency) => {
     try {
       if (!formData.content) {
         toast.error('Please add some content before previewing');
         return;
       }
-
       setLoading(true);
-      let previewContent = formData.content;
-
-      // Create a mapping of all merge field variables to their values
-      const mergeFieldMap = {
-        // Agreement fields
-        '{{startDate}}': sampleData.agreement.startDate,
-        '{{endDate}}': sampleData.agreement.endDate,
-        '{{currentDate}}': sampleData.agreement.currentDate,
-        '{{agreementId}}': sampleData.agreement.agreementId,
-        '{{rentAmount}}': sampleData.agreement.rentAmount,
-        '{{securityDeposit}}': sampleData.agreement.securityDeposit,
-        '{{agreementType}}': sampleData.agreement.agreementType,
-        '{{agreementStatus}}': sampleData.agreement.agreementStatus,
-        
-        // Property fields
-        '{{propertyId}}': sampleData.property.propertyId,
-        '{{propertyName}}': sampleData.property.propertyName,
-        '{{propertyAddress}}': sampleData.property.propertyAddress,
-        '{{propertyCity}}': sampleData.property.propertyCity,
-        '{{propertyState}}': sampleData.property.propertyState,
-        '{{propertyZip}}': sampleData.property.propertyZip,
-        '{{propertyType}}': sampleData.property.propertyType,
-        '{{propertySquareFeet}}': sampleData.property.propertySquareFeet,
-        '{{propertyYearBuilt}}': sampleData.property.propertyYearBuilt,
-        '{{propertyAmenities}}': sampleData.property.propertyAmenities,
-        '{{propertyBankName}}': sampleData.property.propertyBankName,
-        '{{propertyBankBranch}}': sampleData.property.propertyBankBranch,
-        '{{propertyBankAccount}}': sampleData.property.propertyBankAccount,
-        
-        // Unit fields
-        '{{unitId}}': sampleData.unit.unitId,
-        '{{unitNumber}}': sampleData.unit.unitNumber,
-        '{{unitFloor}}': sampleData.unit.unitFloor,
-        '{{unitType}}': sampleData.unit.unitType,
-        '{{unitSize}}': sampleData.unit.unitSize,
-        '{{bedrooms}}': sampleData.unit.bedrooms,
-        '{{bathrooms}}': sampleData.unit.bathrooms,
-        '{{unitSquareFeet}}': sampleData.unit.unitSquareFeet,
-        '{{unitDescription}}': sampleData.unit.unitDescription,
-        '{{unitBankName}}': sampleData.unit.unitBankName,
-        '{{unitBankBranch}}': sampleData.unit.unitBankBranch,
-        '{{unitBankAccount}}': sampleData.unit.unitBankAccount,
-        
-        // Rentee fields
-        '{{renteeName}}': sampleData.rentee.renteeName,
-        '{{renteeEmail}}': sampleData.rentee.renteeEmail,
-        '{{renteePhone}}': sampleData.rentee.renteePhone,
-        '{{renteeAddress}}': sampleData.rentee.renteeAddress,
-        '{{renteePermanentAddress}}': sampleData.rentee.renteePermanentAddress,
-        '{{renteeNationalId}}': sampleData.rentee.renteeNationalId,
-        '{{renteeId}}': sampleData.rentee.renteeId,
-        
-        // Terms fields
-        '{{monthlyRent}}': sampleData.terms.monthlyRent,
-        '{{depositAmount}}': sampleData.terms.depositAmount,
-        '{{paymentDueDay}}': sampleData.terms.paymentDueDay,
-        '{{noticePeriod}}': sampleData.terms.noticePeriod,
-        '{{specialConditions}}': sampleData.terms.specialConditions,
-        '{{utilities}}': sampleData.terms.utilities,
-        '{{parkingSpaces}}': sampleData.terms.parkingSpaces,
-        '{{petPolicy}}': sampleData.terms.petPolicy,
-        '{{maintenanceContact}}': sampleData.terms.maintenanceContact,
-        '{{emergencyContact}}': sampleData.terms.emergencyContact,
-        '{{leaseType}}': sampleData.terms.leaseType,
-        '{{paymentMethods}}': sampleData.terms.paymentMethods,
-        '{{lateFees}}': sampleData.terms.lateFees,
-        '{{insuranceRequirements}}': sampleData.terms.insuranceRequirements,
-      };
-
-      // Replace all merge field placeholders with sample data
-      // Using a document fragment approach to preserve HTML structure
-      const tempDiv = new DOMParser().parseFromString(sanitizeHtml(previewContent), 'text/html').body;
-      
-      // Process text nodes to replace merge fields
-      const replaceInTextNodes = (node) => {
-        if (node.nodeType === Node.TEXT_NODE) {
-          let content = node.textContent;
-          Object.entries(mergeFieldMap).forEach(([placeholder, value]) => {
-            // Escape regex special characters in the placeholder
-            const escapedPlaceholder = placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            content = content.replace(new RegExp(escapedPlaceholder, 'g'), value);
-          });
-          node.textContent = content;
-        } else if (node.nodeType === Node.ELEMENT_NODE) {
-          Array.from(node.childNodes).forEach(replaceInTextNodes);
+      const preview = await populateMergeFields(formData.content, {
+        agreement: { startDate: '2026-01-01', endDate: '2027-01-01', agreementId: 'AGR-001' },
+        property: {
+          name: 'Sunset Apartments', address: '123 Main Street, Central District',
+          propertytype: 'Apartment', squarefeet: 10000, yearbuilt: 2010,
+          amenities: ['Pool', 'Gym'], bank_name: 'Example Bank', bank_branch: 'Central', bank_account_number: '000000'
+        },
+        unit: { unitnumber: '101', floor: 1, bedrooms: 2, bathrooms: 1, squarefeet: 1000, description: 'Corner unit' },
+        rentee: { name: 'Alex Smith', email: 'alex@example.com', phone: '555-0100', permanent_address: '456 Park Avenue', national_id: 'SAMPLE', id: 'RENT-001' },
+        terms: {
+          currency, monthlyRent: 20000, depositAmount: 40000, paymentDueDay: 5, noticePeriod: 30,
+          additionalTerms: 'Example terms', utilities: 'Water included', parkingSpaces: 'One space',
+          petPolicy: 'By agreement', maintenanceContact: 'Building manager', emergencyContact: 'Security desk',
+          leaseType: 'Fixed term', paymentMethods: 'Bank transfer', lateFees: 'By agreement', insuranceRequirements: 'By agreement'
         }
-      };
-      
-      try {
-        // Attempt to use DOM manipulation for better HTML preservation
-        replaceInTextNodes(tempDiv);
-        
-        // Ensure table structure is preserved
-        const tables = tempDiv.querySelectorAll('table');
-        tables.forEach(table => {
-          // Add a class to the table
-          table.classList.add('preview-table');
-          
-          // Ensure all cells have borders
-          const cells = table.querySelectorAll('th, td');
-          cells.forEach(cell => {
-            cell.style.border = '1px solid #ddd';
-            cell.style.padding = '8px';
-          });
-        });
-        
-        previewContent = tempDiv.innerHTML;
-      } catch (domError) {
-        console.warn("DOM manipulation failed, falling back to string replacement", domError);
-        // Fallback to simple string replacement
-        Object.entries(mergeFieldMap).forEach(([placeholder, value]) => {
-          const escapedPlaceholder = placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          previewContent = previewContent.replace(new RegExp(escapedPlaceholder, 'g'), value);
-        });
-      }
-
-      console.log('Preview content generated');
-      setPreviewContent(previewContent);
+      });
+      setPreviewContent(preview);
       setShowPreview(true);
     } catch (error) {
       console.error('Error generating preview:', error);
@@ -562,7 +402,7 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
                 {/* Merge Fields - Collapsible Sections */}
                 <div className="space-y-4">
                   <h2 className="text-lg font-medium text-gray-900">Available Merge Fields</h2>
-                  <p className="text-sm text-gray-600">Click on any field to insert it into your template at the cursor position.</p>
+                  <p className="text-sm text-gray-600">Select a field to insert it at the cursor. Rent and deposit include the contract currency. Leave currency symbols out of the template. For details the owner must enter for each agreement, type <code>{'{{input:Landlord name}}'}</code> and replace the label. Use separate labels for separate answers.</p>
                   
                   <div className="space-y-2">
                     {/* Agreement Fields */}
@@ -714,7 +554,7 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
                     <Tooltip content="See how your template looks with sample data">
                       <button
                         type="button"
-                        onClick={generatePreview}
+                        onClick={() => generatePreview()}
                         className="inline-flex items-center px-3 py-1.5 text-sm bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                       >
                         <i className="fas fa-eye mr-1.5"></i>
@@ -778,6 +618,14 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
               </button>
             </div>
             <div className="p-4 sm:p-6 overflow-y-auto bg-white" style={{ maxHeight: 'calc(90vh - 80px)' }}>
+              <label className="mb-3 block text-sm">Sample currency
+                <select className="ml-2 rounded border p-1" value={sampleCurrency} onChange={event => {
+                  setSampleCurrency(event.target.value);
+                  void generatePreview(event.target.value);
+                }}>
+                  {contractCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </label>
               <RichTextEditor
                 initialContent={previewContent}
                 readonly={true}

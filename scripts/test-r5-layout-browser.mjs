@@ -18,6 +18,16 @@ const signatureSection=placement ? '<p>For Landlord:</p><p>For Tenant:</p>' : ne
   : '<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
 window.fixtureTemplate='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+signatureSection;
 const agreement={id:'00000000-0000-4000-8000-000000000001',templateid:'sample'};
+if(new URLSearchParams(location.search).has('details')){
+  agreement.terms={currency:'BND',monthlyRent:'20000',depositAmount:'40123.01',startDate:'2026-12-16',endDate:'2027-12-16'};
+  const longText=Array.from({length:140},(_,i)=>'<p>Clause '+(i+1)+' remains in the same table cell with all its text.</p>').join('');
+  window.fixtureTemplate='<h2>Agreed particulars</h2><table><tr><th>Item</th><th>Agreed details</th></tr>'+
+    '<tr><td>Rental period</td><td>{{rentalPeriod}}, inclusive</td></tr>'+
+    '<tr><td>Monthly rent</td><td>{{monthlyRent}}, in words {{monthlyRentInWords}}</td></tr>'+
+    '<tr><td>Refundable security deposit</td><td>{{depositAmount}}, in words {{depositAmountInWords}}</td></tr>'+
+    '<tr><td>Reference</td><td>'+('Z'.repeat(300))+'</td></tr>'+
+    '<tr><td>Terms</td><td>'+longText+'</td></tr></table><p>For Landlord:</p><p>For Tenant:</p>';
+}
 const documentText=[];
 window.proof=generateAndAttachAgreementDocument({agreement,finalStatus:'review',onDocumentText:text=>documentText.push(text)}).then(saved=>({draws:window.draws,pdf:window.fixturePdf,html:saved.processedcontent,documentText,template:window.fixtureTemplate}));
 createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/dashboard/agreements/:id/onboarding" element={<Onboarding/>}/><Route path="/dashboard/agreements/:id/exit" element={<Exit/>}/><Route path="/audit-recovery" element={<AgreementDocument title="Signing audit" documentUrl="/storage/documents/tenants/11111111-1111-4111-8111-111111111111/agreements/22222222-2222-4222-8222-222222222222/signed/audit_trail.pdf" onRecover={()=>recoverEviaAuditTrail("22222222-2222-4222-8222-222222222222")} onClose={()=>{window.auditClosed=true;}}/>}/></Routes></BrowserRouter>);`;
@@ -142,6 +152,21 @@ try {
     assert.ok(![...renderedLines.values()].some(line => line.includes(label)), 'no automatic signature line in the PDF');
   }
   await customPage.close();
+  const detailsPage = await browser.newPage();
+  await detailsPage.goto(origin + '/dashboard/agreements/fixture/onboarding?details');
+  const details = await detailsPage.evaluate(() => window.proof);
+  await detailsPage.close();
+  const text = details.documentText.join(' ');
+  assert.match(text, /12 months, from December 16, 2026 through December 16, 2027, inclusive/);
+  assert.match(text, /BND 20,000.00, in words Twenty thousand Brunei dollars/);
+  assert.match(text, /BND 40,123.01, in words Forty thousand one hundred twenty-three Brunei dollars and one cent/);
+  assert.equal(text.match(/Z/g)?.length, 300);
+  assert.equal(text.match(/remains in the same table cell with all its text[.]/g)?.length, 140);
+  assert.ok(details.documentText.filter(line => line === 'Agreed details').length >= 3);
+  assert.ok(details.draws.every(draw => draw.y >= 50 || draw.y === 30));
+  assert.ok(!text.includes('...'));
+  await fs.writeFile(output + '/contract-table.pdf',Buffer.from(details.pdf,'base64'));
+  console.log('AGREEMENT_TABLE_PDF=PASS amount_words calendar_dates multipage_cell complete_text');
   await fs.writeFile(`${output}/representative-contract.pdf`,Buffer.from(result.pdf,'base64'));
   await fs.writeFile(`${output}/layout-geometry.json`,JSON.stringify(result.draws,null,2));
   for(const width of [1440,390]) {

@@ -3,12 +3,20 @@ import React, { useState, useRef } from 'react';
 import { Form, Button, Row, Col, Card, Spinner } from 'react-bootstrap';
 import { useAgreementForm } from '../../hooks/useAgreementForm';
 import { AGREEMENT_STATUS } from '../../constants/agreementStatus';
-import { templateField } from '../../utils/documentUtils';
+import { contractCurrencies, currencyDecimals, draftCurrency, propertyCurrency } from '../../utils/agreementCurrency.js';
+import { agreementInputLabels, hasMissingAgreementFields, templateField } from '../../utils/documentUtils';
 
 const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) => {
-  const { formData, loading, templates, properties, propertyUnits, rentees, processedContent, documentReady, documentError, handleInputChange, handlePropertyChange, handleTemplateChange, isAgreementEditable } = useAgreementForm(initialData);
+  const { formData, loading, templates, properties, propertyUnits, rentees, templateContent, processedContent, documentReady, documentError, handleInputChange, handlePropertyChange, handleTemplateChange, isAgreementEditable } = useAgreementForm(initialData);
 
   const editable = isAgreementEditable();
+  const labels = agreementInputLabels(templateContent);
+  const answers = formData.terms?.templateInputs || {};
+  const incomplete = hasMissingAgreementFields(processedContent);
+  const property = properties.find(item => String(item.id).toLowerCase() === String(formData.propertyid).toLowerCase());
+  const currency = draftCurrency(formData.terms, readOnly || !editable ? null : property);
+  const suggested = propertyCurrency(property);
+  const amountStep = 1 / (10 ** currencyDecimals(currency));
   const [submitting, setSubmitting] = useState(false);
   const [validated, setValidated] = useState(false);
   const submissionRef = useRef(false);
@@ -33,7 +41,9 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
     submissionRef.current = true;
     setSubmitting(true);
     try {
-      await onSubmit({ ...formData, processedContent }, status);
+      // Freeze the displayed denomination on save. Accepted offers retain their original terms.
+      const terms = currency && !readOnly ? { ...formData.terms, currency } : formData.terms;
+      await onSubmit({ ...formData, terms, processedContent }, status);
     } finally {
       submissionRef.current = false;
       setSubmitting(false);
@@ -162,12 +172,27 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
           <h4>Agreement Terms</h4>
         </Card.Header>
         <Card.Body>
+          <Form.Group className="mb-3" controlId="agreement-currency">
+            <Form.Label>Contract currency</Form.Label>
+            <Form.Select value={currency || ''} disabled={readOnly || !editable}
+              onChange={event => handleInputChange('terms.currency', event.target.value)}>
+              <option value="" disabled>Choose a currency</option>
+              {contractCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
+            </Form.Select>
+            <Form.Text>
+              {!currency ? 'Choose the currency agreed by both parties.'
+                : !formData.terms?.currency && suggested ? 'Suggested from the property country. Saving keeps this currency on the contract.'
+                  : 'This currency belongs to the contract.'}
+              {!readOnly && editable && ' Changing currency does not convert amounts.'}
+            </Form.Text>
+          </Form.Group>
           <Row>
             <Col md={6}>
               <Form.Group className="mb-3" controlId="agreement-monthly-rent">
                 <Form.Label>Monthly Rent</Form.Label>
                 <Form.Control
                   type="number"
+                  min="0" step={amountStep}
                   value={formData.terms?.monthlyRent ?? ''}
                   onChange={(e) => handleInputChange('terms.monthlyRent', e.target.value)}
                   disabled={readOnly || !editable}
@@ -183,6 +208,7 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
                 <Form.Label>Security Deposit</Form.Label>
                 <Form.Control
                   type="number"
+                  min="0" step={amountStep}
                   value={formData.terms?.depositAmount ?? ''}
                   onChange={(e) => handleInputChange('terms.depositAmount', e.target.value)}
                   disabled={readOnly || !editable}
@@ -207,7 +233,7 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
                   required
                 />
                 <Form.Text className="text-muted">
-                  {formData.terms?.startDate ? `Selected: ${new Date(formData.terms.startDate).toLocaleDateString()}` : 'Default: Today'}
+                  {formData.terms?.startDate ? `Selected: ${new Date(formData.terms.startDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}` : 'Default: Today'}
                 </Form.Text>
                 <Form.Control.Feedback type="invalid">
                   Please select a start date
@@ -226,7 +252,7 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
                   min={formData.terms?.startDate || new Date().toISOString().split('T')[0]}
                 />
                 <Form.Text className="text-muted">
-                  {formData.terms?.endDate ? `Selected: ${new Date(formData.terms.endDate).toLocaleDateString()}` : 'Default: Today + 1 year'}
+                  {formData.terms?.endDate ? `Selected: ${new Date(formData.terms.endDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}` : 'Default: Today + 1 year'}
                 </Form.Text>
                 <Form.Control.Feedback type="invalid">
                   Please select an end date (after start date)
@@ -275,6 +301,9 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
             <Col>
               <Form.Group className="mb-3" controlId="agreement-additional-terms">
                 <Form.Label>Additional Terms</Form.Label>
+                {templateContent?.includes('{{additionalTerms}}') && (
+                  <p className="text-sm text-gray-600">Enter the agreed terms, or “None” if there are no additions.</p>
+                )}
                 <Form.Control
                   as="textarea"
                   rows={3}
@@ -288,10 +317,36 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
         </Card.Body>
       </Card>
 
+      {labels.length > 0 && (
+        <Card className="mb-4">
+          <Card.Header><h4>Template details</h4></Card.Header>
+          <Card.Body>
+            <p className="mb-3">These answers appear in this agreement only. Complete them before sending. You can save and review a draft with details still missing.</p>
+            <Row>
+              {labels.map((label, index) => (
+                <Col md={6} key={label}>
+                  <Form.Group className="mb-3" controlId={'agreement-input-' + index}>
+                    <Form.Label>{label}</Form.Label>
+                    <Form.Control as="textarea" rows={2} disabled={readOnly || !editable}
+                      value={Object.hasOwn(answers, label) ? answers[label] : ''}
+                      onChange={event => handleInputChange('terms.templateInputs', { ...answers, [label]: event.target.value })} />
+                  </Form.Group>
+                </Col>
+              ))}
+            </Row>
+          </Card.Body>
+        </Card>
+      )}
+
       {processedContent && (
         <div className="card mt-4">
           <div className="card-body">
             <h4>Preview</h4>
+            {incomplete && (
+              <p role="status" className="my-3 rounded bg-amber-50 p-3 text-amber-900">
+                Complete the highlighted details before sending. Check the agreement fields and the selected template.
+              </p>
+            )}
             <hr />
             <div
               className="agreement-preview" 
@@ -304,6 +359,7 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
       {/* Add styles for the agreement preview */}
       <style>{`
         .agreement-preview {
+          overflow-wrap: anywhere;
           font-family: Arial, sans-serif;
           line-height: 1.5;
           color: #333;
@@ -345,8 +401,9 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
       )}
       {editable && (
         <p className="text-muted">
-          Review and send saves your agreement and prepares the document automatically.
-          You can check the document and recipients before sending any signing invitations.
+          {incomplete
+            ? 'Review draft saves your agreement and opens the PDF. Sending stays unavailable until all highlighted details are complete.'
+            : 'Review and send saves your agreement and opens a final review. You can check the document and recipients before sending invitations.'}
         </p>
       )}
       <div className="d-flex flex-wrap justify-content-end gap-2" aria-busy={submitting}>
@@ -361,7 +418,7 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
               Save draft
             </Button>
             <Button variant="primary" type="submit" value={AGREEMENT_STATUS.PENDING} disabled={submitting || Boolean(formData.templateid && !documentReady)}>
-              {submitting ? <><Spinner as="span" animation="border" size="sm" className="me-2" />Preparing…</> : 'Review and send'}
+              {submitting ? <><Spinner as="span" animation="border" size="sm" className="me-2" />Preparing…</> : incomplete ? 'Review draft' : 'Review and send'}
             </Button>
           </>
         )}

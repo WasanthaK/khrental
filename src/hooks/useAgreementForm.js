@@ -337,7 +337,11 @@ export const useAgreementForm = (initialData = null) => {
   const handleTemplateChange = async (templateId) => {
     const version = ++templateVersionRef.current;
     ++renderVersionRef.current;
-    setFormData((current) => ({ ...current, templateid: templateId }));
+    setFormData(current => {
+      const changed = String(current.templateid).toLowerCase() !== String(templateId).toLowerCase();
+      const terms = changed && current.terms?.templateInputs ? { ...current.terms, templateInputs: {} } : current.terms;
+      return { ...current, terms, templateid: templateId };
+    });
     setLoadedTemplateId(null);
     setTemplateContent('');
     setProcessedContent('');

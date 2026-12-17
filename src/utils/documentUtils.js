@@ -1,3 +1,6 @@
+import { agreementAmount, draftCurrency } from './agreementCurrency.js';
+import { ordinalDay } from './documentFormatting.js';
+
 /**
  * Helper function to safely display template variables in JSX
  * Prevents "Uncaught ReferenceError: variable is not defined"
@@ -15,26 +18,6 @@ export const templateField = (field) => {
 };
 
 /**
- * Format a currency value for display
- * @param {number|string} value - Currency value to format
- * @returns {string} - Formatted currency string
- */
-export const formatCurrency = (value) => {
-  if (!value) { return ''; }
-  try {
-    // Remove any existing currency formatting
-    const numericValue = parseFloat(value.toString().replace(/[^0-9.-]+/g, ''));
-    if (isNaN(numericValue)) { return ''; }
-
-    // Format as LKR
-    return `Rs. ${numericValue.toLocaleString('si-LK')}`;
-  } catch (error) {
-    console.error('Error formatting currency:', error);
-    return value;
-  }
-};
-
-/**
  * Format a date value for display
  * @param {string|Date} date - Date to format
  * @returns {string} - Formatted date string
@@ -43,7 +26,8 @@ export const formatDate = (date) => {
   if (!date) { return ''; }
 
   try {
-    const dateObj = new Date(date);
+    const calendarDate = typeof date === 'string' && date.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/);
+    const dateObj = new Date(calendarDate ? calendarDate[1] + 'T00:00:00Z' : date);
 
     // Check for invalid date
     if (isNaN(dateObj.getTime())) {
@@ -52,6 +36,7 @@ export const formatDate = (date) => {
     }
 
     return dateObj.toLocaleDateString('en-US', {
+      ...(calendarDate ? { timeZone: 'UTC' } : {}),
       year: 'numeric',
       month: 'long',
       day: 'numeric'
@@ -132,13 +117,13 @@ export const formatAmenities = (amenities) => {
           amenitiesList = JSON.parse(amenities);
         } catch (e) {
           console.warn('Error parsing amenities JSON string:', e, { amenities });
-          return amenities;
+          return escapeText(amenities);
         }
       } else {
         // Simple string, return as is or split by commas
         return amenities.includes(',') 
-          ? '<ul>' + amenities.split(',').map(a => `<li>${a.trim()}</li>`).join('') + '</ul>'
-          : amenities;
+          ? '<ul>' + amenities.split(',').map(a => `<li>${escapeText(a.trim())}</li>`).join('') + '</ul>'
+          : escapeText(amenities);
       }
     }
 
@@ -149,7 +134,7 @@ export const formatAmenities = (amenities) => {
       // Filter out empty items and format as HTML list
       const filteredList = amenitiesList
         .filter(amenity => amenity && String(amenity).trim())
-        .map(amenity => `<li>${amenity}</li>`);
+        .map(amenity => `<li>${escapeText(amenity)}</li>`);
 
       if (filteredList.length === 0) { return ''; }
 
@@ -158,13 +143,13 @@ export const formatAmenities = (amenities) => {
 
     // Handle objects or other unexpected types
     if (typeof amenitiesList === 'object') {
-      return JSON.stringify(amenitiesList);
+      return escapeText(JSON.stringify(amenitiesList));
     }
 
-    return String(amenities); // Convert to string as fallback
+    return escapeText(amenities); // Convert to string as fallback
   } catch (error) {
     console.error('Error formatting amenities:', error, { amenities });
-    return String(amenities);
+    return escapeText(amenities);
   }
 };
 
@@ -179,7 +164,7 @@ function normalizeAddress(address) {
 
   // Replace multiple newlines with a comma and space
   // Also replace single newlines with comma and space
-  return address
+  return String(address)
     .replace(/\r?\n+/g, ', ')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -190,153 +175,135 @@ export const EVIA_SIGNATURE_ANCHORS = Object.freeze({
   tenant: 'For Tenant:'
 });
 
-/**
- * Populate merge fields in a template with actual data
- * @param {string} templateContent - Template content with merge fields
- * @param {Object} data - Data object containing agreement, property, unit, rentee, and terms data
- * @returns {Promise<string>} - Populated content
- */
+const inputPattern = /{{input:([A-Za-z0-9][A-Za-z0-9 ()/,.?'’-]{0,99})}}/g;
+
+export const agreementInputLabels = content => [
+  ...new Set(Array.from(String(content || '').matchAll(inputPattern), match => match[1].trim()))
+];
+
+export const hasMissingAgreementFields = html => /<mark\s+data-agreement-missing=/i.test(String(html || ''));
+
+const escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+
+const missing = label => '<mark data-agreement-missing="true">[Enter ' + escapeText(label) + ']</mark>';
+
+function rentalPeriod(start, end) {
+  if (!start || !end) {return null;}
+  const from = new Date(start);
+  const to = new Date(end);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {return null;}
+  const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
+  const exactMonths = months > 0 && from.getUTCDate() === to.getUTCDate();
+  // For partial months, retain the exact dates without rounding the term.
+  const prefix = exactMonths ? months + (months === 1 ? ' month, from ' : ' months, from ') : 'From ';
+  return prefix + formatDate(start) + ' through ' + formatDate(end);
+}
+
+// Merge once so dollar signs, braces or markup in an entered value cannot
+// modify the template, trigger another substitution or introduce a new field.
 export const populateMergeFields = async (templateContent, data) => {
-  if (!templateContent) {
-    console.warn('populateMergeFields called with empty template content');
-    return '';
+  if (!templateContent || !data) {return templateContent || '';}
+  const agreement = data.agreement || {};
+  const property = data.property || {};
+  const rentee = data.rentee || {};
+  const unit = data.unit || {};
+  const terms = data.terms || {};
+  const editable = !agreement.status || ['draft', 'review'].includes(agreement.status);
+  const currency = draftCurrency(terms, editable ? property : null);
+  const rent = agreementAmount(terms.monthlyRent, currency);
+  const deposit = agreementAmount(terms.depositAmount, currency);
+  const propertyAddress = normalizeAddress(property.address);
+  const tenantAddress = normalizeAddress(rentee.permanent_address);
+  const address = value => formatAddress(escapeText(value));
+  const fields = {
+    startDate: formatDate(agreement.startDate),
+    endDate: formatDate(agreement.endDate),
+    currentDate: formatDate(agreement.currentDate || new Date()),
+    agreementId: agreement.agreementId || 'New Agreement',
+    rentalPeriod: rentalPeriod(agreement.startDate, agreement.endDate),
+    premises: [property.name, unit.unitnumber && 'Unit ' + unit.unitnumber, propertyAddress].filter(Boolean).join(', '),
+    propertyName: property.name,
+    propertyAddress,
+    propertyType: property.propertytype,
+    propertySquareFeet: property.squarefeet,
+    propertyYearBuilt: property.yearbuilt,
+    propertyAmenities: property.amenities,
+    propertyBankName: property.bank_name,
+    propertyBankBranch: property.bank_branch,
+    propertyBankAccount: property.bank_account_number,
+    renteeName: rentee.name,
+    renteeEmail: rentee.email,
+    renteePhone: rentee.contact_details?.phone || rentee.phone || rentee.mobile,
+    renteeAddress: tenantAddress,
+    renteePermanentAddress: tenantAddress,
+    renteeNationalId: rentee.national_id,
+    renteeId: rentee.id,
+    currency,
+    monthlyRent: rent?.amount,
+    depositAmount: deposit?.amount,
+    monthlyRentInWords: rent?.words,
+    depositAmountInWords: deposit?.words,
+    paymentDueDay: terms.paymentDueDay,
+    paymentDueOrdinal: ordinalDay(terms.paymentDueDay),
+    noticePeriod: terms.noticePeriod,
+    specialConditions: terms.additionalTerms ?? terms.specialConditions,
+    additionalTerms: terms.additionalTerms ?? terms.specialConditions,
+    utilities: Array.isArray(terms.utilities) ? terms.utilities.join(', ') : terms.utilities,
+    parkingSpaces: terms.parkingSpaces,
+    petPolicy: terms.petPolicy,
+    maintenanceContact: terms.maintenanceContact,
+    emergencyContact: terms.emergencyContact,
+    leaseType: terms.leaseType,
+    paymentMethods: terms.paymentMethods,
+    lateFees: terms.lateFees,
+    insuranceRequirements: terms.insuranceRequirements,
+    unitNumber: unit.unitnumber,
+    unitFloor: unit.floor,
+    unitBedrooms: unit.bedrooms,
+    unitBathrooms: unit.bathrooms,
+    unitSquareFeet: unit.squarefeet,
+    unitDescription: unit.description,
+    unitBankName: unit.bank_name,
+    unitBankBranch: unit.bank_branch,
+    unitBankAccount: unit.bank_account_number
+  };
+  fields.rentAmount = fields.monthlyRent;
+  fields.securityDeposit = fields.depositAmount;
+  const labels = new Set(agreementInputLabels(templateContent));
+  const required = {
+    rentalPeriod: 'valid start and end dates', premises: 'property details',
+    currency: 'contract currency', monthlyRent: 'monthly rent', monthlyRentInWords: 'monthly rent',
+    rentAmount: 'monthly rent', securityDeposit: 'security deposit',
+    depositAmount: 'security deposit', depositAmountInWords: 'security deposit',
+    paymentDueOrdinal: 'payment due day', additionalTerms: 'additional terms'
+  };
+  if (labels.size) {
+    Object.assign(required, { renteeName: 'tenant name', renteeEmail: 'tenant email', renteePhone: 'tenant phone' });
   }
-
-  if (!data) {
-    console.warn('populateMergeFields called without data object, returning original template');
-    return templateContent;
-  }
-
-  try {
-    console.log('Starting to populate merge fields:', {
-      templateLength: templateContent.length,
-      dataProvided: {
-        hasAgreement: !!data.agreement,
-        hasProperty: !!data.property,
-        hasRentee: !!data.rentee,
-        hasUnit: !!data.unit,
-        hasTerms: !!data.terms
-      }
-    });
-
-    // Normalize address fields to prevent formatting issues
-    if (data.rentee && data.rentee.permanent_address) {
-      data.rentee.permanent_address = normalizeAddress(data.rentee.permanent_address);
+  // Preserve optional fields in older templates, including unit-less homes.
+  // Imported sample prompts have no safe positional meaning. Flag them for
+  // the author instead of guessing whether an amount is rent or a deposit.
+  const source = templateContent.replace(/\[(amount(?: in words)?|start date|end date)\]/gi, (_, label) => missing(label));
+  return source.replace(/{{([^{}<>]+)}}/g, (_token, rawKey) => {
+    const key = rawKey.trim();
+    const label = key.startsWith('input:') ? key.slice(6).trim() : '';
+    if (labels.has(label)) {
+      const inputs = terms.templateInputs || {};
+      const value = Object.hasOwn(inputs, label) ? String(inputs[label] ?? '').trim() : '';
+      return value ? escapeText(value).replace(/\r?\n/g, '<br>') : missing(label);
     }
-
-    if (data.property && data.property.address) {
-      data.property.address = normalizeAddress(data.property.address);
+    if (!Object.hasOwn(fields, key)) {return missing(key);}
+    const value = fields[key];
+    if (!currency && ['monthlyRent', 'rentAmount', 'depositAmount', 'securityDeposit', 'monthlyRentInWords', 'depositAmountInWords'].includes(key)) {
+      const amount = ['monthlyRent', 'rentAmount'].includes(key) ? rent : ['depositAmount', 'securityDeposit'].includes(key) ? deposit : null;
+      return missing('contract currency') + (amount ? ' ' + amount.figure : '');
     }
-
-    // Create a working copy of the template to avoid modifying the original
-    let mergedContent = templateContent;
-
-    // Define a function to safely replace merge fields with actual values
-    // This ensures we don't accidentally break HTML tags or attributes
-    const safeReplace = (template, placeholder, value) => {
-      // If value is null, undefined, or empty string, use a non-breaking space to preserve layout
-      const safeValue = (value === null || value === undefined || value === '') ? '&nbsp;' : value;
-
-      // Use a regex that ensures we're only replacing the exact placeholder
-      const regex = new RegExp(placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-      return template.replace(regex, safeValue);
-    };
-
-    // Agreement fields
-    mergedContent = safeReplace(mergedContent, '{{startDate}}', formatDate(data.agreement?.startDate));
-    mergedContent = safeReplace(mergedContent, '{{endDate}}', formatDate(data.agreement?.endDate));
-    mergedContent = safeReplace(mergedContent, '{{currentDate}}', formatDate(data.agreement?.currentDate || new Date()));
-    mergedContent = safeReplace(mergedContent, '{{agreementId}}', data.agreement?.agreementId || 'New Agreement');
-
-    // Property fields
-    mergedContent = safeReplace(mergedContent, '{{propertyName}}', data.property?.name);
-    mergedContent = safeReplace(mergedContent, '{{propertyAddress}}', formatAddress(data.property?.address || ''));
-    mergedContent = safeReplace(mergedContent, '{{propertyType}}', data.property?.propertytype);
-    mergedContent = safeReplace(mergedContent, '{{propertySquareFeet}}', data.property?.squarefeet?.toString());
-    mergedContent = safeReplace(mergedContent, '{{propertyYearBuilt}}', data.property?.yearbuilt?.toString());
-    mergedContent = safeReplace(mergedContent, '{{propertyAmenities}}', formatAmenities(data.property?.amenities));
-    mergedContent = safeReplace(mergedContent, '{{propertyBankName}}', data.property?.bank_name);
-    mergedContent = safeReplace(mergedContent, '{{propertyBankBranch}}', data.property?.bank_branch);
-    mergedContent = safeReplace(mergedContent, '{{propertyBankAccount}}', data.property?.bank_account_number);
-
-    // Rentee fields
-    mergedContent = safeReplace(mergedContent, '{{renteeName}}', data.rentee?.name);
-    mergedContent = safeReplace(mergedContent, '{{renteeEmail}}', data.rentee?.email);
-    mergedContent = safeReplace(mergedContent, '{{renteePhone}}', formatPhone(data.rentee?.contact_details?.phone || ''));
-    mergedContent = safeReplace(mergedContent, '{{renteeAddress}}', formatAddress(data.rentee?.permanent_address || ''));
-    mergedContent = safeReplace(mergedContent, '{{renteePermanentAddress}}', formatAddress(data.rentee?.permanent_address || ''));
-    mergedContent = safeReplace(mergedContent, '{{renteeNationalId}}', data.rentee?.national_id);
-    mergedContent = safeReplace(mergedContent, '{{renteeId}}', data.rentee?.id);
-
-    // Terms fields
-    mergedContent = safeReplace(mergedContent, '{{monthlyRent}}', formatCurrency(data.terms?.monthlyRent || ''));
-    mergedContent = safeReplace(mergedContent, '{{depositAmount}}', formatCurrency(data.terms?.depositAmount || ''));
-    mergedContent = safeReplace(mergedContent, '{{paymentDueDay}}', data.terms?.paymentDueDay);
-    mergedContent = safeReplace(mergedContent, '{{noticePeriod}}', data.terms?.noticePeriod);
-    mergedContent = safeReplace(mergedContent, '{{specialConditions}}', data.terms?.specialConditions);
-    mergedContent = safeReplace(mergedContent, '{{utilities}}', Array.isArray(data.terms?.utilities) ? data.terms.utilities.join(', ') : (data.terms?.utilities || ''));
-    mergedContent = safeReplace(mergedContent, '{{parkingSpaces}}', data.terms?.parkingSpaces);
-    mergedContent = safeReplace(mergedContent, '{{petPolicy}}', data.terms?.petPolicy);
-    mergedContent = safeReplace(mergedContent, '{{maintenanceContact}}', data.terms?.maintenanceContact);
-    mergedContent = safeReplace(mergedContent, '{{emergencyContact}}', data.terms?.emergencyContact);
-    mergedContent = safeReplace(mergedContent, '{{leaseType}}', data.terms?.leaseType);
-    mergedContent = safeReplace(mergedContent, '{{paymentMethods}}', data.terms?.paymentMethods);
-    mergedContent = safeReplace(mergedContent, '{{lateFees}}', data.terms?.lateFees);
-    mergedContent = safeReplace(mergedContent, '{{insuranceRequirements}}', data.terms?.insuranceRequirements);
-
-    // Unit fields
-    mergedContent = safeReplace(mergedContent, '{{unitNumber}}', data.unit?.unitnumber);
-    mergedContent = safeReplace(mergedContent, '{{unitFloor}}', data.unit?.floor);
-    mergedContent = safeReplace(mergedContent, '{{unitBedrooms}}', data.unit?.bedrooms?.toString());
-    mergedContent = safeReplace(mergedContent, '{{unitBathrooms}}', data.unit?.bathrooms?.toString());
-    mergedContent = safeReplace(mergedContent, '{{unitSquareFeet}}', data.unit?.squarefeet?.toString());
-    mergedContent = safeReplace(mergedContent, '{{unitDescription}}', data.unit?.description);
-    mergedContent = safeReplace(mergedContent, '{{unitBankName}}', data.unit?.bank_name);
-    mergedContent = safeReplace(mergedContent, '{{unitBankBranch}}', data.unit?.bank_branch);
-    mergedContent = safeReplace(mergedContent, '{{unitBankAccount}}', data.unit?.bank_account_number);
-
-    // Log which unit fields were available
-    console.log('Unit fields for merge:', {
-      unitNumber: data.unit?.unitnumber || 'Not available',
-      unitFloor: data.unit?.floor || 'Not available',
-      unitBedrooms: data.unit?.bedrooms?.toString() || 'Not available', 
-      unitBathrooms: data.unit?.bathrooms?.toString() || 'Not available',
-      unitDescription: data.unit?.description ? 'Available' : 'Not available',
-      hasUnitRentalValues: data.unit?.rentalvalues ? 'Available' : 'Not available'
-    });
-
-    // Check if any merge fields remain unprocessed
-    const remainingMergeFields = mergedContent.match(/{{[^{}]+}}/g);
-    if (remainingMergeFields && remainingMergeFields.length > 0) {
-      console.warn('Some merge fields could not be replaced:', remainingMergeFields);
-
-      // Replace any remaining unknown placeholders with non-breaking spaces
-      // to prevent layout issues while still preserving the document structure
-      remainingMergeFields.forEach(field => {
-        mergedContent = safeReplace(mergedContent, field, '&nbsp;');
-      });
+    if (value == null || !String(value).trim()) {
+      return Object.hasOwn(required, key) ? missing(required[key]) : '&nbsp;';
     }
-
-    console.log('Successfully populated merge fields in template');
-    return mergedContent;
-  } catch (error) {
-    console.error('Error populating merge fields:', error, {
-      errorName: error.name,
-      errorStack: error.stack,
-      templateLength: templateContent?.length,
-      dataProvided: {
-        hasAgreement: !!data?.agreement,
-        hasProperty: !!data?.property,
-        hasRentee: !!data?.rentee,
-        hasUnit: !!data?.unit,
-        hasTerms: !!data?.terms
-      }
-    });
-
-    // Return original template with error message for debugging
-    return `<div style="color: red; padding: 10px; border: 1px solid red; margin: 10px 0;">
-      Error populating merge fields: ${error.message}
-    </div>
-    ${templateContent}`;
-  }
+    if (['propertyAddress', 'renteeAddress', 'renteePermanentAddress'].includes(key)) {return address(value);}
+    if (key === 'propertyAmenities') {return formatAmenities(value);}
+    return escapeText(value).replace(/\r?\n/g, '<br>');
+  });
 };

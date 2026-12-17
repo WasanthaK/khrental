@@ -4,6 +4,8 @@ import { toast } from 'react-hot-toast';
 import { platform as platformClient } from '../../services/platformClient';
 import AgreementFormUI from './AgreementFormUI';
 import SignatureForm from './SignatureForm.jsx';
+import AgreementDocument from './AgreementDocument.jsx';
+import { hasMissingAgreementFields } from '../../utils/documentUtils.js';
 import { AGREEMENT_STATUS } from '../../constants/agreementStatus';
 import { fetchAgreement as fetchAgreementRecord } from '../../services/agreementService';
 import {
@@ -110,14 +112,16 @@ const AgreementFormContainer = () => {
         // Retain the saved ID even if document preparation fails, so retry updates it.
         const normalizedDraft = storeAgreementState(savedDraft);
         const renderedText = [];
-        storeAgreementState(await generateAndAttachAgreementDocument({
+        const prepared = storeAgreementState(await generateAndAttachAgreementDocument({
           agreement: normalizedDraft,
           finalStatus: AGREEMENT_STATUS.REVIEW,
           onDocumentText: text => renderedText.push(text)
         }));
         setDocumentText(renderedText);
         setShowSignatureForm(true);
-        toast.success('Agreement saved and prepared. Review the document and recipients before sending.', { id: 'agreement-preparation' });
+        toast.success(hasMissingAgreementFields(prepared.processedContent)
+          ? 'Draft saved for review. Complete the highlighted details before sending.'
+          : 'Agreement saved and prepared. Review the document and recipients before sending.', { id: 'agreement-preparation' });
         return;
       }
 
@@ -228,6 +232,13 @@ const AgreementFormContainer = () => {
         </div>
       </div>
     );
+  }
+
+  // An incomplete review opens only the PDF. Do not mount signing controls
+  // or initiate a provider session until the owner has completed the draft.
+  if (showSignatureForm && hasMissingAgreementFields(agreement?.processedContent)) {
+    return <AgreementDocument title="Draft · Missing details" documentUrl={agreement.documenturl}
+      onClose={() => setShowSignatureForm(false)} />;
   }
 
   if (showSignatureForm) {

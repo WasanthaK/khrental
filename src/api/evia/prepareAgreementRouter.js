@@ -1,4 +1,5 @@
 import express from 'express';
+import { hasMissingAgreementFields } from '../../utils/documentUtils.js';
 import { authorizePermission } from '../platform/authorization.js';
 import { PERMISSIONS } from '../platform/permissionEngine.js';
 import { createEviaCallbackToken } from './webhook.js';
@@ -34,6 +35,9 @@ export function createEviaPreparationRouter({ requireApiSession, resolveTenantCo
       const { documentUrl, signatories, title, message } = req.body || {};
       if (agreement.status !== 'review' || agreement.eviasignreference || !documentUrl || agreement.documenturl !== documentUrl) {
         return res.status(409).json({ error: 'The agreement is no longer ready for signature preparation. Open it again to check its status.' });
+      }
+      if (hasMissingAgreementFields(agreement.processedcontent)) {
+        return res.status(409).json({ error: 'Complete the missing agreement details and prepare a new PDF before signing.' });
       }
       const accessToken = req.get('X-Evia-Access-Token');
       if (!accessToken?.trim()) {

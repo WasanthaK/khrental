@@ -23,3 +23,37 @@ export const alignedTextX = ({ alignment, margin, pageWidth, textWidth }) => {
   }
   return margin;
 };
+
+// Measure the embedded font. Long account references and URLs may have no
+// word boundaries, and newlines may come from multiple paragraphs in a cell.
+export function wrapCellText(text, maxWidth, measure) {
+  const lines = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = '';
+    for (const word of paragraph.trim().split(/\s+/)) {
+      const candidate = line ? line + ' ' + word : word;
+      if (measure(candidate) <= maxWidth) {
+        line = candidate;
+        continue;
+      }
+      if (line) {lines.push(line);}
+      line = '';
+      for (const char of word) {
+        if (line && measure(line + char) > maxWidth) {
+          lines.push(line);
+          line = '';
+        }
+        line += char;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+export function ordinalDay(value) {
+  const day = Number(value);
+  if (!Number.isInteger(day) || day < 1 || day > 31) {return null;}
+  const suffix = day >= 11 && day <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[day % 10] || 'th';
+  return day + suffix;
+}
