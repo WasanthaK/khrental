@@ -360,7 +360,6 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
       <style>{`
         .agreement-preview {
           overflow-wrap: anywhere;
-          font-family: Arial, sans-serif;
           line-height: 1.5;
           color: #333;
         }
