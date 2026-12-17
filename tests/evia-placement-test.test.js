@@ -197,3 +197,50 @@ test('two fixed eight-page samples use separate durable claims and no invitation
   assert.equal((await post(confirmation, 'platform', 'test-access', '/other')).status, 404);
   assert.equal(calls.length, 12);
 });
+
+test('only a terminal 504 before draft creation can resume the corrected upload once', async t => {
+  let attempts = 0;
+  const { calls, post, read, saved } = await setup(t, {
+    upload: () => ++attempts === 1 ? new Response(null, { status: 504 }) : Response.json({ documentToken: 'new-upload' })
+  });
+  const resume = (layout = '/after') => post({ confirm: 'resume-upload' }, 'platform', 'token', layout);
+  assert.equal((await resume()).status, 409);
+  assert.equal((await resume('/before')).status, 400);
+  assert.equal((await resume('')).status, 400);
+  assert.equal(calls.length, 0);
+  const first = await (await post({ confirm: 'placement-after' }, 'platform', 'token', '/after')).json();
+  assert.equal(first.request.state, 'skipped');
+  const key = [...saved.keys()][0];
+  const status = async () => (await read('platform', '/after')).json();
+  for (const changed of [{ state: 'started' }, { requestId }, { upload: { state: 'timeout' } },
+    { request: { state: 'unconfirmed' } }, { fields: [] }, { fields: first.fields.map(f => ({ ...f, signer: { state: 'confirmed' } })) }]) {
+    saved.set(key, { ...first, ...changed });
+    assert.equal((await status()).canResumeUpload, undefined);
+    assert.equal((await resume()).status, 409);
+  }
+  saved.set(key, first);
+  assert.equal((await status()).canResumeUpload, true);
+  assert.equal(calls.length, 1);
+  const responses = await Promise.all([resume(), resume()]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  const final = await status();
+  assert.equal(final.state, 'passed');
+  assert.equal(final.previousUpload.http, 504);
+  assert.equal(final.canResumeUpload, undefined);
+  assert.deepEqual(saved.get(key), first);
+  assert.equal((await resume()).status, 409);
+  assert.equal(calls.length, 7);
+  assert.equal(calls.filter(c => c.url.endsWith('?type=0')).length, 1);
+  assert.ok(calls.every(c => !c.url.endsWith('/send')));
+});
+
+test('a second upload timeout cannot be used to renew the one-time recovery', async t => {
+  const { calls, post, read } = await setup(t, { upload: () => new Response(null, { status: 504 }) });
+  const attempt = confirm => post({ confirm }, 'platform', 'token', '/after');
+  await attempt('placement-after');
+  await attempt('resume-upload');
+  assert.equal((await (await read('platform', '/after')).json()).canResumeUpload, undefined);
+  assert.equal((await attempt('resume-upload')).status, 409);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(c => c.url.endsWith('/document')));
+});
