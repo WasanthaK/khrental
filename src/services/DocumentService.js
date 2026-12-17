@@ -4,7 +4,7 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { platform as platformClient } from './platformClient';
 import { toast } from 'react-hot-toast';
 import { STORAGE_BUCKETS, BUCKET_FOLDERS } from './fileService';
-import { alignedTextX, readBlockTextAlignment, wrapCellText } from '../utils/documentFormatting';
+import { alignedTextX, readBlockTextAlignment, wrapCellText, agreementPrintLayout, startsPrintSection } from '../utils/documentFormatting';
 import { agreementAmount, draftCurrency } from '../utils/agreementCurrency.js';
 import { EVIA_SIGNATURE_ANCHORS } from '../utils/documentUtils';
 import { buildStorageUrl, downloadTenantFile, listTenantFiles, uploadTenantFile } from './storageApiService';
@@ -94,6 +94,7 @@ const parseHtmlContent = (html) => {
             text: runs.map((run) => run.text).join('').trim(),
             runs,
             level: level,
+            titleRule: node.nextElementSibling?.tagName === 'HR',
             alignment: readBlockTextAlignment(node)
           });
         }
@@ -440,16 +441,13 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
     // Create a new PDF document
     const pdfDoc = await PDFDocument.create();
 
-    // Embed standard fonts
-    const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const helveticaOblique = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
-    const helveticaBoldOblique = await pdfDoc.embedFont(StandardFonts.HelveticaBoldOblique);
-
-    // Add a page
-    let page = pdfDoc.addPage([612, 792]); // US Letter size
+    const { formal, pageSize, margin } = agreementPrintLayout(parsedContent);
+    const helveticaFont = await pdfDoc.embedFont(formal ? StandardFonts.TimesRoman : StandardFonts.Helvetica);
+    const helveticaBold = await pdfDoc.embedFont(formal ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold);
+    const helveticaOblique = await pdfDoc.embedFont(formal ? StandardFonts.TimesRomanItalic : StandardFonts.HelveticaOblique);
+    const helveticaBoldOblique = await pdfDoc.embedFont(formal ? StandardFonts.TimesRomanBoldItalic : StandardFonts.HelveticaBoldOblique);
+    let page = pdfDoc.addPage(pageSize);
     const { width, height } = page.getSize();
-    const margin = 50;
 
     // Starting position for content
     let y = height - margin;
@@ -463,153 +461,156 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
       content, local?.[0], agreement?.property?.name, agreement?.unit?.unitnumber, agreement?.unit?.name,
       agreement?.rentee?.name, ...parsedContent.map(item => item.text)
     ].join(' '));
-    const lineHeight = shaped ? 20 : 14;
-    const paragraphSpacing = 10;
-    const headingSpacing = 20;
+    const lineHeight = shaped ? 20 : formal ? 17 : 14;
+    const paragraphSpacing = formal ? 8 : 10;
+    const headingSpacing = formal ? 12 : 20;
 
-    // Add title
-    draw(page, local?.[0] || 'Rental Agreement', {
-      x: local ? (width - measure(helveticaBold, local[0], 20)) / 2 : width / 2 - 80,
-      y: y,
-      size: local ? 20 : 24,
-      font: helveticaBold
-    });
-    y -= 30;
+    // An authored title and preamble already identify a formal instrument.
+    if (!formal) {
+      // Add title
+      draw(page, local?.[0] || 'Rental Agreement', {
+        x: local ? (width - measure(helveticaBold, local[0], 20)) / 2 : width / 2 - 80,
+        y: y,
+        size: local ? 20 : 24,
+        font: helveticaBold
+      });
+      y -= 30;
 
-    // Add agreement ID
-    draw(page, `${local?.[1] || 'Agreement ID'}: ${agreementId}`, {
-      x: margin,
-      y: y,
-      size: 12,
-      font: helveticaBold
-    });
-    y -= lineHeight + 5;
-
-    // Add timestamp
-    draw(page, `${local?.[2] || 'Generated'}: ${local ? new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : new Date().toLocaleString()}`, {
-      x: margin,
-      y: y,
-      size: 10,
-      font: helveticaFont
-    });
-    y -= lineHeight + 10;
-
-    // Extract important agreement details if available
-    if (agreement) {
-      // Add essential agreement info box
-      const infoBoxY = y;
-      const infoBoxHeight = 100;
-
-      // Draw info box border
-      page.drawRectangle({
+      // Add agreement ID
+      draw(page, `${local?.[1] || 'Agreement ID'}: ${agreementId}`, {
         x: margin,
-        y: infoBoxY,
-        width: width - (margin * 2),
-        height: -infoBoxHeight,
-        borderColor: rgb(0.8, 0.8, 0.8),
-        borderWidth: 1
-      });
-
-      // Property & Unit info
-      draw(page, local?.[3] || 'Property:', {
-        x: margin + 10,
-        y: infoBoxY - 20,
-        size: 10,
+        y: y,
+        size: 12,
         font: helveticaBold
       });
+      y -= lineHeight + 5;
 
-      const propertyName = String(agreement.property?.name || 'N/A');
-      const unitName = String(agreement.unit?.unitnumber || agreement.unit?.name || '');
-
-      const propertyText = unitName ? `${propertyName}, ${local ? '' : 'Unit '}${unitName}` : propertyName;
-
-      draw(page, propertyText, {
-        x: margin + 120,
-        y: infoBoxY - 20,
+      // Add timestamp
+      draw(page, `${local?.[2] || 'Generated'}: ${local ? new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : new Date().toLocaleString()}`, {
+        x: margin,
+        y: y,
         size: 10,
         font: helveticaFont
       });
+      y -= lineHeight + 10;
 
-      // Tenant info
-      draw(page, local?.[4] || 'Tenant:', {
-        x: margin + 10,
-        y: infoBoxY - 40,
-        size: 10,
-        font: helveticaBold
-      });
+      // Extract important agreement details if available
+      if (agreement) {
+        // Add essential agreement info box
+        const infoBoxY = y;
+        const infoBoxHeight = 100;
 
-      draw(page, String(agreement.rentee?.name || 'N/A'), {
-        x: margin + 120,
-        y: infoBoxY - 40,
-        size: 10,
-        font: helveticaFont
-      });
+        // Draw info box border
+        page.drawRectangle({
+          x: margin,
+          y: infoBoxY,
+          width: width - (margin * 2),
+          height: -infoBoxHeight,
+          borderColor: rgb(0.8, 0.8, 0.8),
+          borderWidth: 1
+        });
 
-      // Date range
-      draw(page, local?.[5] || 'Period:', {
-        x: margin + 10,
-        y: infoBoxY - 60,
-        size: 10,
-        font: helveticaBold
-      });
+        // Property & Unit info
+        draw(page, local?.[3] || 'Property:', {
+          x: margin + 10,
+          y: infoBoxY - 20,
+          size: 10,
+          font: helveticaBold
+        });
 
-      const startDate = agreement.startdate ? new Date(agreement.startdate).toLocaleDateString() : 'N/A';
-      const endDate = agreement.enddate ? new Date(agreement.enddate).toLocaleDateString() : 'N/A';
+        const propertyName = String(agreement.property?.name || 'N/A');
+        const unitName = String(agreement.unit?.unitnumber || agreement.unit?.name || '');
 
-      draw(page, local ? [agreement.startdate, agreement.enddate].map(value => String(value || '-').slice(0, 10)).join(' – ') : `${startDate} to ${endDate}`, {
-        x: margin + 120,
-        y: infoBoxY - 60,
-        size: 10,
-        font: helveticaFont
-      });
+        const propertyText = unitName ? `${propertyName}, ${local ? '' : 'Unit '}${unitName}` : propertyName;
 
-      // Monthly Rent and Security Deposit - highlight these as they were missing
-      draw(page, local?.[6] || 'Monthly Rent:', {
-        x: margin + 10,
-        y: infoBoxY - 80,
-        size: 10,
-        font: helveticaBold
-      });
+        draw(page, propertyText, {
+          x: margin + 120,
+          y: infoBoxY - 20,
+          size: 10,
+          font: helveticaFont
+        });
 
-      const terms = typeof agreement.terms === 'string' ? JSON.parse(agreement.terms) : agreement.terms;
-      const editable = !agreement.status || ['draft', 'review'].includes(agreement.status);
-      const currency = draftCurrency(terms, editable ? agreement.property : null);
-      const displayAmount = value => {
-        const formatted = agreementAmount(value, currency);
-        return formatted?.amount || formatted?.figure || 'Not specified';
-      };
-      const monthlyRent = displayAmount(terms?.monthlyRent ?? agreement.rentamount);
+        // Tenant info
+        draw(page, local?.[4] || 'Tenant:', {
+          x: margin + 10,
+          y: infoBoxY - 40,
+          size: 10,
+          font: helveticaBold
+        });
 
-      draw(page, monthlyRent, {
-        x: margin + 120,
-        y: infoBoxY - 80,
-        size: 10,
-        font: helveticaBold,
-        color: rgb(0.2, 0.2, 0.8) // Blue for emphasis
-      });
+        draw(page, String(agreement.rentee?.name || 'N/A'), {
+          x: margin + 120,
+          y: infoBoxY - 40,
+          size: 10,
+          font: helveticaFont
+        });
 
-      // Security deposit on same line, but right side
-      draw(page, local?.[7] || 'Security Deposit:', {
-        x: width - margin - 200,
-        y: infoBoxY - 80,
-        size: 10,
-        font: helveticaBold
-      });
+        // Date range
+        draw(page, local?.[5] || 'Period:', {
+          x: margin + 10,
+          y: infoBoxY - 60,
+          size: 10,
+          font: helveticaBold
+        });
 
-      const securityDeposit = displayAmount(terms?.depositAmount ?? agreement.depositamount);
+        const startDate = agreement.startdate ? new Date(agreement.startdate).toLocaleDateString() : 'N/A';
+        const endDate = agreement.enddate ? new Date(agreement.enddate).toLocaleDateString() : 'N/A';
 
-      draw(page, securityDeposit, {
-        x: width - margin - 90,
-        y: infoBoxY - 80,
-        size: 10,
-        font: helveticaBold,
-        color: rgb(0.2, 0.2, 0.8) // Blue for emphasis
-      });
+        draw(page, local ? [agreement.startdate, agreement.enddate].map(value => String(value || '-').slice(0, 10)).join(' – ') : `${startDate} to ${endDate}`, {
+          x: margin + 120,
+          y: infoBoxY - 60,
+          size: 10,
+          font: helveticaFont
+        });
 
-      // Update y position after info box
-      y = infoBoxY - infoBoxHeight - (shaped ? 32 : 20);
-    } else {
-      y -= headingSpacing;
+        // Monthly Rent and Security Deposit - highlight these as they were missing
+        draw(page, local?.[6] || 'Monthly Rent:', {
+          x: margin + 10,
+          y: infoBoxY - 80,
+          size: 10,
+          font: helveticaBold
+        });
+
+        const terms = typeof agreement.terms === 'string' ? JSON.parse(agreement.terms) : agreement.terms;
+        const editable = !agreement.status || ['draft', 'review'].includes(agreement.status);
+        const currency = draftCurrency(terms, editable ? agreement.property : null);
+        const displayAmount = value => {
+          const formatted = agreementAmount(value, currency);
+          return formatted?.amount || formatted?.figure || 'Not specified';
+        };
+        const monthlyRent = displayAmount(terms?.monthlyRent ?? agreement.rentamount);
+
+        draw(page, monthlyRent, {
+          x: margin + 120,
+          y: infoBoxY - 80,
+          size: 10,
+          font: helveticaBold,
+          color: rgb(0.2, 0.2, 0.8) // Blue for emphasis
+        });
+
+        // Security deposit on same line, but right side
+        draw(page, local?.[7] || 'Security Deposit:', {
+          x: width - margin - 200,
+          y: infoBoxY - 80,
+          size: 10,
+          font: helveticaBold
+        });
+
+        const securityDeposit = displayAmount(terms?.depositAmount ?? agreement.depositamount);
+
+        draw(page, securityDeposit, {
+          x: width - margin - 90,
+          y: infoBoxY - 80,
+          size: 10,
+          font: helveticaBold,
+          color: rgb(0.2, 0.2, 0.8) // Blue for emphasis
+        });
+
+        // Update y position after info box
+        y = infoBoxY - infoBoxHeight - (shaped ? 32 : 20);
+      } else {
+        y -= headingSpacing;
+      }
     }
 
     const fontForRun = (run, fallbackBold = false) => {
@@ -634,7 +635,14 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
         const parts = String(run.text || '').split(/(\n|\s+)/);
         for (const part of parts) {
           if (!part) {continue;}
-          tokens.push({ ...run, text: part });
+          const widthOf = value => measure(fontForRun(run, fallbackBold), value, fontSize);
+          if (formal && part.trim() && widthOf(part) > maxWidth) {
+            for (const fragment of wrapCellText(part, maxWidth, widthOf)) {
+              tokens.push({ ...run, text: fragment });
+            }
+          } else {
+            tokens.push({ ...run, text: part });
+          }
         }
       }
 
@@ -676,9 +684,15 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
 
       if (current.length > 0 || lines.length === 0) {pushLine();}
 
+      const leading = shaped ? Math.max(lineHeight, fontSize * 1.6) : lineHeight;
+      const blockHeight = (lines.length - 1) * leading;
+      if (formal && blockHeight <= 7 * leading && y - blockHeight < margin) {
+        page = pdfDoc.addPage(pageSize);
+        y = height - margin;
+      }
       for (const line of lines) {
         if (y < margin) {
-          page = pdfDoc.addPage([612, 792]);
+          page = pdfDoc.addPage(pageSize);
           y = height - margin;
         }
 
@@ -710,7 +724,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
           x += token.width;
         }
 
-        y -= shaped ? Math.max(lineHeight, fontSize * 1.6) : lineHeight;
+        y -= leading;
       }
 
       y -= afterSpacing;
@@ -752,7 +766,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
 
           // Add a new page if we're near the bottom
           if (y < margin) {
-            page = pdfDoc.addPage([612, 792]);
+            page = pdfDoc.addPage(pageSize);
             y = height - margin;
           }
         }
@@ -775,16 +789,19 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
       const signatureMarker = isSignatureMarker(item);
       const nextItem = parsedContent.slice(index + 1).find(next => next.text?.trim() || next.type === 'table');
       const keepSignatureHeading = item.type === 'heading' && isSignatureMarker(nextItem);
-      const pair = shaped && signatureMarker && isSignatureMarker(nextItem);
-      if (y < margin + (pair ? 360 : signatureMarker || keepSignatureHeading ? signatureSpace + 80 : 100)) {
-        page = pdfDoc.addPage([612, 792]);
+      const pair = (shaped || formal) && signatureMarker && isSignatureMarker(nextItem);
+      const reserve = pair ? 360 : signatureMarker || keepSignatureHeading ? signatureSpace + 80
+        : formal && item.type === 'paragraph' ? 0 : 100;
+      if ((formal && startsPrintSection(item) && y < height - margin) || y < margin + reserve) {
+        page = pdfDoc.addPage(pageSize);
         y = height - margin;
       }
 
       if (signatureMarker) {y -= 20;}
 
       if (item.type === 'heading') {
-        const fontSize = item.level === 1 ? 18 : (item.level === 2 ? 16 : 14);
+        const fontSize = formal ? (item.level === 1 ? 17 : item.level === 2 ? 15 : 13)
+          : item.level === 1 ? 18 : (item.level === 2 ? 16 : 14);
         if (Array.isArray(item.runs) && item.runs.length > 0) {
           drawRichTextBlock(item.runs, {
             fontSize,
@@ -848,7 +865,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText, l
 
             // Add a new page if we're near the bottom
             if (y < margin) {
-              page = pdfDoc.addPage([612, 792]);
+              page = pdfDoc.addPage(pageSize);
               y = height - margin;
             }
           }
