@@ -2,6 +2,21 @@ export const agreementLanguages = ['English', 'Sinhala', 'Tamil', 'Malay', 'Span
 const locales = { Sinhala: 'si-LK', Tamil: 'ta-LK', Malay: 'ms-BN' };
 export const agreementLocale = language => Object.hasOwn(locales, language) ? locales[language] : null;
 
+// Some Chromium builds silently fall back to English for si-LK. Use
+// Gregorian month names consistently, including on clients with limited ICU.
+const monthNames = {
+  'si-LK': 'ජනවාරි පෙබරවාරි මාර්තු අප්‍රේල් මැයි ජූනි ජූලි අගෝස්තු සැප්තැම්බර් ඔක්තෝබර් නොවැම්බර් දෙසැම්බර්'.split(' '),
+  'ta-LK': 'ஜனவரி பெப்ரவரி மார்ச் ஏப்ரல் மே ஜூன் ஜூலை ஆகஸ்ட் செப்டெம்பர் ஒக்டோபர் நவம்பர் டிசம்பர்'.split(' '),
+  'ms-BN': 'Januari Februari Mac April Mei Jun Julai Ogos September Oktober November Disember'.split(' ')
+};
+export function agreementCalendarDate(date, locale, utc) {
+  if (!Object.hasOwn(monthNames, locale)) {return null;}
+  const year = utc ? date.getUTCFullYear() : date.getFullYear();
+  const month = monthNames[locale][utc ? date.getUTCMonth() : date.getMonth()];
+  const day = utc ? date.getUTCDate() : date.getDate();
+  return locale === 'si-LK' ? [year, month, day].join(' ') : [day, month, year].join(' ');
+}
+
 const ms = ['sifar','satu','dua','tiga','empat','lima','enam','tujuh','lapan','sembilan','sepuluh','sebelas'];
 function malay(n) {
   if (n < 12) {return ms[n];}

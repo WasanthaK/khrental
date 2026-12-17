@@ -1,4 +1,4 @@
-import { agreementLocale, translatedAmount } from './agreementLanguage.js';
+import { agreementCalendarDate, agreementLocale, translatedAmount } from './agreementLanguage.js';
 import { agreementAmount, draftCurrency } from './agreementCurrency.js';
 import { ordinalDay } from './documentFormatting.js';
 
@@ -36,7 +36,7 @@ export const formatDate = (date, locale = 'en-US') => {
       return date;
     }
 
-    return dateObj.toLocaleDateString(locale, {
+    return agreementCalendarDate(dateObj, locale, Boolean(calendarDate)) || dateObj.toLocaleDateString(locale, {
       ...(calendarDate ? { timeZone: 'UTC' } : {}),
       year: 'numeric',
       month: 'long',
@@ -219,6 +219,7 @@ export const populateMergeFields = async (templateContent, data) => {
   const tenantAddress = normalizeAddress(rentee.permanent_address);
   const address = value => formatAddress(escapeText(value));
   const locale = agreementLocale(data.language) || undefined;
+  const unitLabel = locale === 'si-LK' ? 'ඒකකය' : locale === 'ta-LK' ? 'அலகு' : 'Unit';
   const due = ordinalDay(terms.paymentDueDay);
   const fields = {
     startDate: formatDate(agreement.startDate, locale),
@@ -226,7 +227,7 @@ export const populateMergeFields = async (templateContent, data) => {
     currentDate: formatDate(agreement.currentDate || new Date(), locale),
     agreementId: agreement.agreementId || 'New Agreement',
     rentalPeriod: rentalPeriod(agreement.startDate, agreement.endDate, locale),
-    premises: [property.name, unit.unitnumber && 'Unit ' + unit.unitnumber, propertyAddress].filter(Boolean).join(', '),
+    premises: [property.name, unit.unitnumber && unitLabel + ' ' + unit.unitnumber, propertyAddress].filter(Boolean).join(', '),
     propertyName: property.name,
     propertyAddress,
     propertyType: property.propertytype,

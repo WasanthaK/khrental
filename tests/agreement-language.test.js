@@ -19,11 +19,25 @@ test('dates and monetary words use the chosen language while the contract or pro
     '{{monthlyRent}} | {{monthlyRentInWords}} | {{paymentDueOrdinal}} | {{startDate}}',
     {language, property: {country_code}, terms: {monthlyRent, currency, paymentDueDay: 5}, agreement: {startDate: '2027-02-01'}}
   );
-  assert.match(await render('Sinhala','LK','20000.05'), /LKR 20,000.05 \| ශ්‍රී ලංකා රුපියල් විසිදහස සහ ශත පහ \| 5 \| .*(පෙබරවාරි|නවම්)/);
-  assert.match(await render('Tamil','LK','1500.25'), /LKR 1,500.25 \| ஆயிரத்து ஐந்நூறு இலங்கை ரூபாய் மற்றும் இருபத்து ஐந்து சதம் \| 5 \| .*பிப்ரவரி/);
+  assert.match(await render('Sinhala','LK','20000.05'), /LKR 20,000.05 \| ශ්‍රී ලංකා රුපියල් විසිදහස සහ ශත පහ \| 5 \| 2027 පෙබරවාරි 1/);
+  assert.match(await render('Tamil','LK','1500.25'), /LKR 1,500.25 \| ஆயிரத்து ஐந்நூறு இலங்கை ரூபாய் மற்றும் இருபத்து ஐந்து சதம் \| 5 \| 1 பெப்ரவரி 2027/);
   assert.match(await render('Malay','BN','1112.01'), /BND 1,112.01 \| Seribu seratus dua belas dolar Brunei dan satu sen \| 5 \| 1 Februari 2027/);
   assert.match(await render('Malay','BN','1200','USD'), /^USD 1,200.00 \| .*US dollars/);
   assert.match(await render('English','LK','100'), /5th \| February 1, 2027/);
+});
+
+test('dates stay on the specified calendar day and unit labels follow the agreement', async () => {
+  for (const [language, label, period] of [
+    ['Sinhala', 'ඒකකය', '2028 පෙබරවාරි 29 – 2029 ජනවාරි 31'],
+    ['Tamil', 'அலகு', '29 பெப்ரவரி 2028 – 31 ஜனவரி 2029'],
+    ['Malay', 'Unit', '29 Februari 2028 – 31 Januari 2029']
+  ]) {
+    const result = await populateMergeFields('{{premises}} | {{rentalPeriod}}', {
+      language, property: {name: 'Example'}, unit: {unitnumber: '3B'},
+      agreement: {startDate: '2028-02-29T23:30:00Z', endDate: '2029-01-31'}
+    });
+    assert.equal(result, 'Example, ' + label + ' 3B | ' + period);
+  }
 });
 
 test('shaped PDF runs retain Unicode metadata and leave both signature markers searchable', async () => {
