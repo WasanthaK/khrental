@@ -93,7 +93,9 @@ export function agreementAmount(value, currency) {
     style: 'currency', currency, currencyDisplay: 'name', minimumFractionDigits: 0
   }).formatToParts(whole).find(part => part.type === 'currency')?.value || currency;
   const scales = currency === 'INR' ? indianScales : standardScales;
-  let words = numberWords(whole, scales) + ' ' + major;
+  // CLDR's Tongan paʻanga uses a modifier letter absent from the standard
+  // document fonts. Use a printable apostrophe in the generated name only.
+  let words = numberWords(whole, scales) + ' ' + major.replaceAll('\u02bb', '‘');
   if (units) {
     const names = cents.has(currency) ? ['cent', 'cents'] : subunits[currency];
     words += ' and ' + (names ? numberWords(units, scales) + ' ' + names[units === 1 ? 0 : 1] : fraction + '/' + 10 ** places);

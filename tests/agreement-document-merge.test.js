@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { agreementAmount, draftCurrency, propertyCurrency } from '../src/utils/agreementCurrency.js';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { agreementAmount, contractCurrencies, draftCurrency, propertyCurrency } from '../src/utils/agreementCurrency.js';
 import { wrapCellText } from '../src/utils/documentFormatting.js';
 import { agreementInputLabels, hasMissingAgreementFields, populateMergeFields } from '../src/utils/documentUtils.js';
 
@@ -139,4 +140,16 @@ test('table wrapping retains paragraph breaks, measured words and entire long re
   const lines = wrapCellText('WW aa\n123456789012\n\nEnd of clause', 5, measure);
   assert.deepEqual(lines,['WW','aa','12345','67890','12','','End','of','claus','e']);
   assert.ok(lines.every(line => measure(line) <= 5));
+});
+
+test('every selectable denomination and its singular and plural names fit the PDF font encoding', async () => {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const currency of contractCurrencies) {
+    for (const value of ['1', '20000']) {
+      const { amount, words } = agreementAmount(value, currency);
+      assert.ok(amount.startsWith(currency + ' '));
+      assert.doesNotThrow(() => font.encodeText(amount + ' ' + words), currency);
+    }
+  }
 });
