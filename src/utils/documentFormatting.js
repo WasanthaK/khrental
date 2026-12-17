@@ -60,3 +60,19 @@ export function ordinalDay(value) {
   const suffix = day >= 11 && day <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[day % 10] || 'th';
   return day + suffix;
 }
+
+// The editor preserves a centered H1 followed by a horizontal rule. Require
+// both so a title alone cannot suppress the usual agreement summary.
+export function agreementPrintLayout(pieces) {
+  const title = pieces[0];
+  if (title?.type === 'heading' && title.level === 1 && title.alignment === 'center'
+    && title.titleRule && title.text?.trim()) {
+    return { formal: true, pageSize: [595.28, 841.89], margin: 62 };
+  }
+  return { formal: false, pageSize: [612, 792], margin: 50 };
+}
+
+// In a formal template, centered second-level headings open a fresh folio.
+export function startsPrintSection(item) {
+  return item.type === 'heading' && item.level === 2 && item.alignment === 'center' && Boolean(item.text?.trim());
+}

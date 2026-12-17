@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   alignedTextX,
+  agreementPrintLayout,
+  startsPrintSection,
   normalizeTextAlignment
 } from '../src/utils/documentFormatting.js';
 
@@ -63,4 +65,20 @@ test('agreement PDF parser and renderer preserve inline rich-text runs and hard 
   assert.match(source, /helveticaBoldOblique/);
   assert.match(source, /token\.underline/);
   assert.match(source, /drawRichTextBlock\(item\.runs/);
+});
+
+test('only an authored, ruled opening title opts into formal A4 printing', () => {
+  const title = { type: 'heading', text: 'Synthetic title', level: 1, alignment: 'center', titleRule: true };
+  assert.deepEqual(agreementPrintLayout([title]), { formal: true, pageSize: [595.28, 841.89], margin: 62 });
+  for (const change of [{type:'paragraph'}, {titleRule:false}, {level:2}, {alignment:'left'}, {text:' '}]) {
+    assert.deepEqual(agreementPrintLayout([{ ...title, ...change }, title]),
+      { formal: false, pageSize: [612, 792], margin: 50 });
+  }
+  assert.equal(agreementPrintLayout([]).formal, false);
+  const section = { ...title, level: 2, titleRule: false };
+  assert.ok(startsPrintSection(section));
+  assert.ok(!startsPrintSection(title));
+  assert.ok(!startsPrintSection({ ...section, alignment: 'left' }));
+  assert.ok(!startsPrintSection({ ...section, level: 3 }));
+  assert.ok(!startsPrintSection({ ...section, text: '' }));
 });
