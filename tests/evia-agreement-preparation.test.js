@@ -160,3 +160,13 @@ test('a repeated signatory ID cannot authorize a second stamp or a send', async 
   assert.equal(calls.filter(c => c.path.endsWith('/stamps')).length, 1);
   assert.ok(calls.at(-1).path.endsWith('/signatories'));
 });
+
+test('a review with unanswered template fields stops before reading the PDF or reaching Evia', async t => {
+  const record = { ...saved, processedcontent: '<p><mark data-agreement-missing="true">[Enter landlord name]</mark></p>' };
+  const { calls, reads, post } = await fixture(t, undefined, { record });
+  const response = await post();
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /missing agreement details/);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(calls, []);
+});

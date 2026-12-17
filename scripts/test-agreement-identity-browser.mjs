@@ -10,7 +10,7 @@ const counts = { contexts: 0, saves: [], generated: 0, sent: 0, previews: 0 };
 const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';import {Toaster} from 'react-hot-toast';import Form from '/src/components/agreements/AgreementFormContainer.jsx';import 'bootstrap/dist/css/bootstrap.min.css';import '/src/index.css';createRoot(document.getElementById('root')).render(<BrowserRouter><Toaster/><Form/></BrowserRouter>);`;
 const modules = {
   platformClient: `export const platform={auth:{getTenantContext:async()=>{const r=await fetch('/api/context');return r.json();},getSession:async()=>({data:{session:{user:{id:'owner-global'}}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};`,
-  agreementService: `export const listTemplates=async()=>[{id:'template',name:'Fixture'},{id:'slow-template',name:'Delayed fixture'},{id:'latest-template',name:'Latest fixture'},{id:'failed-template',name:'Failed fixture'}];export const listProperties=async()=>[{id:'property',name:'House',propertytype:'house',rentalvalues:{rent:100,deposit:0}}];export const listPropertyUnits=async()=>[];export const fetchProperty=async()=>({id:'property',propertytype:'house',rentalvalues:{rent:100,deposit:0}});export const fetchPropertyUnit=async()=>null;export const getTemplate=async(id)=>{const r=await fetch('/api/template/'+id);if(!r.ok)throw Error('Synthetic template failure');return r.json();};export const fetchAgreement=async()=>null;`,
+  agreementService: `export const listTemplates=async()=>[{id:'template',name:'Fixture'},{id:'slow-template',name:'Delayed fixture'},{id:'latest-template',name:'Latest fixture'},{id:'failed-template',name:'Failed fixture'}];export const listProperties=async()=>[{id:'property',name:'House',propertytype:'house',country_code:'BN',rentalvalues:{rent:100,deposit:0}}];export const listPropertyUnits=async()=>[];export const fetchProperty=async()=>({id:'property',propertytype:'house',rentalvalues:{rent:100,deposit:0}});export const fetchPropertyUnit=async()=>null;export const getTemplate=async(id)=>{const r=await fetch('/api/template/'+id);if(!r.ok)throw Error('Synthetic template failure');return r.json();};export const fetchAgreement=async()=>null;`,
   appUserService: `export const fetchAppUser=async()=>{const r=await fetch('/fixture/tenant-profile');return r.json();};`,
   agreementWorkflowService: `const call=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};export const renderAgreementContent=async({templateContent})=>templateContent;export const saveAgreementForStatus=async(args)=>call('/api/save',args);export const generateAndAttachAgreementDocument=async({onDocumentText,...args})=>{const saved=await call('/api/prepare',args);for(const line of ['Tenant signs here:','Landlord signs here:'])onDocumentText(line);return saved;};export const updateAgreementCanonical=async(id,body)=>call('/api/update',{id,...body});`,
   eviaSignService: `export const getAuthorizationUrl=async()=>{throw Error('Unexpected real authentication')};export const handleAuthCallback=async()=>{};export const getEviaAgreementCallbackUrl=async()=>'/fixture-callback';export const sendDocumentForSignature=async(body)=>{const r=await fetch('/api/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return r.json();};`,
@@ -102,8 +102,8 @@ try {
     await page.goto(origin, { waitUntil: 'networkidle0' });
     await page.waitForFunction(() => document.body.innerText.includes('Membership Renter'));
     const fieldLabels=await page.$$eval('form label',labels=>labels.map(label=>({text:label.textContent.trim(),id:label.control?.id,disabled:label.control?.disabled})));
-    assert.equal(fieldLabels.length,11,'Every agreement field has an accessible label');
-    assert.equal(new Set(fieldLabels.map(label=>label.id)).size,11,'Labels target distinct form fields');
+    assert.equal(fieldLabels.length,12,'Every agreement field has an accessible label');
+    assert.equal(new Set(fieldLabels.map(label=>label.id)).size,12,'Labels target distinct form fields');
     for(const label of fieldLabels){
       assert.ok(label.id,'Visible field label is associated with its control: '+label.text);
       if(!label.disabled){
@@ -114,6 +114,8 @@ try {
     await click(page, 'Review and send');
     assert.equal(counts.contexts, 0, 'Invalid form cannot save or open signing');
     const selects = await page.$$('select'); await selects[0].select('template'); await selects[1].select('property'); await selects[3].select('renter-global');
+    assert.equal(await page.$eval('#agreement-currency', field => field.value), 'BND');
+    await page.select('#agreement-currency', 'USD');
     const dueDay = '#agreement-payment-due-day';
     assert.equal(await page.$eval(dueDay, input => input.value), '', 'Owner chooses the payment due day');
     await page.type(dueDay, '19');
@@ -204,6 +206,7 @@ try {
     await page.waitForFunction(() => location.pathname === '/dashboard/agreements');
     assert.equal(counts.sent, 1, 'Rapid duplicate submission sends only once');
     assert.equal(counts.generated, 2, 'Send does not regenerate reviewed document');
+    assert.equal(saved.terms.currency, 'USD', 'saved contract choice overrides the property default');
     assert.equal(saved.eviasignreference, 'fixture-request');
     assert.deepEqual(errors, []);
     await page.close();

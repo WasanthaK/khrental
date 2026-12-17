@@ -3,7 +3,8 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { platform as platformClient } from './platformClient';
 import { toast } from 'react-hot-toast';
 import { STORAGE_BUCKETS, BUCKET_FOLDERS } from './fileService';
-import { alignedTextX, readBlockTextAlignment } from '../utils/documentFormatting';
+import { alignedTextX, readBlockTextAlignment, wrapCellText } from '../utils/documentFormatting';
+import { agreementAmount, draftCurrency } from '../utils/agreementCurrency.js';
 import { EVIA_SIGNATURE_ANCHORS } from '../utils/documentUtils';
 import { buildStorageUrl, downloadTenantFile, listTenantFiles, uploadTenantFile } from './storageApiService';
 
@@ -155,7 +156,12 @@ const parseHtmlContent = (html) => {
               const isItalic = cell.querySelector('i, em') !== null;
 
               cells.push({
-                text: cell.textContent.trim(),
+                text: Array.from(cell.childNodes, child => {
+                  if (child.nodeType === Node.TEXT_NODE) {return child.textContent;}
+                  if (child.nodeName === 'BR') {return '\n';}
+                  const value = extractInlineRuns(child).map(run => run.text).join('');
+                  return child.nodeName === 'P' ? value + '\n' : value;
+                }).join('').trim(),
                 isHeader: cell.tagName.toLowerCase() === 'th',
                 isBold: isBold || cell.tagName.toLowerCase() === 'th',
                 isItalic: isItalic
@@ -407,7 +413,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       .from('agreements')
       .select(`
         *,
-        property:propertyid(name, address),
+        property:propertyid(name, address, country_code),
         unit:unitid(unitnumber, description, floor, bedrooms, bathrooms, rentalvalues),
         rentee:renteeid(name, email, national_id)
       `)
@@ -554,8 +560,14 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         font: helveticaBold
       });
 
-      // Ensure monthlyRent is a string
-      const monthlyRent = pdfCurrencyText(agreement.terms?.monthlyRent ?? 'Not specified');
+      const terms = typeof agreement.terms === 'string' ? JSON.parse(agreement.terms) : agreement.terms;
+      const editable = !agreement.status || ['draft', 'review'].includes(agreement.status);
+      const currency = draftCurrency(terms, editable ? agreement.property : null);
+      const displayAmount = value => {
+        const formatted = agreementAmount(value, currency);
+        return formatted?.amount || formatted?.figure || 'Not specified';
+      };
+      const monthlyRent = displayAmount(terms?.monthlyRent ?? agreement.rentamount);
 
       page.drawText(monthlyRent, {
         x: margin + 120,
@@ -573,8 +585,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         font: helveticaBold
       });
 
-      // Ensure securityDeposit is a string
-      const securityDeposit = pdfCurrencyText(agreement.terms?.depositAmount ?? 'Not specified');
+      const securityDeposit = displayAmount(terms?.depositAmount ?? agreement.depositamount);
 
       page.drawText(securityDeposit, {
         x: width - margin - 90,
@@ -844,109 +855,78 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
           y -= lineHeight + (paragraphSpacing / 2); // less spacing for list items
         }
       } else if (item.type === 'table') {
-        // Render table
-        const tableRows = item.rows;
-        if (tableRows.length > 0) {
-          // Calculate column widths based on the number of columns
-          const numCols = Math.max(...tableRows.map(row => row.length));
-          const colWidth = (width - margin * 2) / numCols;
-
-          // Calculate table height and check if it fits
-          const rowHeight = lineHeight * 2;
-          const tableHeight = tableRows.length * rowHeight;
-
-          if (y - tableHeight < margin) {
-            // Table won't fit, create a new page
-            page = pdfDoc.addPage([612, 792]);
-            y = height - margin;
-          }
-
-          // Starting position for the table
-          const tableX = margin;
-          let tableY = y;
-
-          // Draw table borders - outer rectangle
-          page.drawRectangle({
-            x: tableX,
-            y: tableY,
-            width: width - (margin * 2),
-            height: -tableHeight,  // Negative height to draw down from y
-            borderColor: rgb(0, 0, 0),
-            borderWidth: 1,
-            opacity: 0.8
-          });
-
-          // Draw each row
-          for (let i = 0; i < tableRows.length; i++) {
-            const row = tableRows[i];
-            const isHeader = i === 0 && row.some(cell => cell.isHeader);
-
-            // Draw row background for headers
-            if (isHeader) {
-              page.drawRectangle({
-                x: tableX,
-                y: tableY,
-                width: width - (margin * 2),
-                height: -rowHeight,
-                color: rgb(0.9, 0.9, 0.9)
-              });
-            }
-
-            // Draw row separator
-            if (i > 0) {
-              page.drawLine({
-                start: { x: tableX, y: tableY },
-                end: { x: tableX + width - (margin * 2), y: tableY },
-                thickness: 0.5,
-                color: rgb(0, 0, 0),
-                opacity: 0.5
-              });
-            }
-
-            // Process cells
-            let cellX = tableX;
-            for (let j = 0; j < row.length; j++) {
-              const cell = row[j];
-              const font = cell.isBold ? helveticaBold : helveticaFont;
-              const fontSize = 10;
-
-              // Draw cell separator (except for first column)
-              if (j > 0) {
-                page.drawLine({
-                  start: { x: cellX, y: tableY },
-                  end: { x: cellX, y: tableY - rowHeight },
-                  thickness: 0.5,
-                  color: rgb(0, 0, 0),
-                  opacity: 0.5
-                });
-              }
-
-              // Calculate text that fits in cell
-              const cellText = cell.text || '';
-              const maxChars = Math.floor(colWidth / (fontSize * 0.6));
-              const displayText = cellText.length > maxChars
-                ? cellText.substring(0, maxChars - 3) + '...' 
-                : cellText;
-
-              // Only the displayed portion of a table cell can contain a signature location.
-              onDocumentText?.(displayText);
-              page.drawText(displayText, {
-                x: cellX + 5,
-                y: tableY - rowHeight/2 + fontSize/2,
-                size: fontSize,
-                font: font
-              });
-
-              cellX += colWidth;
-            }
-
-            // Move to next row
-            tableY -= rowHeight;
-          }
-
-          // Update y position to after the table
-          y = tableY - 15;
+        const columns = Math.max(...item.rows.map(row => row.length));
+        const tableWidth = width - margin * 2;
+        const padding = 6;
+        const size = 10;
+        const leading = 13;
+        const widths = Array(columns).fill(tableWidth / columns);
+        if (columns === 2) {
+          // Leave the longer details column room on key/value tables.
+          const labelWidth = Math.max(...item.rows.map(row => helveticaBold.widthOfTextAtSize(
+            row[0].text.replace(/\s+/g, ' '), size
+          ))) + padding * 2 + 2;
+          widths[0] = Math.min(widths[0], Math.max(tableWidth * 0.32, labelWidth));
+          widths[1] = tableWidth - widths[0];
         }
+        const rows = item.rows.map(row => {
+          const cells = row.map((cell, i) => {
+            const font = fontForRun({ bold: cell.isBold, italic: cell.isItalic });
+            const lines = wrapCellText(cell.text, widths[i] - padding * 2 - 2,
+              text => font.widthOfTextAtSize(text, size));
+            return { lines, font };
+          });
+          return { cells, count: Math.max(...cells.map(cell => cell.lines.length)) };
+        });
+        const rowHeight = count => count * leading + padding * 2;
+        const header = item.rows[0].some(cell => cell.isHeader) ? rows[0] : null;
+        const drawRow = (row, offset, count) => {
+          const boxHeight = rowHeight(count);
+          let x = margin;
+          widths.forEach((cellWidth, i) => {
+            page.drawRectangle({
+              x, y: y - boxHeight, width: cellWidth, height: boxHeight,
+              borderColor: rgb(0.58, 0.62, 0.68), borderWidth: 0.5,
+              ...(row === header ? { color: rgb(0.93, 0.95, 0.97) } : {})
+            });
+            const cell = row.cells[i];
+            cell?.lines.slice(offset, offset + count).forEach((text, j) => {
+              if (!text) {return;}
+              onDocumentText?.(text);
+              page.drawText(text, { x: x + padding, y: y - padding - size - j * leading, size, font: cell.font });
+            });
+            x += cellWidth;
+          });
+          y -= boxHeight;
+        };
+        const fullHeight = height - margin * 2;
+        const repeatHeader = header && rowHeight(header.count) + rowHeight(1) <= fullHeight;
+        const newTablePage = (withHeader) => {
+          page = pdfDoc.addPage([width, height]);
+          y = height - margin;
+          if (withHeader && repeatHeader) {drawRow(header, 0, header.count);}
+        };
+        // Keep an ordinary table together when possible, otherwise paginate
+        // by whole rows. A single oversized row continues on subsequent pages.
+        const total = rows.reduce((sum, row) => sum + rowHeight(row.count), 0);
+        const firstPair = rowHeight(rows[0].count) + (header && rows[1] ? rowHeight(rows[1].count) : 0);
+        if ((total <= fullHeight ? total : Math.min(firstPair, fullHeight)) > y - margin) {
+          newTablePage(false);
+        }
+        for (const row of rows) {
+          const usable = fullHeight - (row !== header && repeatHeader ? rowHeight(header.count) : 0);
+          if (rowHeight(row.count) <= usable && rowHeight(row.count) > y - margin) {
+            newTablePage(row !== header);
+          }
+          let offset = 0;
+          while (offset < row.count) {
+            if (y - margin < rowHeight(1)) {newTablePage(row !== header);}
+            const count = Math.min(row.count - offset, Math.floor((y - margin - padding * 2) / leading));
+            drawRow(row, offset, count);
+            offset += count;
+          }
+        }
+        y -= 15;
       }
       if (signatureMarker) {y -= signatureSpace;}
     });

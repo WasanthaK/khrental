@@ -61,7 +61,7 @@ const normalizeTerms = (terms) => {
     endDate: parsed.endDate || parsed.enddate || null,
     paymentDueDay: firstNonEmpty(parsed.paymentDueDay, parsed.paymentdueday),
     noticePeriod: firstNonEmpty(parsed.noticePeriod, parsed.noticeperiod, '30'),
-    specialConditions: firstNonEmpty(parsed.specialConditions, parsed.additionalTerms, '')
+    specialConditions: parsed.additionalTerms ?? parsed.specialConditions ?? ''
   };
 };
 
@@ -180,6 +180,7 @@ export const buildAgreementMergeData = async (agreement = {}, related = {}) => {
       startDate: firstNonEmpty(terms.startDate, agreement.startdate, agreement.startDate, null),
       endDate: firstNonEmpty(terms.endDate, agreement.enddate, agreement.endDate, null),
       currentDate: new Date(),
+      status: agreement.status,
       agreementId: agreement.id || 'New Agreement'
     },
     property: property || {},
