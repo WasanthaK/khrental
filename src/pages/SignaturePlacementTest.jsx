@@ -7,11 +7,30 @@ const outcome = {
 };
 function describe(step) {
   const count = step.count === undefined ? '' : ' · ' + step.count + (step.count === 1 ? ' field' : ' fields');
-  return outcome[step.state] + (step.http ? ' · HTTP ' + step.http : '') + count;
+  const time = Number.isFinite(step.durationMs) ? ' · ' + (step.durationMs / 1000).toFixed(1) + ' s' : '';
+  return outcome[step.state] + (step.http ? ' · HTTP ' + step.http : '') + count + time;
 }
 
 export default function SignaturePlacementTest() {
   const { loading, isPlatformAdmin } = usePlatformAdminStatus();
+  if (loading) {return <p role="status" className="p-6">Checking access…</p>;}
+  if (!isPlatformAdmin) {return <p role="alert" className="p-6">Global Admin access required.</p>;}
+  return <section className="mx-auto max-w-3xl space-y-4 pt-3 sm:p-8" aria-labelledby="placement-title">
+    <header>
+      <p className="text-sm font-semibold text-teal-800">Global Admin · Evia Sign</p>
+      <h1 id="placement-title" className="mt-1 text-3xl font-semibold text-slate-950">Test signature placement</h1>
+      <p className="mt-3 text-slate-700">Each test creates one live Evia draft with a sample PDF and two fictitious signers.
+        No invitations are sent. Rental agreements stay unchanged.</p>
+      <p className="mt-2 text-sm text-slate-600">The two eight-page samples have the same text and signature locations on page 8.
+        Both use the V2 upload.</p>
+    </header>
+    <PlacementCase layout="before" title="Previous layout · 8 pages" action="Test previous layout" />
+    <PlacementCase layout="after" title="Corrected layout · 8 pages" action="Test corrected layout" />
+    <PlacementCase layout="" title="Original check · 1 page" action="Test signature placement" />
+  </section>;
+}
+
+function PlacementCase({ layout, title, action }) {
   const [report, setReport] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,15 +38,14 @@ export default function SignaturePlacementTest() {
   const submitting = useRef(false);
 
   useEffect(() => {
-    if (loading || !isPlatformAdmin) {return;}
     let current = true;
-    requestPlacementTest().then(data => {
+    requestPlacementTest({ layout }).then(data => {
       if (current) {setReport(data);}
     }).catch(() => {
       if (current) {setError('The test status is unavailable. Check the saved result before continuing.');}
     });
     return () => {current = false;};
-  }, [loading, isPlatformAdmin]);
+  }, [layout]);
 
   async function check(start) {
     if (submitting.current) {return;}
@@ -36,7 +54,7 @@ export default function SignaturePlacementTest() {
     setError('');
     setConnect(false);
     try {
-      setReport(await requestPlacementTest({ start }));
+      setReport(await requestPlacementTest({ start, layout }));
     } catch (cause) {
       if (cause.code === 'EVIA_AUTHENTICATION_REQUIRED') {
         setConnect(true);
@@ -56,26 +74,18 @@ export default function SignaturePlacementTest() {
     catch {setError('The Evia connection is unavailable. Check the integration settings.');}
   }
 
-  if (loading) {return <p role="status" className="p-6">Checking access…</p>;}
-  if (!isPlatformAdmin) {return <p role="alert" className="p-6">Global Admin access required.</p>;}
   const ready = report?.state === 'ready';
   const passed = report?.state === 'passed';
   const started = report?.state === 'started';
-  return <section className="mx-auto max-w-3xl space-y-4 pt-3 sm:p-8" aria-labelledby="placement-title">
-    <header>
-      <p className="text-sm font-semibold text-teal-800">Global Admin · Evia Sign</p>
-      <h1 id="placement-title" className="mt-1 text-3xl font-semibold text-slate-950">Test signature placement</h1>
-    </header>
-    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-6 text-slate-800">
-      <p>This test creates one live Evia draft with a sample PDF and two fictitious signers.
-        It sends no invitations and leaves rental agreements untouched.</p>
+  return <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-6 text-slate-800">
+      <h2 className="text-lg font-semibold">{title}</h2>
       {error && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">{error}</p>}
       {!report && !error && <p role="status">Checking the saved result…</p>}
       {connect && <button type="button" onClick={connectEvia} className="min-h-11 rounded-lg border border-teal-800 px-4 font-semibold text-teal-900">Connect to Evia Sign</button>}
       {ready && <div>
         <button type="button" onClick={() => check(true)} disabled={busy}
           className="min-h-11 rounded-lg bg-teal-900 px-3 py-2.5 sm:px-6 font-semibold text-white disabled:opacity-70">
-          {busy ? 'Testing both fields…' : 'Test signature placement'}
+          {busy ? 'Testing both fields…' : action}
         </button>
         {busy && <p role="status" className="mt-3 text-sm">This can take a few minutes. You can reopen this page to check the result.</p>}
       </div>}
@@ -98,6 +108,5 @@ export default function SignaturePlacementTest() {
       </>}
       {!ready && (started || error) && <button type="button" disabled={busy} onClick={() => check(false)}
         className="min-h-11 rounded-lg border border-slate-400 px-4 font-semibold text-slate-900">{busy ? 'Checking…' : 'Check saved result'}</button>}
-    </div>
-  </section>;
+    </div>;
 }

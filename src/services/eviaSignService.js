@@ -116,15 +116,17 @@ const getActiveEviaAccessToken = async ({ forceRefresh = false } = {}) => {
   }
 };
 
-export async function requestPlacementTest({ start = false } = {}) {
+export async function requestPlacementTest({ start = false, layout = '' } = {}) {
+  if (!['', 'before', 'after'].includes(layout)) {throw new Error('Unknown placement test.');}
+  const route = layout ? '/' + layout : '';
   const headers = buildRequestContextHeaders({ Accept: 'application/json' });
   if (start) {
     headers['X-Evia-Access-Token'] = await getActiveEviaAccessToken();
     headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch('/api/evia/admin/placement-test', {
+  const response = await fetch('/api/evia/admin/placement-test' + route, {
     redirect: 'error', cache: 'no-store', headers,
-    ...(start && { method: 'POST', body: JSON.stringify({ confirm: 'placement-only' }) })
+    ...(start && { method: 'POST', body: JSON.stringify({ confirm: layout ? 'placement-' + layout : 'placement-only' }) })
   });
   if (!response.ok) {throw new Error('Check the saved placement test result.');}
   return response.json();
