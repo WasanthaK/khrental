@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import express from 'express';
+import { PDFDocument, decodePDFRawStream } from 'pdf-lib';
 import { createPlacementTestRouter } from '../src/api/evia/placementTestRouter.js';
 
 const requestId = 'aaaaaaaa-1111-2222-3333-444444444444';
@@ -12,15 +13,16 @@ const confirmation = { confirm: 'placement-only' };
 
 async function setup(t, { firstStamp = ok, upload, storageError, duplicateSigner } = {}) {
   const calls = [];
-  let saved, signerIndex = 0, stampIndex = 0;
-  const store = {
-    read: () => saved ?? { state: 'ready' },
+  let signerIndex = 0, stampIndex = 0;
+  const saved = new Map();
+  const getStore = key => ({
+    read: () => saved.get(key) ?? { state: 'ready' },
     write: (report, claim) => {
       if (storageError) {throw new Error('storage unavailable');}
-      if (claim && saved) {throw Object.assign(new Error('already claimed'), { status: 412 });}
-      saved = structuredClone(report);
+      if (claim && saved.has(key)) {throw Object.assign(new Error('already claimed'), { status: 412 });}
+      saved.set(key, structuredClone(report));
     }
-  };
+  });
   const app = express();
   app.use(express.json());
   app.use('/test', createPlacementTestRouter({
@@ -29,12 +31,12 @@ async function setup(t, { firstStamp = ok, upload, storageError, duplicateSigner
       req.user = { role: req.get('Authorization') };
       next();
     },
-    checkAdmin: user => user.role === 'platform', getStore: () => store,
+    checkAdmin: user => user.role === 'platform', getStore,
     fetchImpl: async (url, init) => {
       calls.push({ url, ...init });
       if (url.endsWith('/document')) {return upload ? upload() : Response.json({ documentToken: 'upload-secret' });}
       if (url.endsWith('?type=0')) {return Response.json({ RequestId: requestId });}
-      if (url.endsWith('/signatories')) {return Response.json({ SignatoryId: signers[duplicateSigner ? 0 : signerIndex++] });}
+      if (url.endsWith('/signatories')) {return Response.json({ SignatoryId: signers[duplicateSigner ? 0 : (signerIndex++ % 2)] });}
       if (url.endsWith('/stamps')) {return stampIndex++ === 0 ? firstStamp() : ok();}
       throw new Error('Unexpected provider call');
     }
@@ -47,7 +49,7 @@ async function setup(t, { firstStamp = ok, upload, storageError, duplicateSigner
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: user, 'X-Evia-Access-Token': token },
     body: JSON.stringify(body)
   });
-  return { calls, post, read: (user = 'platform') => fetch(path, { headers: { Authorization: user } }) };
+  return { calls, post, saved, read: (user = 'platform', route = '') => fetch(path + route, { headers: { Authorization: user } }) };
 }
 
 test('the mounted test requires a session and platform authority and rejects caller-controlled inputs', async t => {
@@ -142,4 +144,56 @@ test('no upload without a durable claim and no draft after an uncertain upload',
   assert.equal(report.request.state, 'skipped');
   assert.equal((await post()).status, 409);
   assert.equal(calls.length, 1);
+});
+
+test('two fixed eight-page samples use separate durable claims and no invitations', async t => {
+  const { post, calls, read, saved } = await setup(t, { firstStamp: () => new Response(null, { status: 504 }) });
+  const originalKey = 'platform-internal/evia/placement-test-20261216.json';
+  saved.set(originalKey, { state: 'passed', requestId: 'original' });
+  const labels = ['For Landlord:', 'For Tenant:'];
+  const pages = [];
+  for (const layout of ['before', 'after']) {
+    const path = '/' + layout;
+    const confirm = 'placement-' + layout;
+    const sendTest = (body = { confirm }, user = 'platform') => post(body, user, 'test-access', path);
+    assert.equal((await sendTest(undefined, 'tenant-admin')).status, 403);
+    assert.equal((await sendTest(confirmation)).status, 400);
+    assert.equal((await sendTest({ confirm, send: true })).status, 400);
+    assert.equal((await sendTest({ confirm, file: 'other.pdf' })).status, 400);
+    assert.deepEqual(await (await read('platform', path)).json(), { state: 'ready' });
+    const offset = calls.length;
+    const responses = await Promise.all([sendTest(), sendTest()]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+    const report = await responses.find(r => r.ok).json();
+    assert.equal(report.state, layout === 'before' ? 'incomplete' : 'passed');
+    assert.deepEqual(await (await read('platform', path)).json(), report);
+    assert.equal((await sendTest()).status, 409);
+    const ops = calls.slice(offset);
+    assert.deepEqual(ops.map(c => new URL(c.url).pathname.split('/').at(-1)),
+      ['document', 'requests', 'signatories', 'stamps', 'signatories', 'stamps']);
+    assert.ok(ops[0].url.endsWith('/thumbs/api/v2/requests/document'));
+    assert.equal(JSON.parse(ops[1].body).CallbackUrl, undefined);
+    const file = ops[0].body.get('File');
+    const doc = await PDFDocument.load(await file.arrayBuffer());
+    assert.equal(doc.getPageCount(), 8);
+    const text = doc.getPages().map(page => page.node.Contents().asArray().flatMap(ref => {
+      const stream = Buffer.from(decodePDFRawStream(doc.context.lookup(ref)).decode()).toString('latin1');
+      return [...stream.matchAll(/<([0-9a-f]+)> Tj/gi)].map(m => Buffer.from(m[1], 'hex').toString('latin1'));
+    }));
+    pages.push(text.map(lines => lines.join('')));
+    assert.match(pages.at(-1)[0], /TEST ONLY - synthetic agreement/);
+    for (const [index, label] of labels.entries()) {
+      assert.match(JSON.parse(ops[2 + 2 * index].body).Email, /^quixo-placement-(one|two)@example\.com$/);
+      assert.deepEqual(JSON.parse(ops[3 + 2 * index].body), { Identifier: label, Type: 'signature' });
+      assert.equal(report.fields[index].marker, label);
+      assert.ok(Number.isFinite(report.fields[index].placement.durationMs));
+      assert.equal(text[7].join('').split(label).length, 2);
+      assert.equal(text[7].includes(label), layout === 'after');
+    }
+  }
+  assert.deepEqual(pages[0], pages[1]);
+  assert.equal(saved.size, 3);
+  assert.deepEqual(await (await read()).json(), { state: 'passed', requestId: 'original' });
+  assert.equal((await post(confirmation, 'platform', 'test-access', '/other')).status, 404);
+  assert.equal(calls.length, 12);
 });
