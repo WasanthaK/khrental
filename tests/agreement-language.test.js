@@ -75,3 +75,25 @@ test('shaped PDF runs retain Unicode metadata and leave both signature markers s
     await browser.close();
   }
 });
+
+test('the agreement preview keeps both local script fonts in normal and bold text', async () => {
+  const shared = readFileSync('src/index.css', 'utf8').split('\n')
+    .filter(line => line.includes('.agreement-preview')).join('\n');
+  const form = readFileSync('src/components/agreements/AgreementFormUI.jsx', 'utf8');
+  const preview = form.match(/\.agreement-preview\s*\{[^}]+\}/)?.[0];
+  assert.ok(preview);
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 800 });
+    await page.setContent('<style>' + shared + '</style><style>' + preview + '</style>' +
+      '<div class="agreement-preview"><p>மாதிரி <strong>ආදර්ශය</strong></p></div>');
+    const families = await page.$$eval('p, strong', nodes => nodes.map(node => getComputedStyle(node).fontFamily));
+    assert.equal(families.length, 2);
+    for (const family of families) {
+      assert.match(family, /^QuixoSinhala, QuixoTamil,/);
+    }
+  } finally {
+    await browser.close();
+  }
+});
