@@ -365,6 +365,8 @@ const AgreementFormUI = ({ initialData, onSubmit, onCancel, readOnly = false }) 
           color: #333;
         }
         .agreement-preview table {
+          display: table;
+          white-space: normal;
           width: 100%;
           border-collapse: collapse;
           margin-bottom: 1rem;
