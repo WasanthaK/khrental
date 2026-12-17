@@ -8,6 +8,7 @@ export const prepareRentalAgreementSignatories = (signatories) => {
   }
   const identifiers = new Set();
   const emails = new Set();
+  const markers = new Set();
   const submitted = signatories.map(person => {
     const name = nonempty(person?.name);
     const email = nonempty(person?.email).toLowerCase();
@@ -19,6 +20,11 @@ export const prepareRentalAgreementSignatories = (signatories) => {
     if (identifiers.has(identifier) || emails.has(email)) {
       throw new Error('Signatory identifiers and email addresses must be distinct.');
     }
+    const markerKey = textMarker.trim().toLowerCase();
+    if (markers.has(markerKey)) {
+      throw new Error('Choose a different signature location for each signer.');
+    }
+    markers.add(markerKey);
     identifiers.add(identifier);
     emails.add(email);
     return { name, email, identifier, textMarker };

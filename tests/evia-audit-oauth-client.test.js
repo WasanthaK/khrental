@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { uploadV2Document } from '../src/services/eviaV2SigningService.js';
 import { readFileSync } from 'node:fs';
 
 // Exercise the real browser service. Evia belongs to Quixo; browser provider
@@ -122,10 +123,12 @@ test('signing reads the prepared agreement with its Quixo workspace session', as
   const requestHeaders = { Authorization: 'Bearer fixture-quixo', 'x-tenant-id': 'selected' };
   const downloads = [], uploads = [];
   const context = vm.createContext({
-    URL, Blob, FormData, ENV: {}, getApiBaseUrl: () => origin, window: { location: { origin } },
+    URL, Blob, FormData, uploadV2Document, ENV: {}, getApiBaseUrl: () => origin, window: { location: { origin } },
     buildRequestContextHeaders: () => requestHeaders,
     fetch: async (url, options = {}) => {
       if (options.method === 'POST') {
+        assert.equal(url, 'https://evia.enadocapp.com/_apis/sign/thumbs/api/v2/requests/document');
+        assert.equal(options.redirect, 'error');
         uploads.push(options);
         return json({ documentToken: 'uploaded-document' });
       }
@@ -171,8 +174,7 @@ test('owner browser posts field preparation to Quixo and only sends after its po
       sendPreparedV2SignatureRequest: async ({ requestId }) => { sent.push(requestId); return { success: true }; },
       fetch: async (url, options = {}) => {
         requests.push(url);
-        if (url === origin + params.documentUrl) {return new Response(new Blob(['fixture']));}
-        if (url.endsWith('/Requests/document')) {return json({ documentToken: 'document-fixture' });}
+        assert.equal(Object.hasOwn(JSON.parse(options.body), 'documentToken'), false);
         assert.equal(url, '/api/evia/agreements/' + agreementId + '/prepare-signatures');
         assert.equal(options.headers.Authorization, 'Bearer quixo-fixture');
         assert.equal(options.headers['X-Evia-Access-Token'], 'evia-fixture');
@@ -184,7 +186,7 @@ test('owner browser posts field preparation to Quixo and only sends after its po
     const result = await send(params);
     assert.equal(result.success, ok);
     if (!ok) {assert.match(result.error, /504/);}
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 1);
     assert.deepEqual(sent, ok ? ['prepared'] : []);
   }
 });

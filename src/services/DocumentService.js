@@ -616,7 +616,6 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         }
       }
 
-      onDocumentText?.(tokens.map(token => token.text).join(''));
       const lines = [];
       let current = [];
       let currentWidth = 0;
@@ -640,7 +639,16 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
           pushLine();
         }
 
-        current.push({ ...token, font, width: tokenWidth });
+        // Wrap by word but write each continuous style as one PDF text object.
+        // Word-by-word draws split even a single signature label into several
+        // independently positioned fragments and allocate a font alias per word.
+        const previous = current.at(-1);
+        if (previous && previous.font === font && Boolean(previous.underline) === Boolean(token.underline)) {
+          previous.text += token.text;
+          previous.width += tokenWidth;
+        } else {
+          current.push({ ...token, font, width: tokenWidth });
+        }
         currentWidth += tokenWidth;
       }
 
@@ -659,6 +667,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
           textWidth: line.width
         });
 
+        onDocumentText?.(line.tokens.map(token => token.text).join(''));
         for (const token of line.tokens) {
           page.drawText(token.text, {
             x,
@@ -687,10 +696,10 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
     // Helper function to add text with wrapping
     const addWrappedText = (text, fontSize, isHeading = false, alignment = 'left') => {
-      onDocumentText?.(String(text));
       const font = isHeading ? helveticaBold : helveticaFont;
       const maxWidth = width - (margin * 2);
       const drawLine = (value) => {
+        onDocumentText?.(value);
         const lineWidth = font.widthOfTextAtSize(value, fontSize);
         page.drawText(value, {
           x: alignedTextX({ alignment, margin, pageWidth: width, textWidth: lineWidth }),
@@ -790,7 +799,6 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         const maxWidth = width - (indentation + 20) - margin;
         // Ensure text is a string
         const itemText = String(item.text || '');
-        onDocumentText?.(itemText);
         const words = itemText.split(' ');
         let currentLine = '';
         let firstLine = true;
@@ -803,6 +811,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
             currentLine = potentialLine;
           } else {
             // Draw current line and start a new one
+            onDocumentText?.(currentLine);
             page.drawText(currentLine, {
               x: firstLine ? indentation : indentation + 10,
               y: y,
@@ -824,6 +833,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
         // Draw remaining text
         if (currentLine) {
+          onDocumentText?.(currentLine);
           page.drawText(currentLine, {
             x: firstLine ? indentation : indentation + 10,
             y: y,

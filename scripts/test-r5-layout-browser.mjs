@@ -5,13 +5,15 @@ import express from 'express';
 import { createServer, transformWithEsbuild } from 'vite';
 import react from '@vitejs/plugin-react';
 import puppeteer from 'puppeteer';
+import { PDFDocument, decodePDFRawStream } from 'pdf-lib';
 const output='r5-browser-proof';
 const model={agreement:{id:'fixture',status:'signed',signature_status:'completed',propertyid:'property'},rentee:{name:'Demo renter'},property:{name:'Demo home'},readiness:{requiredDeposit:125000,securityDepositReceived:125000,checks:{tenantAssigned:true,propertyAssigned:true,accountAccepted:true,membershipActive:true,agreementSigned:true,securityDepositSatisfied:true,moveInChecklistComplete:false},canActivate:false,blockingReasons:['Move-in checklist is not complete.']},checklist:{id:'empty',status:'completed',items:[]},deposit:{confirmationAdvance:0,transactions:[{id:'test',transaction_type:'security_deposit',amount:125000,status:'received',payment_method:'SIMULATED TEST',payment_reference:'SIMULATED-R5-01',received_at:'2026-11-05',notes:'Demo test only; no funds received.'}]}};
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter,Routes,Route} from 'react-router-dom';import {PDFPage} from 'pdf-lib';import {generateAndAttachAgreementDocument} from '/src/services/agreementWorkflowService.js';import Onboarding from '/src/pages/TenancyOnboarding.jsx';import Exit from '/src/pages/TenancyExit.jsx';import AgreementDocument from '/src/components/agreements/AgreementDocument.jsx';import {recoverEviaAuditTrail} from '/src/services/eviaSignService.js';import '/src/index.css';
 window._env_={...window._env_,VITE_API_ENDPOINT:window.location.origin};
 window.draws=[];const original=PDFPage.prototype.drawText;PDFPage.prototype.drawText=function(text,options){window.draws.push({page:this.ref.toString(),text,x:options.x,y:options.y});return original.call(this,text,options);};
-const terms=Array.from({length:65},(_,i)=>'<p>Clause '+(i+1)+': This representative demo agreement reserves the home for the stated term. The parties retain their contract and deposit records. No signature or payment is represented by this fixture.</p>').join('');
-const signatureSection=new URLSearchParams(location.search).has('customSignatureLabels')
+const placement=new URLSearchParams(location.search).has('placement');
+const terms=Array.from({length:placement ? 78 : 65},(_,i)=>'<p>Clause '+(i+1)+': This representative demo agreement reserves the home for the stated term. The parties retain their contract and deposit records. No signature or payment is represented by this fixture.</p>').join('');
+const signatureSection=placement ? '<p>For Landlord:</p><p>For Tenant:</p>' : new URLSearchParams(location.search).has('customSignatureLabels')
   ? '<p><strong>signature on behalf of Landloard:</strong></p><p>signature on behalf of <b>Rentee:</b></p>'
   : '<h2>TENANT SIGNATURE</h2><p>For Tenant: ____________________________</p><h2>LANDLORD SIGNATURE</h2><p>For Landlord: ____________________________</p><p>Closing text: each party keeps a copy of this agreement.</p>';
 window.fixtureTemplate='<h1>Representative rental agreement</h1><p>Monthly rent: ₹25,000</p><table><tr><td>Deposit (&#x20b9;)</td></tr></table>'+terms+signatureSection;
@@ -104,6 +106,23 @@ try {
   const result=await page.evaluate(()=>window.proof);
   assert.ok(result?.pdf,'actual renderer produced PDF');
   assertAgreementLayout(result);
+  // Joining fragments at the same y coordinate can conceal an unsearchable
+  // label. Check the actual PDF operators for the two stand-alone labels.
+  const placementPage = await browser.newPage();
+  await placementPage.goto(origin + '/dashboard/agreements/fixture/onboarding?placement');
+  const placement = await placementPage.evaluate(() => window.proof);
+  await placementPage.close();
+  const doc = await PDFDocument.load(Buffer.from(placement.pdf, 'base64'));
+  assert.equal(doc.getPageCount(), 8);
+  const operands = doc.getPages().map(p => p.node.Contents().asArray().flatMap(ref => {
+    const stream = Buffer.from(decodePDFRawStream(doc.context.lookup(ref)).decode()).toString('latin1');
+    return [...stream.matchAll(/<([0-9a-f]+)> Tj/gi)].map(m => Buffer.from(m[1], 'hex').toString('latin1'));
+  }));
+  for (const label of ['For Landlord:', 'For Tenant:']) {
+    assert.deepEqual(operands.flat().filter(text => text.includes(label)), [label]);
+    assert.ok(operands[7].includes(label), 'complete label on the last page');
+    assert.equal(placement.documentText.filter(text => text.includes(label)).length, 1);
+  }
   const customPage=await browser.newPage();
   await customPage.goto(`${origin}/dashboard/agreements/fixture/onboarding?customSignatureLabels`);
   const custom=await customPage.evaluate(()=>window.proof);
