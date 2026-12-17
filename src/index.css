@@ -389,3 +389,10 @@
   opacity: 1 !important;
   z-index: 20;
 }
+
+/* Agreement fonts are served locally so no contract content goes to a font service. */
+@font-face {font-family: QuixoSinhala; src: url('/fonts/NotoSansSinhala-Regular.ttf') format('truetype'); unicode-range: U+0D80-0DFF; font-display: swap;}
+@font-face {font-family: QuixoSinhala; src: url('/fonts/NotoSansSinhala-Bold.ttf') format('truetype'); unicode-range: U+0D80-0DFF; font-weight: 700; font-display: swap;}
+@font-face {font-family: QuixoTamil; src: url('/fonts/NotoSansTamil-Regular.ttf') format('truetype'); unicode-range: U+0B80-0BFF; font-display: swap;}
+@font-face {font-family: QuixoTamil; src: url('/fonts/NotoSansTamil-Bold.ttf') format('truetype'); unicode-range: U+0B80-0BFF; font-weight: 700; font-display: swap;}
+.ProseMirror, .agreement-preview, [id^="agreement-input-"] {font-family: QuixoSinhala, QuixoTamil, Arial, sans-serif;}

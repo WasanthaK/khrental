@@ -1,3 +1,4 @@
+import { agreementLocale, translatedAmount } from './agreementLanguage.js';
 import { agreementAmount, draftCurrency } from './agreementCurrency.js';
 import { ordinalDay } from './documentFormatting.js';
 
@@ -22,7 +23,7 @@ export const templateField = (field) => {
  * @param {string|Date} date - Date to format
  * @returns {string} - Formatted date string
  */
-export const formatDate = (date) => {
+export const formatDate = (date, locale = 'en-US') => {
   if (!date) { return ''; }
 
   try {
@@ -35,7 +36,7 @@ export const formatDate = (date) => {
       return date;
     }
 
-    return dateObj.toLocaleDateString('en-US', {
+    return dateObj.toLocaleDateString(locale, {
       ...(calendarDate ? { timeZone: 'UTC' } : {}),
       year: 'numeric',
       month: 'long',
@@ -175,7 +176,7 @@ export const EVIA_SIGNATURE_ANCHORS = Object.freeze({
   tenant: 'For Tenant:'
 });
 
-const inputPattern = /{{input:([A-Za-z0-9][A-Za-z0-9 ()/,.?'’-]{0,99})}}/g;
+const inputPattern = /\{\{input:([\p{L}\p{N}](?:[\p{L}\p{N}\p{M}\u200C ()/,.?'’-]|\u200D){0,179})\}\}/gu;
 
 export const agreementInputLabels = content => [
   ...new Set(Array.from(String(content || '').matchAll(inputPattern), match => match[1].trim()))
@@ -188,11 +189,12 @@ const escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replace
 
 const missing = label => '<mark data-agreement-missing="true">[Enter ' + escapeText(label) + ']</mark>';
 
-function rentalPeriod(start, end) {
+function rentalPeriod(start, end, locale) {
   if (!start || !end) {return null;}
   const from = new Date(start);
   const to = new Date(end);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {return null;}
+  if (locale) {return formatDate(start, locale) + ' – ' + formatDate(end, locale);}
   const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
   const exactMonths = months > 0 && from.getUTCDate() === to.getUTCDate();
   // For partial months, retain the exact dates without rounding the term.
@@ -216,12 +218,14 @@ export const populateMergeFields = async (templateContent, data) => {
   const propertyAddress = normalizeAddress(property.address);
   const tenantAddress = normalizeAddress(rentee.permanent_address);
   const address = value => formatAddress(escapeText(value));
+  const locale = agreementLocale(data.language) || undefined;
+  const due = ordinalDay(terms.paymentDueDay);
   const fields = {
-    startDate: formatDate(agreement.startDate),
-    endDate: formatDate(agreement.endDate),
-    currentDate: formatDate(agreement.currentDate || new Date()),
+    startDate: formatDate(agreement.startDate, locale),
+    endDate: formatDate(agreement.endDate, locale),
+    currentDate: formatDate(agreement.currentDate || new Date(), locale),
     agreementId: agreement.agreementId || 'New Agreement',
-    rentalPeriod: rentalPeriod(agreement.startDate, agreement.endDate),
+    rentalPeriod: rentalPeriod(agreement.startDate, agreement.endDate, locale),
     premises: [property.name, unit.unitnumber && 'Unit ' + unit.unitnumber, propertyAddress].filter(Boolean).join(', '),
     propertyName: property.name,
     propertyAddress,
@@ -242,10 +246,10 @@ export const populateMergeFields = async (templateContent, data) => {
     currency,
     monthlyRent: rent?.amount,
     depositAmount: deposit?.amount,
-    monthlyRentInWords: rent?.words,
-    depositAmountInWords: deposit?.words,
+    monthlyRentInWords: translatedAmount(rent, currency, data.language),
+    depositAmountInWords: translatedAmount(deposit, currency, data.language),
     paymentDueDay: terms.paymentDueDay,
-    paymentDueOrdinal: ordinalDay(terms.paymentDueDay),
+    paymentDueOrdinal: locale && due ? Number(terms.paymentDueDay) : due,
     noticePeriod: terms.noticePeriod,
     specialConditions: terms.additionalTerms ?? terms.specialConditions,
     additionalTerms: terms.additionalTerms ?? terms.specialConditions,

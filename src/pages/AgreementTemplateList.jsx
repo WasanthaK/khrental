@@ -1,3 +1,4 @@
+import { agreementLanguages } from '../utils/agreementLanguage.js';
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { formatDate } from '../utils/helpers';
@@ -65,13 +66,7 @@ const AgreementTemplateList = () => {
       template.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       template.content?.toLowerCase().includes(searchTerm.toLowerCase());
     
-    if (filter === 'all') {return matchesSearch;}
-    
-    // Add more filters as needed
-    if (filter === 'english') {return matchesSearch && template.language === 'English';}
-    if (filter === 'sinhala') {return matchesSearch && template.language === 'Sinhala';}
-    
-    return matchesSearch;
+    return matchesSearch && (filter === 'all' || template.language === filter);
   });
 
   const handleDeleteClick = (template) => {
@@ -189,8 +184,7 @@ const AgreementTemplateList = () => {
               onChange={(e) => setFilter(e.target.value)}
             >
               <option value="all">All Templates</option>
-              <option value="english">English</option>
-              <option value="sinhala">Sinhala</option>
+              {agreementLanguages.map(language => <option key={language} value={language}>{language}</option>)}
             </select>
           </div>
         </div>

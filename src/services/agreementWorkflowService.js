@@ -197,13 +197,13 @@ export const buildAgreementMergeData = async (agreement = {}, related = {}) => {
   };
 };
 
-export const renderAgreementContent = async ({ templateContent, agreement, related = {} }) => {
+export const renderAgreementContent = async ({ templateContent, agreement, related = {}, language }) => {
   if (!templateContent) {
     throw new Error('Agreement template content is required.');
   }
 
   const mergeData = await buildAgreementMergeData(agreement, related);
-  return populateMergeFields(templateContent, mergeData);
+  return populateMergeFields(templateContent, { ...mergeData, language });
 };
 
 const buildAgreementPersistencePayload = ({ formData, status, existingId = null }) => {
@@ -278,13 +278,14 @@ export const generateAndAttachAgreementDocument = async ({
   }
 
   const renderedContent = await renderAgreementContent({
+    language: template.language,
     templateContent: parseObject(agreement.terms).rentalOfferEnquiry ? agreement.content : template.content,
     agreement,
     related
   });
 
   const mergedContent=renderedContent+rentalOfferSchedule(agreement);
-  const documentUrl = await saveMergedDocument(mergedContent, agreement.id, onDocumentText);
+  const documentUrl = await saveMergedDocument(mergedContent, agreement.id, onDocumentText, template.language);
   if (!documentUrl) {
     throw new Error('Agreement document could not be saved to storage.');
   }

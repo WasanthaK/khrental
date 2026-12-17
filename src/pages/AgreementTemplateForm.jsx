@@ -1,3 +1,4 @@
+import { agreementLanguages } from '../utils/agreementLanguage.js';
 import { contractCurrencies } from '../utils/agreementCurrency.js';
 import { populateMergeFields } from '../utils/documentUtils.js';
 import {sanitizeHtml} from '../utils/sanitizeHtml.js';
@@ -203,6 +204,7 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
       }
       setLoading(true);
       const preview = await populateMergeFields(formData.content, {
+        language: formData.language,
         agreement: { startDate: '2026-01-01', endDate: '2027-01-01', agreementId: 'AGR-001' },
         property: {
           name: 'Sunset Apartments', address: '123 Main Street, Central District',
@@ -391,9 +393,7 @@ const AgreementTemplateForm = ({ readOnly = false }) => {
                         className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
                         required
                       >
-                        <option value="English">English</option>
-                        <option value="Spanish">Spanish</option>
-                        <option value="French">French</option>
+                        {agreementLanguages.map(language => <option key={language} value={language}>{language}</option>)}
                       </select>
                     </div>
                   </div>

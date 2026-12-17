@@ -38,7 +38,10 @@ export function wrapCellText(text, maxWidth, measure) {
       }
       if (line) {lines.push(line);}
       line = '';
-      for (const char of word) {
+      const parts = typeof Intl.Segmenter === 'function'
+        ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word), item => item.segment)
+        : Array.from(word);
+      for (const char of parts) {
         if (line && measure(line + char) > maxWidth) {
           lines.push(line);
           line = '';

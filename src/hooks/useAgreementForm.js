@@ -92,6 +92,7 @@ export const useAgreementForm = (initialData = null) => {
   const [properties, setProperties] = useState([]);
   const [propertyUnits, setPropertyUnits] = useState([]);
   const [rentees, setRentees] = useState([]);
+  const [templateLanguage, setTemplateLanguage] = useState('English');
   const [templateContent, setTemplateContent] = useState('');
   const [processedContent, setProcessedContent] = useState('');
   const [loadedTemplateId, setLoadedTemplateId] = useState(null);
@@ -147,6 +148,7 @@ export const useAgreementForm = (initialData = null) => {
         if (selectedTemplateId) {
           const template = await getTemplate(selectedTemplateId);
           if (!cancelled) {
+            setTemplateLanguage(template?.language || 'English');
             setTemplateContent(template?.content || '');
             setLoadedTemplateId(selectedTemplateId);
             if (template?.content) {
@@ -198,6 +200,7 @@ export const useAgreementForm = (initialData = null) => {
 
         const rendered = await renderAgreementContent({
           templateContent,
+          language: templateLanguage,
           agreement: {
             ...formData,
             startdate: formData.terms?.startDate || formData.startdate || null,
@@ -224,7 +227,7 @@ export const useAgreementForm = (initialData = null) => {
     return () => {
       cancelled = true;
     };
-  }, [formData, templateContent, loadedTemplateId, properties, propertyUnits, rentees]);
+  }, [formData, templateContent, templateLanguage, loadedTemplateId, properties, propertyUnits, rentees]);
 
   const loadPropertyUnitsForProperty = async (propertyId) => {
     if (!propertyId) {
@@ -361,6 +364,7 @@ export const useAgreementForm = (initialData = null) => {
       if (!template?.content) {
         throw new Error('Template not found');
       }
+      setTemplateLanguage(template.language || 'English');
       setTemplateContent(template.content);
       setLoadedTemplateId(templateId);
       toast.dismiss('agreement-template-load');

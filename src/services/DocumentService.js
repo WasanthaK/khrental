@@ -1,3 +1,4 @@
+import { agreementPdfText, needsShaping } from '../utils/agreementPdfText.js';
 import {sanitizeHtml} from '../utils/sanitizeHtml.js';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { platform as platformClient } from './platformClient';
@@ -379,7 +380,7 @@ const parseHtmlContent = (html) => {
  * @param {string} agreementId - ID of the agreement
  * @returns {Promise<string|null>} - URL of the saved document or null if save failed
  */
-export const saveMergedDocument = async (content, agreementId, onDocumentText) => {
+export const saveMergedDocument = async (content, agreementId, onDocumentText, language) => {
   try {
     console.log('Saving merged document for agreement:', agreementId);
 
@@ -452,21 +453,31 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
     // Starting position for content
     let y = height - margin;
-    const lineHeight = 14;
+    const labels = {
+      Sinhala: ['කුලී ගිවිසුම', 'ගිවිසුම් අංකය', 'සකස් කළ දිනය', 'දේපළ', 'කුලීකරු', 'කාලය', 'මාසික කුලිය', 'ඇප තැන්පතුව'],
+      Tamil: ['வாடகை ஒப்பந்தம்', 'ஒப்பந்த எண்', 'தயாரித்த தேதி', 'சொத்து', 'வாடகைதாரர்', 'காலம்', 'மாத வாடகை', 'பிணை வைப்பு'],
+      Malay: ['Perjanjian Sewa', 'ID perjanjian', 'Dijana', 'Hartanah', 'Penyewa', 'Tempoh', 'Sewa bulanan', 'Deposit cagaran']
+    };
+    const local = Object.hasOwn(labels, language) ? labels[language] : null;
+    const { draw, measure, finish, shaped } = await agreementPdfText(pdfDoc, [
+      content, local?.[0], agreement?.property?.name, agreement?.unit?.unitnumber, agreement?.unit?.name,
+      agreement?.rentee?.name, ...parsedContent.map(item => item.text)
+    ].join(' '));
+    const lineHeight = shaped ? 20 : 14;
     const paragraphSpacing = 10;
     const headingSpacing = 20;
 
     // Add title
-    page.drawText('Rental Agreement', {
-      x: width / 2 - 80, // Center approximation
+    draw(page, local?.[0] || 'Rental Agreement', {
+      x: local ? (width - measure(helveticaBold, local[0], 20)) / 2 : width / 2 - 80,
       y: y,
-      size: 24,
+      size: local ? 20 : 24,
       font: helveticaBold
     });
     y -= 30;
 
     // Add agreement ID
-    page.drawText(`Agreement ID: ${agreementId}`, {
+    draw(page, `${local?.[1] || 'Agreement ID'}: ${agreementId}`, {
       x: margin,
       y: y,
       size: 12,
@@ -475,7 +486,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
     y -= lineHeight + 5;
 
     // Add timestamp
-    page.drawText(`Generated: ${new Date().toLocaleString()}`, {
+    draw(page, `${local?.[2] || 'Generated'}: ${local ? new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : new Date().toLocaleString()}`, {
       x: margin,
       y: y,
       size: 10,
@@ -500,7 +511,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Property & Unit info
-      page.drawText('Property:', {
+      draw(page, local?.[3] || 'Property:', {
         x: margin + 10,
         y: infoBoxY - 20,
         size: 10,
@@ -510,9 +521,9 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       const propertyName = String(agreement.property?.name || 'N/A');
       const unitName = String(agreement.unit?.unitnumber || agreement.unit?.name || '');
 
-      const propertyText = unitName ? `${propertyName}, Unit ${unitName}` : propertyName;
+      const propertyText = unitName ? `${propertyName}, ${local ? '' : 'Unit '}${unitName}` : propertyName;
 
-      page.drawText(propertyText, {
+      draw(page, propertyText, {
         x: margin + 120,
         y: infoBoxY - 20,
         size: 10,
@@ -520,14 +531,14 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Tenant info
-      page.drawText('Tenant:', {
+      draw(page, local?.[4] || 'Tenant:', {
         x: margin + 10,
         y: infoBoxY - 40,
         size: 10,
         font: helveticaBold
       });
 
-      page.drawText(String(agreement.rentee?.name || 'N/A'), {
+      draw(page, String(agreement.rentee?.name || 'N/A'), {
         x: margin + 120,
         y: infoBoxY - 40,
         size: 10,
@@ -535,7 +546,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Date range
-      page.drawText('Period:', {
+      draw(page, local?.[5] || 'Period:', {
         x: margin + 10,
         y: infoBoxY - 60,
         size: 10,
@@ -545,7 +556,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       const startDate = agreement.startdate ? new Date(agreement.startdate).toLocaleDateString() : 'N/A';
       const endDate = agreement.enddate ? new Date(agreement.enddate).toLocaleDateString() : 'N/A';
 
-      page.drawText(`${startDate} to ${endDate}`, {
+      draw(page, local ? [agreement.startdate, agreement.enddate].map(value => String(value || '-').slice(0, 10)).join(' – ') : `${startDate} to ${endDate}`, {
         x: margin + 120,
         y: infoBoxY - 60,
         size: 10,
@@ -553,7 +564,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Monthly Rent and Security Deposit - highlight these as they were missing
-      page.drawText('Monthly Rent:', {
+      draw(page, local?.[6] || 'Monthly Rent:', {
         x: margin + 10,
         y: infoBoxY - 80,
         size: 10,
@@ -569,7 +580,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       };
       const monthlyRent = displayAmount(terms?.monthlyRent ?? agreement.rentamount);
 
-      page.drawText(monthlyRent, {
+      draw(page, monthlyRent, {
         x: margin + 120,
         y: infoBoxY - 80,
         size: 10,
@@ -578,7 +589,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Security deposit on same line, but right side
-      page.drawText('Security Deposit:', {
+      draw(page, local?.[7] || 'Security Deposit:', {
         x: width - margin - 200,
         y: infoBoxY - 80,
         size: 10,
@@ -587,7 +598,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
       const securityDeposit = displayAmount(terms?.depositAmount ?? agreement.depositamount);
 
-      page.drawText(securityDeposit, {
+      draw(page, securityDeposit, {
         x: width - margin - 90,
         y: infoBoxY - 80,
         size: 10,
@@ -596,7 +607,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       });
 
       // Update y position after info box
-      y = infoBoxY - infoBoxHeight - 20;
+      y = infoBoxY - infoBoxHeight - (shaped ? 32 : 20);
     } else {
       y -= headingSpacing;
     }
@@ -644,7 +655,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         }
 
         const font = fontForRun(token, fallbackBold);
-        const tokenWidth = font.widthOfTextAtSize(token.text, fontSize);
+        const tokenWidth = measure(font, token.text, fontSize);
 
         if (current.length > 0 && currentWidth + tokenWidth > maxWidth && token.text.trim()) {
           pushLine();
@@ -654,7 +665,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         // Word-by-word draws split even a single signature label into several
         // independently positioned fragments and allocate a font alias per word.
         const previous = current.at(-1);
-        if (previous && previous.font === font && Boolean(previous.underline) === Boolean(token.underline)) {
+        if (previous && previous.font === font && (!token.text.trim() || needsShaping(previous.text) === needsShaping(token.text)) && Boolean(previous.underline) === Boolean(token.underline)) {
           previous.text += token.text;
           previous.width += tokenWidth;
         } else {
@@ -680,7 +691,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
         onDocumentText?.(line.tokens.map(token => token.text).join(''));
         for (const token of line.tokens) {
-          page.drawText(token.text, {
+          draw(page, token.text, {
             x,
             y,
             size: fontSize,
@@ -699,7 +710,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
           x += token.width;
         }
 
-        y -= lineHeight;
+        y -= shaped ? Math.max(lineHeight, fontSize * 1.6) : lineHeight;
       }
 
       y -= afterSpacing;
@@ -711,8 +722,8 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       const maxWidth = width - (margin * 2);
       const drawLine = (value) => {
         onDocumentText?.(value);
-        const lineWidth = font.widthOfTextAtSize(value, fontSize);
-        page.drawText(value, {
+        const lineWidth = measure(font, value, fontSize);
+        draw(page, value, {
           x: alignedTextX({ alignment, margin, pageWidth: width, textWidth: lineWidth }),
           y,
           size: fontSize,
@@ -728,7 +739,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
       words.forEach(word => {
         const potentialLine = currentLine ? `${currentLine} ${word}` : word;
-        const potentialWidth = font.widthOfTextAtSize(potentialLine, fontSize);
+        const potentialWidth = measure(font, potentialLine, fontSize);
 
         if (potentialWidth <= maxWidth) {
           currentLine = potentialLine;
@@ -764,7 +775,8 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
       const signatureMarker = isSignatureMarker(item);
       const nextItem = parsedContent.slice(index + 1).find(next => next.text?.trim() || next.type === 'table');
       const keepSignatureHeading = item.type === 'heading' && isSignatureMarker(nextItem);
-      if (y < margin + (signatureMarker || keepSignatureHeading ? signatureSpace + 80 : 100)) {
+      const pair = shaped && signatureMarker && isSignatureMarker(nextItem);
+      if (y < margin + (pair ? 360 : signatureMarker || keepSignatureHeading ? signatureSpace + 80 : 100)) {
         page = pdfDoc.addPage([612, 792]);
         y = height - margin;
       }
@@ -799,7 +811,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         const fontSize = 12;
 
         // Draw the bullet or number prefix - ensure it's a string
-        page.drawText(String(item.prefix || '• '), {
+        draw(page, String(item.prefix || '• '), {
           x: indentation - 15,
           y: y,
           size: fontSize,
@@ -816,14 +828,14 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
 
         words.forEach(word => {
           const potentialLine = currentLine ? `${currentLine} ${word}` : word;
-          const potentialWidth = helveticaFont.widthOfTextAtSize(potentialLine, fontSize);
+          const potentialWidth = measure(helveticaFont, potentialLine, fontSize);
 
           if (potentialWidth <= maxWidth) {
             currentLine = potentialLine;
           } else {
             // Draw current line and start a new one
             onDocumentText?.(currentLine);
-            page.drawText(currentLine, {
+            draw(page, currentLine, {
               x: firstLine ? indentation : indentation + 10,
               y: y,
               size: fontSize,
@@ -845,7 +857,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         // Draw remaining text
         if (currentLine) {
           onDocumentText?.(currentLine);
-          page.drawText(currentLine, {
+          draw(page, currentLine, {
             x: firstLine ? indentation : indentation + 10,
             y: y,
             size: fontSize,
@@ -859,11 +871,11 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         const tableWidth = width - margin * 2;
         const padding = 6;
         const size = 10;
-        const leading = 13;
+        const leading = shaped ? 17 : 13;
         const widths = Array(columns).fill(tableWidth / columns);
         if (columns === 2) {
           // Leave the longer details column room on key/value tables.
-          const labelWidth = Math.max(...item.rows.map(row => helveticaBold.widthOfTextAtSize(
+          const labelWidth = Math.max(...item.rows.map(row => measure(helveticaBold,
             row[0].text.replace(/\s+/g, ' '), size
           ))) + padding * 2 + 2;
           widths[0] = Math.min(widths[0], Math.max(tableWidth * 0.32, labelWidth));
@@ -873,7 +885,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
           const cells = row.map((cell, i) => {
             const font = fontForRun({ bold: cell.isBold, italic: cell.isItalic });
             const lines = wrapCellText(cell.text, widths[i] - padding * 2 - 2,
-              text => font.widthOfTextAtSize(text, size));
+              text => measure(font, text, size));
             return { lines, font };
           });
           return { cells, count: Math.max(...cells.map(cell => cell.lines.length)) };
@@ -893,7 +905,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
             cell?.lines.slice(offset, offset + count).forEach((text, j) => {
               if (!text) {return;}
               onDocumentText?.(text);
-              page.drawText(text, { x: x + padding, y: y - padding - size - j * leading, size, font: cell.font });
+              draw(page, text, { x: x + padding, y: y - padding - size - j * leading, size, font: cell.font });
             });
             x += cellWidth;
           });
@@ -910,7 +922,9 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         // by whole rows. A single oversized row continues on subsequent pages.
         const total = rows.reduce((sum, row) => sum + rowHeight(row.count), 0);
         const firstPair = rowHeight(rows[0].count) + (header && rows[1] ? rowHeight(rows[1].count) : 0);
-        if ((total <= fullHeight ? total : Math.min(firstPair, fullHeight)) > y - margin) {
+        // Long translated tables can make an otherwise usable first page nearly empty.
+        const keepWhole = total <= fullHeight && !(shaped && y - margin > fullHeight / 2);
+        if ((keepWhole ? total : Math.min(firstPair, fullHeight)) > y - margin) {
           newTablePage(false);
         }
         for (const row of rows) {
@@ -936,7 +950,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
     for (let i = 0; i < pageCount; i++) {
         const currentPage = pdfDoc.getPage(i);
         const { width } = currentPage.getSize();
-        const label = `Page ${i + 1} of ${pageCount}`;
+        const label = local ? `${i + 1} / ${pageCount}` : `Page ${i + 1} of ${pageCount}`;
         currentPage.drawText(label, {
           x: (width - helveticaFont.widthOfTextAtSize(label, 10)) / 2,
           y: 30,
@@ -945,6 +959,7 @@ export const saveMergedDocument = async (content, agreementId, onDocumentText) =
         });
     }
 
+    await finish();
     // Save the PDF to bytes
     const pdfBytes = await pdfDoc.save();
 
