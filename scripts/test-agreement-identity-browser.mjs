@@ -160,6 +160,12 @@ try {
     await page.waitForFunction(() => document.querySelector('#signing-review-1-email')?.value === 'renter@example.invalid');
     const tenantMarker = '#signing-review-1-textMarker';
     await page.click(tenantMarker, {clickCount: 3});
+    await page.type(tenantMarker, 'signs here:');
+    await click(page, 'Send for Signature');
+    await page.waitForFunction(() => document.body.innerText.includes('This text appears more than once'));
+    assert.equal(saved.signatories_status, undefined, 'ambiguous marker stops before the roster write');
+    assert.equal(counts.sent, 0);
+    await page.click(tenantMarker, {clickCount: 3});
     await page.type(tenantMarker, 'tenant signs here:');
     await click(page, 'Send for Signature');
     await page.waitForFunction(() => document.activeElement?.id === 'signing-review-1-textMarker');

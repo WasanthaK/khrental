@@ -171,6 +171,7 @@ const AgreementFormContainer = () => {
 
       const signatureResult = await sendDocumentForSignature({
         documentUrl,
+        linkedDocument: documentText.length === 0 && documentUrl === documentAgreement.processedContent,
         title: signatureData.title || 'Rental Agreement',
         message: signatureData.message || 'Please sign this rental agreement',
         signatories: submitted,

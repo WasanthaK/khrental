@@ -2,12 +2,11 @@ export * from './eviaSignServiceLegacy.js';
 
 import { ENV, getApiBaseUrl } from '../utils/env';
 import { buildRequestContextHeaders } from './requestContext';
-import { createAndSendV2SignatureRequest, sendPreparedV2SignatureRequest } from './eviaV2SigningService';
+import { createAndSendV2SignatureRequest, sendPreparedV2SignatureRequest, uploadV2Document } from './eviaV2SigningService';
 
 const EVIA_SIGN_CLIENT_ID = ENV.EVIA_SIGN_CLIENT_ID || '';
 const EVIA_AUTHORIZATION_URL = 'https://evia.enadocapp.com/_apis/falcon/auth/oauth2/authorize';
 const EVIA_AUTH_STORAGE_KEY = 'eviaSignAuth';
-const EVIA_DOCUMENT_UPLOAD_URL = 'https://evia.enadocapp.com/_apis/sign/thumbs/api/Requests/document';
 const EVIA_REQUEST_URL = 'https://evia.enadocapp.com/_apis/sign/api/Requests';
 let eviaAuthBridgeTimer = null;
 
@@ -251,36 +250,8 @@ const uploadDocumentForV2Request = async (documentUrl, accessToken) => {
     }
   }
 
-  const formData = new FormData();
-  formData.append('File', blob, fileName);
-  const uploadResponse = await fetch(EVIA_DOCUMENT_UPLOAD_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/json'
-    },
-    body: formData
-  });
-
-  const contentType = uploadResponse.headers.get('content-type') || '';
-  const uploadData = contentType.includes('application/json')
-    ? await uploadResponse.json()
-    : await uploadResponse.text();
-
-  if (!uploadResponse.ok) {
-    const detail = typeof uploadData === 'string'
-      ? uploadData
-      : uploadData?.error || uploadData?.message || '';
-    throw new Error(detail || `Evia document upload failed with status ${uploadResponse.status}`);
-  }
-
-  if (typeof uploadData === 'string' && uploadData.trim()) {return uploadData.trim();}
-  const directToken = uploadData?.documentToken || uploadData?.DocumentToken;
-  if (directToken) {return directToken;}
-
-  const match = JSON.stringify(uploadData || {}).match(/[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}/);
-  if (match?.[0]) {return match[0];}
-  throw new Error('Evia document upload returned no document token.');
+  const { documentToken } = await uploadV2Document({ file: blob, fileName, accessToken, fetchImpl: fetch });
+  return documentToken;
 };
 
 const normalizeEviaStatus = (value) => {
@@ -456,7 +427,11 @@ export async function getSignatureStatus(requestId) {
 export async function sendDocumentForSignature(params) {
   try {
     const accessToken = await getActiveEviaAccessToken();
-    const documentToken = await uploadDocumentForV2Request(params.documentUrl, accessToken);
+    // Quixo reads its own generated PDF from the saved agreement after it has
+    // checked the workspace and roster. Never upload it from the browser.
+    const documentToken = !params.agreementId || params.linkedDocument
+      ? await uploadDocumentForV2Request(params.documentUrl, accessToken)
+      : undefined;
 
     if (params.agreementId) {
       const response = await fetch(`/api/evia/agreements/${encodeURIComponent(params.agreementId)}/prepare-signatures`, {

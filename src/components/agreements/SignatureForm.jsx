@@ -21,14 +21,6 @@ const SignatureForm = ({
   onCancel = () => {},
   currentUser = {}
 }) => {
-  // Debug logging at component mount
-  console.log('SignatureForm MOUNTED with props:', {
-    agreement,
-    currentUser,
-    hasOnSuccess: typeof onSuccess === 'function',
-    hasOnCancel: typeof onCancel === 'function'
-  });
-
   // Validate required data
   useEffect(() => {
     if (!agreement?.id) {
@@ -79,15 +71,6 @@ const SignatureForm = ({
   const [eviaUserEmail, setEviaUserEmail] = useState(null);
   const [platformSession, setPlatformSession] = useState(null);
 
-  // Debug logging
-  useEffect(() => {
-    console.log('SignatureForm mounted with:', {
-      agreement,
-      currentUser,
-      signatories
-    });
-  }, [agreement, currentUser, signatories]);
-
   // Check authentication status
   useEffect(() => {
     const checkPlatformAuth = async () => {
@@ -111,7 +94,6 @@ const SignatureForm = ({
           return;
         }
         setPlatformSession(session);
-        console.log('Auth session:', session);
       } catch (err) {
         console.error('Error in checkPlatformAuth:', err);
         setError('Authentication error: ' + err.message);
@@ -122,7 +104,6 @@ const SignatureForm = ({
 
     // Subscribe to auth changes
     const { data: { subscription } } = platformClient.auth.onAuthStateChange(async (event, session) => {
-      console.log('Auth state changed:', event, session);
       if (event === 'SIGNED_OUT') {
         setError('Please log in to continue');
         setPlatformSession(null);
@@ -210,7 +191,6 @@ const SignatureForm = ({
 
   // Load tenant data when component mounts
   useEffect(() => {
-    console.log('Agreement tenant reference received:', agreement?.renteeid);
 
     const fetchTenantData = async () => {
       if (!agreement?.renteeid) {
@@ -221,8 +201,6 @@ const SignatureForm = ({
       try {
         // Fetch the tenant details
         const renteeData = await fetchAppUser(agreement.renteeid);
-
-        console.log('Fetched tenant data:', renteeData);
 
         if (!renteeData) {
           console.error('No tenant data found');
@@ -263,8 +241,6 @@ const SignatureForm = ({
       setLoading(true);
       setError('');
 
-      console.log('Starting Evia Sign authentication process...');
-
       // Validate agreement object
       if (!agreement?.id) {
         throw new Error('Invalid agreement data');
@@ -280,7 +256,6 @@ const SignatureForm = ({
       };
 
       try {
-        console.log('Saving form state before authentication');
         sessionStorage.setItem('signatureFormState', JSON.stringify(formState));
       } catch (storageError) {
         console.error('Error saving form state:', storageError);
@@ -297,7 +272,6 @@ const SignatureForm = ({
 
       // Get Evia Sign auth URL using the imported function
       const url = getAuthorizationUrl();
-      console.log('Authentication URL generated:', url.substring(0, 50) + '...');
 
       // Calculate popup window position
       const width = 600;
@@ -306,7 +280,6 @@ const SignatureForm = ({
       const top = window.screenY + (window.outerHeight - height) / 2;
 
       // Open popup window
-      console.log('Opening authentication popup window');
       const popup = window.open(
         url,
         'EviaSignAuth',
@@ -319,24 +292,14 @@ const SignatureForm = ({
         throw new Error('Popup window was blocked. Please allow popups for this site.');
       }
 
-      console.log('Authentication popup window opened successfully');
-
-      // Check current localStorage state
-      const currentAuthState = localStorage.getItem(AUTH_STORAGE_KEY);
-      console.log('Current auth state:', currentAuthState ? 'Present (token exists)' : 'Not present');
-
       // Listen for messages from the popup window
       const messageHandler = (event) => {
-        // Log incoming messages for debugging
-        console.log('Received message from popup:', event.data);
-
         if (!event?.data?.type) {
-          console.warn('Received invalid message:', event);
+          console.warn('Received an invalid authentication message');
           return;
         }
 
         if (event.data.type === 'EVIA_AUTH_SUCCESS') {
-          console.log('Authentication successful!');
           // Update authentication state
           setIsEviaAuthenticated(true);
           setEviaUserEmail(event.data.data?.userEmail || null);
@@ -423,8 +386,20 @@ const SignatureForm = ({
 
   // Function to handle form submission
   const linkedDocument = documentText.length === 0 && agreement.documenturl === (agreement.processedContent || agreement.processedcontent);
-  const missingLocation = signatory => !linkedDocument && Boolean(signatory.textMarker)
-    && !documentText.some(text => text.includes(signatory.textMarker));
+  const locationError = ({ textMarker }) => {
+    if (linkedDocument || !textMarker) {return '';}
+    let found = false;
+    for (const line of documentText) {
+      const first = line.indexOf(textMarker);
+      if (first === -1) {continue;}
+      if (found || line.indexOf(textMarker, first + 1) !== -1) {
+        return 'This text appears more than once. Choose text that identifies only this signature location.';
+      }
+      found = true;
+    }
+    return found ? '' : 'This text is missing from the prepared agreement. Copy the exact wording from one line in the preview or revise the template.';
+  };
+  const locationErrors = signatories.map(locationError);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -443,15 +418,13 @@ const SignatureForm = ({
         setLoading(false);
         return;
       }
-      console.log('Authentication verified');
 
       if (!agreement.documenturl) {
-        console.error('No document URL found in agreement:', agreement);
+        console.error('No document URL found in agreement');
         setError('No document available. Please generate the document first.');
         setLoading(false);
         return;
       }
-      console.log('Document URL verified:', agreement.documenturl);
 
       if (signatories.length < 1) {
         console.error('No signatories found');
@@ -459,7 +432,6 @@ const SignatureForm = ({
         setLoading(false);
         return;
       }
-      console.log('Signatories verified:', signatories);
 
       // Check for empty fields in signatories
       const hasEmptySignatoryFields = signatories.some(s => !s.name || !s.email || !s.identifier || !s.textMarker);
@@ -469,10 +441,9 @@ const SignatureForm = ({
         setLoading(false);
         return;
       }
-      console.log('Signatory fields all filled');
 
       prepareRentalAgreementSignatories(signatories);
-      const missingIndex = signatories.findIndex(missingLocation);
+      const missingIndex = locationErrors.findIndex(Boolean);
       if (missingIndex >= 0) {
         document.getElementById(`signing-review-${missingIndex}-textMarker`)?.focus();
         return;
@@ -483,12 +454,6 @@ const SignatureForm = ({
 
       // Check Evia Sign authentication before proceeding
       const storedAuth = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || '{}');
-      console.log('Checking Evia Sign auth:', {
-        hasToken: !!storedAuth.authToken,
-        tokenExpiry: storedAuth.expiresAt ? new Date(storedAuth.expiresAt).toLocaleString() : 'none',
-        isValid: storedAuth.expiresAt && storedAuth.expiresAt > Date.now()
-      });
-
       if (!storedAuth.authToken || !storedAuth.expiresAt || storedAuth.expiresAt <= Date.now()) {
         console.error('Evia Sign auth token missing or expired');
         setError('Please authenticate with Evia Sign before sending for signature');
@@ -496,7 +461,6 @@ const SignatureForm = ({
         setLoading(false);
         return;
       }
-      console.log('Evia Sign authentication verified');
 
       // Prepare signature data
       const signatureData = {
@@ -510,27 +474,21 @@ const SignatureForm = ({
           textMarker: s.textMarker
         }))
       };
-      console.log('Prepared signature data:', signatureData);
 
-      console.log('Directly calling onSuccess handler with signature data');
       if (typeof onSuccess === 'function') {
-        console.log('Calling onSuccess handler...');
         await onSuccess(signatureData);
-        console.log('onSuccess call completed');
         toast.success('Document sent for signature successfully');
       } else {
         console.error('No onSuccess handler provided');
         setError('Configuration error: No onSuccess handler provided');
       }
 
-      console.log('Form submission completed successfully');
     } catch (err) {
       console.error('Error submitting form:', err);
       setError(err.message || 'An error occurred during submission');
     } finally {
       submissionRef.current = false;
       setLoading(false);
-      console.log('Form submission process ended');
     }
   };
 
@@ -687,16 +645,16 @@ const SignatureForm = ({
                     <input
                       type="text"
                       id={`signing-review-${index}-textMarker`}
-                      aria-invalid={missingLocation(signatory)}
-                      aria-describedby={missingLocation(signatory) ? `signing-marker-help missing-location-${index}` : 'signing-marker-help'}
+                      aria-invalid={Boolean(locationErrors[index])}
+                      aria-describedby={locationErrors[index] ? `signing-marker-help missing-location-${index}` : 'signing-marker-help'}
                       value={signatory.textMarker}
                       onChange={(e) => handleSignatoryChange(index, 'textMarker', e.target.value)}
                       className="w-full p-2 border rounded"
                       required
                     />
-                    {missingLocation(signatory) && (
+                    {locationErrors[index] && (
                       <p id={`missing-location-${index}`} className="mt-1 text-sm text-red-700">
-                        This text is missing from the prepared agreement. Copy the exact wording from the preview or revise the template.
+                        {locationErrors[index]}
                       </p>
                     )}
                   </div>

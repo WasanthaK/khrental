@@ -275,7 +275,7 @@ async function createServer() {
     requireApiSession,
     resolveTenantContext: resolveEviaSignedDocumentContext,
     loadAgreement: (agreementId, tenantId) => runSingleQuery(
-      `SELECT TOP 1 status, documenturl, eviasignreference, signatories_status
+      `SELECT TOP 1 status, documenturl, processedcontent, eviasignreference, signatories_status
        FROM dbo.agreements WHERE id = @agreementId AND tenant_id = @tenantId`,
       { agreementId, tenantId }
     )

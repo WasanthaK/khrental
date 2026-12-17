@@ -3,9 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { isPlatformAdmin } from '../mssql/platformAdminRouter.js';
 import { getStorageDriver } from '../storage/index.js';
 import { createTenantContextMiddleware } from '../tenant/context.js';
-import { buildV2CreateRequestPayload, buildV2SignatoryPayload, buildV2StampPayloads } from '../../services/eviaV2SigningService.js';
+import { buildV2CreateRequestPayload, buildV2SignatoryPayload, buildV2StampPayloads, uploadV2Document } from '../../services/eviaV2SigningService.js';
 
-const UPLOAD = 'https://evia.enadocapp.com/_apis/sign/thumbs/api/v2/requests/document';
 const REQUESTS = 'https://evia.enadocapp.com/_apis/sign/api/v2/requests';
 const SIGNERS = [
   { name: 'Test Signer One', email: 'quixo-placement-one@example.com', textMarker: 'signature1' },
@@ -43,15 +42,14 @@ async function runPlacementTest({ pdf, token, fetchImpl, report, store }) {
   // Do not forward raw provider responses, OAuth credentials or document tokens
   // to the status store, the browser or the application logs.
   async function post(url, body, step) {
-    const multipart = body instanceof FormData;
     step.state = 'unconfirmed';
     try {
       const response = await fetchImpl(url, {
         method: 'POST', redirect: 'error',
         signal: AbortSignal.any([deadline, AbortSignal.timeout(90_000)]),
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json',
-          ...(!multipart && { 'Content-Type': 'application/json' }) },
-        body: multipart ? body : JSON.stringify(body)
+          'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
       });
       step.http = response.status;
       if (!response.ok) {return null;}
@@ -62,12 +60,20 @@ async function runPlacementTest({ pdf, token, fetchImpl, report, store }) {
     }
   }
 
-  const form = new FormData();
-  form.append('File', new Blob([pdf], { type: 'application/pdf' }), 'Quixo-TEST-placement-only.pdf');
-  const upload = await post(UPLOAD, form, report.upload);
-  const documentToken = upload?.documentToken ?? upload?.DocumentToken;
-  if (typeof documentToken !== 'string' || !documentToken.trim()) {return;}
-  report.upload.state = 'confirmed';
+  let documentToken;
+  report.upload.state = 'unconfirmed';
+  try {
+    const uploaded = await uploadV2Document({
+      file: new Blob([pdf], { type: 'application/pdf' }), fileName: 'Quixo-TEST-placement-only.pdf',
+      accessToken: token, fetchImpl, signal: AbortSignal.any([deadline, AbortSignal.timeout(90_000)])
+    });
+    documentToken = uploaded.documentToken;
+    report.upload = { state: 'confirmed', http: uploaded.status };
+  } catch (error) {
+    if (error.providerStatus) {report.upload.http = error.providerStatus;}
+    if (error.name === 'TimeoutError') {report.upload.state = 'timeout';}
+    return;
+  }
 
   const created = await post(REQUESTS + '?type=0', buildV2CreateRequestPayload({
     title: 'TEST ONLY - Quixo signature placement - DO NOT SEND',

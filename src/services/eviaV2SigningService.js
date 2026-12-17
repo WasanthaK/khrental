@@ -1,5 +1,25 @@
 const EVIA_SIGN_V2_BASE_URL = 'https://evia.enadocapp.com/_apis/sign/api/v2';
 
+// Both the placement check and rental preparation must upload the same way.
+// Only an explicit V2 document token can be used to create a signing request.
+export async function uploadV2Document({ file, fileName, accessToken, fetchImpl = fetch, signal }) {
+  const body = new FormData();
+  body.append('File', file, fileName);
+  const response = await fetchImpl('https://evia.enadocapp.com/_apis/sign/thumbs/api/v2/requests/document', {
+    method: 'POST', redirect: 'error', signal,
+    headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
+    body
+  });
+  const data = response.ok ? await response.json().catch(() => null) : null;
+  const token = data?.documentToken ?? data?.DocumentToken;
+  if (typeof token !== 'string' || !token.trim()) {
+    throw Object.assign(new Error('Evia did not confirm the document upload. No invitations were sent.'), {
+      code: 'EVIA_UPLOAD_UNCONFIRMED', providerStatus: response.status
+    });
+  }
+  return { documentToken: token.trim(), status: response.status };
+}
+
 const parseJsonResponse = async (response, operation) => {
   const contentType = response.headers.get('content-type') || '';
   const data = contentType.includes('application/json')
@@ -111,6 +131,7 @@ export async function prepareV2SignatureRequest({
     responseKeys: Object.keys(created || {})
   });
 
+  const signerIds = new Set();
   for (let index = 0; index < signatories.length; index += 1) {
     const signatory = signatories[index];
     const signatoryResponse = await fetchImpl(
@@ -123,7 +144,10 @@ export async function prepareV2SignatureRequest({
     );
     const added = await parseJsonResponse(signatoryResponse, 'Evia V2 signatory creation');
     const signatoryId = added.signatoryId || added.SignatoryId;
-    if (!signatoryId) {throw new Error('Evia V2 signatory creation returned no signatoryId.');}
+    if (typeof signatoryId !== 'string' || !signatoryId.trim()) {throw new Error('Evia V2 signatory creation returned no signatoryId.');}
+    const signerKey = signatoryId.trim().toLowerCase();
+    if (signerIds.has(signerKey)) {throw new Error('Evia returned the same signatory twice. No invitations were sent.');}
+    signerIds.add(signerKey);
     console.info('[EviaDiag] v2_signatory_created', {
       requestId: shortId(requestId),
       signatoryIndex: index,
