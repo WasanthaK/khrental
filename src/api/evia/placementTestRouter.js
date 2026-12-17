@@ -23,7 +23,8 @@ const fixtures = [
   { route: '/before', confirm: 'placement-before', file: 'placement-before.pdf', signers: AGREEMENT_SIGNERS,
     key: 'platform-internal/evia/placement-before-20261217.json' },
   { route: '/after', confirm: 'placement-after', file: 'placement-after.pdf', signers: AGREEMENT_SIGNERS,
-    key: 'platform-internal/evia/placement-after-20261217.json' }
+    key: 'platform-internal/evia/placement-after-20261217.json',
+    recoveryKey: 'platform-internal/evia/placement-after-upload-20261217.json' }
 ];
 function reportStore(key) {
   const driver = getStorageDriver();
@@ -139,14 +140,31 @@ export function createPlacementTestRouter({
   return router;
 }
 
+// The corrected upload returned 504 before Quixo attempted request creation.
+// Only a persisted terminal result proving all later steps were skipped can
+// authorize the separate, create-only upload recovery. Never retry a draft.
+function stoppedAtUpload(report) {
+  return report?.state === 'incomplete' && !report.requestId && !report.saveFailed
+    && report.upload?.state === 'unconfirmed' && report.upload.http === 504
+    && report.request?.state === 'skipped' && report.request.http === undefined
+    && Array.isArray(report.fields) && report.fields.length === 2
+    && report.fields.every((field, index) => field?.marker === AGREEMENT_SIGNERS[index].textMarker
+      && field.signer?.state === 'skipped' && field.placement?.state === 'skipped');
+}
+
 function registerFixture(router, fixture, getStore, fetchImpl) {
   router.get(fixture.route, async (_req, res) => {
-    try {return res.json(await getStore(fixture.key).read());}
-    catch {return res.status(503).json({ error: 'Test status is unavailable.' });}
+    try {
+      const original = await getStore(fixture.key).read();
+      if (!fixture.recoveryKey || !stoppedAtUpload(original)) {return res.json(original);}
+      const recovery = await getStore(fixture.recoveryKey).read();
+      return res.json(recovery.state === 'ready' ? { ...original, canResumeUpload: true } : recovery);
+    } catch {return res.status(503).json({ error: 'Test status is unavailable.' });}
   });
   router.post(fixture.route, async (req, res) => {
     const token = req.get('X-Evia-Access-Token')?.trim();
-    if (!token || !req.is('application/json') || req.body?.confirm !== fixture.confirm
+    const resume = Boolean(fixture.recoveryKey) && req.body?.confirm === 'resume-upload';
+    if (!token || !req.is('application/json') || (!resume && req.body?.confirm !== fixture.confirm)
         || Object.keys(req.body).length !== 1 || Object.keys(req.query).length) {
       return res.status(400).json({ error: 'Only the fixed placement test is allowed.' });
     }
@@ -157,6 +175,14 @@ function registerFixture(router, fixture, getStore, fetchImpl) {
     try {
       pdf = await readFile(new URL(fixture.file, import.meta.url));
       store = getStore(fixture.key);
+      if (resume) {
+        const original = await store.read();
+        if (!stoppedAtUpload(original)) {
+          return res.status(409).json({ error: 'Upload recovery is unavailable. Check the saved result.' });
+        }
+        report.previousUpload = original.upload;
+        store = getStore(fixture.recoveryKey);
+      }
       await store.write(report, true);
     } catch (error) {
       if (error.status === 412) {return res.status(409).json({ error: 'Test already started. Check the saved result.' });}

@@ -54,7 +54,7 @@ function PlacementCase({ layout, title, action }) {
     setError('');
     setConnect(false);
     try {
-      setReport(await requestPlacementTest({ start, layout }));
+      setReport(await requestPlacementTest({ start, layout, resumeUpload: report?.canResumeUpload }));
     } catch (cause) {
       if (cause.code === 'EVIA_AUTHENTICATION_REQUIRED') {
         setConnect(true);
@@ -82,10 +82,12 @@ function PlacementCase({ layout, title, action }) {
       {error && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">{error}</p>}
       {!report && !error && <p role="status">Checking the saved result…</p>}
       {connect && <button type="button" onClick={connectEvia} className="min-h-11 rounded-lg border border-teal-800 px-4 font-semibold text-teal-900">Connect to Evia Sign</button>}
-      {ready && <div>
+      {report?.canResumeUpload && <p className="text-sm">The upload timed out before draft creation.
+        You can retry this sample upload once. If the upload succeeds, Quixo will test both fields without sending invitations.</p>}
+      {(ready || report?.canResumeUpload) && <div>
         <button type="button" onClick={() => check(true)} disabled={busy}
           className="min-h-11 rounded-lg bg-teal-900 px-3 py-2.5 sm:px-6 font-semibold text-white disabled:opacity-70">
-          {busy ? 'Testing both fields…' : action}
+          {busy ? 'Testing both fields…' : report.canResumeUpload ? 'Retry corrected PDF upload' : action}
         </button>
         {busy && <p role="status" className="mt-3 text-sm">This can take a few minutes. You can reopen this page to check the result.</p>}
       </div>}
@@ -96,7 +98,8 @@ function PlacementCase({ layout, title, action }) {
         {report.saveFailed && <p role="alert">The result could not be saved. Keep this page open and copy the details.</p>}
         {report.requestId && <p className="break-all text-sm">Evia request <span className="block select-all font-mono text-slate-900 sm:inline">{report.requestId}</span></p>}
         <dl className="divide-y divide-slate-200">
-          {[['PDF upload', report.upload], ['Draft creation', report.request],
+          {[...(report.previousUpload ? [['Initial PDF upload', report.previousUpload]] : []),
+            [report.previousUpload ? 'Retry upload' : 'PDF upload', report.upload], ['Draft creation', report.request],
             ...report.fields.map((field, i) => ['Signer ' + (i + 1) + ' · ' + field.marker,
               field.signer.state === 'confirmed' ? field.placement : field.signer, field.signer.state !== 'confirmed'])
           ].map(([label, step, signer]) => <div key={label} className="py-2 sm:flex sm:justify-between sm:gap-3">
@@ -104,7 +107,7 @@ function PlacementCase({ layout, title, action }) {
             <dd className={'break-words ' + (['timeout', 'unconfirmed'].includes(step.state) ? 'font-semibold text-amber-900' : '')}>{signer ? 'Add signer · ' : ''}{describe(step)}</dd>
           </div>)}
         </dl>
-        <p className="text-sm">No invitations sent. This test cannot run again.</p>
+        <p className="text-sm">No invitations sent.{!report.canResumeUpload && ' This test cannot run again.'}</p>
       </>}
       {!ready && (started || error) && <button type="button" disabled={busy} onClick={() => check(false)}
         className="min-h-11 rounded-lg border border-slate-400 px-4 font-semibold text-slate-900">{busy ? 'Checking…' : 'Check saved result'}</button>}
