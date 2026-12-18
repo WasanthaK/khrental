@@ -91,3 +91,21 @@
 .journey-pager [data-rotation] { width: auto; min-width: 44px; padding-inline: 4px; font: inherit; font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em; }
 .guide-header .brand img { display: block; width: clamp(106px, 15vw, 174px); height: auto; }
 .guide-header .guide-nav { min-width: 0; }
+
+.lease-notice, .lease-links {
+  margin-block: 22px 14px;
+  padding: 16px 20px;
+  line-height: 1.6;
+  border-radius: 8px;
+}
+.lease-notice {
+  background: #fff7e7;
+  border-inline-start: 4px solid #ac6417;
+  color: #493619;
+}
+.lease-notice strong { display: block; }
+.lease-links { background: #eef6f5; color: #164e50; }
+.lease-links ul { margin: 6px 0 0; }
+.lease-links li:last-child { margin-bottom: 0; }
+.lease-date { font-size: .9rem; color: #4a6170; margin-top: 0; }
+.guide-content [data-lease-market] h3 { margin-top: 24px; line-height: 1.45; }

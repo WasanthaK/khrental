@@ -1,0 +1,144 @@
+{
+  "en": {
+    "heading": "Before you sign a lease",
+    "label": "Disclaimer",
+    "disclaimer": "Quixo Homes provides general information only. This guide is not legal or tax advice. Rules and fees can change. Check your lease with a qualified local professional and confirm charges with the relevant authority before signing or paying.",
+    "date": "Updated 18 December 2026",
+    "sources": "Official sources",
+    "home-lease-checklist": {
+      "title": "What to check in a home lease",
+      "intro": "Use these questions together before handing over money or keys. Put the answers in the lease and give everyone the same version to read.",
+      "entries": [
+        ["Who is renting which home?", "Check the names and contact addresses of the landlord and tenants. If a manager signs, ask for proof that the owner authorised them. Match the address and unit to the home you saw. List who can live there, which spaces are shared and whether parking, furniture or a garden is included."],
+        ["How much is due on moving day?", "List the first rent payment, refundable deposit and any rent in advance separately. Record how an earlier booking payment will be credited. For example, one month’s rent plus a deposit of the same amount totals two months’ rent before credits or separate fees.", "Agree on the currency, monthly payment date and method. Verify any change of bank details using a phone number you already trust. Keep a receipt for each payment."],
+        ["Who pays the bills and arranges repairs?", "Assign electricity, water, internet and shared charges. If two homes share a meter, write down how to divide the bill. Agree who handles urgent repairs, how to report a fault and how much notice the landlord will give before a routine visit."],
+        ["What happens if plans change?", "Check the start, key handover and end dates. Ask whether either side can end the lease early, on what grounds and how to give notice. A reminder to discuss renewal may mean something different from permission to leave early. Agree on rules for pets, alterations and subletting."],
+        ["How will the deposit be returned?", "Agree on a deadline and how to document deductions, normal wear and disputes. At move-in, record existing damage, photos, inventory, keys and meter readings together. Use that same record at move-out. Ask for an itemised explanation of any deduction and keep a copy of the final account."]
+      ]
+    },
+    "lease-signing-and-stamp-duty": {
+      "title": "Signing a lease and paying stamp duty",
+      "intro": "Before signing, check which formalities apply where the home is located. An electronic signature alone may leave other steps unfinished.",
+      "entries": [
+        ["When should I ask a lawyer?", "Consider independent advice if an agent signs for the owner, a deposit is disputed or a term is unclear. Ask who the lawyer represents, what the review includes, how much it costs and who handles any filing. The other party’s lawyer may only be advising them."],
+        ["What should I take and keep?", "Ask which originals to bring. Gather identification, proof of authority, the latest draft and its attachments. If the terms change, make sure everyone checks the revised copy. Separate professional fees, stamp duty and registration charges from rent and the deposit. Keep the signed agreement, receipts and any filing reference."]
+      ]
+    },
+    "lk": {
+      "title": "Signing in Sri Lanka",
+      "entries": [
+        ["Arrange the appointment", "For a typical 12-month home lease, arrange signing with a licensed notary and at least two witnesses present together. Ask the notary to check ownership, the property description and the documents each person must bring."],
+        ["Estimate the duty", "For an ordinary chargeable lease, the rate effective 1 April 2025 is LKR 20 for each LKR 1,000 or part of it on the total rent, including any premium. For terms over 20 years, the first 20 years count. Ask about exemptions and who will pay.", "Example only. LKR 75,000 a month for 12 months totals LKR 900,000. With no premium or exemption, estimated duty is LKR 18,000. Confirm the amount and payment route before paying. Ask the notary how to attach the bank certificate."],
+        ["Follow up after signing", "Ask whether the home falls under deed registration or registered title. Confirm who submits the documents, the deadline and how you will receive the registration result. Keep the submission receipt until you have the outcome."]
+      ]
+    },
+    "bn": {
+      "title": "Signing in Brunei",
+      "entries": [
+        ["Check the type of tenancy", "Ask a local lawyer or the Land Department whether the proposed letting needs approval, official witnessing or registration. Mention any previous interest in the property and all renewal options. A short term alone cannot answer these questions."],
+        ["Check duty before signing", "The Ministry of Finance lists a stamp duty exemption for house tenancy agreements with rent up to BND 2,000. Ask the Revenue Division to confirm the rental period used for this limit and whether your property qualifies. Do not assume the exemption covers every unit.", "For a chargeable agreement signed locally, plan to have it stamped before signing. If it is already signed or was signed abroad, promptly ask the Revenue Division which deadline and procedure apply. Keep the official proof of stamping or confirmation of exemption."]
+      ]
+    }
+  },
+  "si": {
+    "heading": "කුලී ගිවිසුම අත්සන් කිරීමට පෙර",
+    "label": "වියාචනය",
+    "disclaimer": "Quixo Homes සපයන්නේ සාමාන්‍ය තොරතුරු පමණි. මෙය නීතිමය හෝ බදු උපදෙස් නොවේ. නීති හා ගාස්තු වෙනස් විය හැක. අත්සන් කිරීමට හෝ මුදල් ගෙවීමට පෙර සුදුසුකම් ලත් දේශීය වෘත්තිකයකු සමඟ ගිවිසුම පරීක්ෂා කර අදාළ ආයතනයෙන් ගාස්තු තහවුරු කරගන්න.",
+    "date": "යාවත්කාලීන කළේ 2026 දෙසැම්බර් 18",
+    "sources": "නිල මූලාශ්‍ර (ඉංග්‍රීසියෙන්)",
+    "home-lease-checklist": {
+      "title": "නිවාස කුලී ගිවිසුමක පරීක්ෂා කළ යුතු කරුණු",
+      "intro": "මුදල් හෝ යතුරු භාර දීමට පෙර දෙපාර්ශ්වයම මේ කරුණු සාකච්ඡා කරන්න. එකඟ වූ කරුණු ගිවිසුමට ඇතුළත් කර එකම පිටපත දෙපාර්ශ්වයම කියවන්න.",
+      "entries": [
+        ["කුලියට දෙන්නේ කුමන නිවසද? ගිවිසුමට අත්සන් කරන්නේ කවුද?", "හිමිකරුගේ හා කුලී නිවැසියන්ගේ නම් සහ ලිපින පරීක්ෂා කරන්න. වෙනත් අයකු අත්සන් කරන්නේ නම් හිමිකරුගේ අවසරය තහවුරු කරගන්න. නිවසේ ලිපිනය, ඒකක අංකය, පදිංචිකරුවන්, පොදු ඉඩ, වාහන නැවැත්වීම, ගෘහ භාණ්ඩ සහ ගෙවත්ත ගැන එකඟ වන්න."],
+        ["පදිංචියට එන දවසේ ගෙවිය යුතු මුදල කීයද?", "පළමු කුලිය, ආපසු ගෙවන තැන්පතුව හා අත්තිකාරම් වෙන්ව ලියන්න. කලින් ගෙවූ මුදල් අඩු කරන ආකාරය සඳහන් කරන්න. කුලිය සහ තැන්පතුව මාසයක කුලිය බැගින් නම්, අඩු කිරීම් හා වෙනත් ගාස්තුවලට පෙර එකතුව මාස දෙකක කුලියයි.", "මුදල් ඒකකය, ගෙවන දිනය හා ක්‍රමය තීරණය කරන්න. බැංකු ගිණුම වෙනස් කළ බව දන්වන්නේ නම් දැනටමත් විශ්වාස කරන අංකයකට කතා කර තහවුරු කරගන්න. රිසිට්පත් තබාගන්න."],
+        ["බිල්පත් සහ අලුත්වැඩියා භාර කාටද?", "විදුලිය, ජලය, අන්තර්ජාලය හා පොදු වියදම් ගෙවන්නේ කවුරුන්දැයි සඳහන් කරන්න. මීටරය පොදු නම් බිල බෙදන ආකාරය ලියන්න. දෝෂ දැනුම් දෙන ක්‍රමය, හදිසි අලුත්වැඩියා සහ හිමිකරු පැමිණීමට පෙර දැනුම් දිය යුතු කාලය ගැන එකඟ වන්න."],
+        ["කලින් ගිවිසුම අවසන් කළ හැකිද?", "ආරම්භය, යතුරු භාරදීම හා අවසානය යෙදෙන දින බලන්න. කලින් අවසන් කළ හැකි හේතු හා දැනුම් දෙන ක්‍රමය අසන්න. දිගු කිරීම ගැන සාකච්ඡා කිරීමට සිහි කැඳවීමක් ලැබීමෙන් කලින් ඉවත් වීමට අවසර ලැබෙන්නේ යැයි නොසිතන්න. සුරතල් සතුන්, වෙනස්කම් හා අතුරු බදු දීම ගැන එකඟ වන්න."],
+        ["තැන්පතුව ආපසු ලැබෙන්නේ කෙසේද?", "ආපසු ගෙවන දිනය, අඩු කිරීම්, සාමාන්‍ය ගෙවී යාම හා මතභේද විසඳන ආකාරය ලියන්න. පදිංචියට එන විට පවතින හානි, ඡායාරූප, බඩු ලැයිස්තුව, යතුරු හා මීටර් කියවීම් එක්ව සටහන් කරන්න. පිටවන විට එම වාර්තාව හා සසඳා අඩු කිරීම්වල විස්තර සහ අවසන් ගිණුම ලබාගන්න."]
+      ]
+    },
+    "lease-signing-and-stamp-duty": {
+      "title": "කුලී ගිවිසුම අත්සන් කිරීම සහ මුද්දර ගාස්තු",
+      "intro": "නිවස පිහිටි ප්‍රදේශයට අදාළ නීතිමය පියවර කලින් විමසන්න. විද්‍යුත් අත්සන පමණක් ප්‍රමාණවත් නොවිය හැක.",
+      "entries": [
+        ["නීතිඥ උපදෙස් ගත යුත්තේ කවදාද?", "හිමිකරු වෙනුවෙන් නියෝජිතයකු අත්සන් කරන විට, තැන්පතුව ගැන ගැටලුවක් හෝ අපැහැදිලි කොන්දේසියක් ඇති විට ස්වාධීන නීති උපදෙස් ගැන සලකා බලන්න. නීතිඥයා නියෝජනය කරන්නේ කවුරුන්ද, සේවාව හා ගාස්තුව කුමක්ද, ලියාපදිංචිය භාර කාටද යන්න අසන්න."],
+        ["ගෙන යා යුතු සහ තබාගත යුතු ලේඛන මොනවාද?", "අවශ්‍ය මුල් ලේඛන විමසන්න. හැඳුනුම්පත්, බලය තහවුරු කරන ලේඛන, නවතම කෙටුම්පත හා ඇමුණුම් ගෙන යන්න. වෙනස්කම් දෙපාර්ශ්වයම පරීක්ෂා කරන්න. කුලිය, තැන්පතුව, වෘත්තීය ගාස්තු, මුද්දර හා ලියාපදිංචි ගාස්තු වෙන්ව සටහන් කරන්න. අත්සන් කළ පිටපත, රිසිට්පත් හා යොමු අංක තබාගන්න."]
+      ]
+    },
+    "lk": {
+      "title": "ශ්‍රී ලංකාවේ ගිවිසුම අත්සන් කිරීම",
+      "entries": [
+        ["හමුව සූදානම් කරගන්න", "සාමාන්‍ය මාස 12ක නිවාස කුලී ගිවිසුමක් සඳහා බලපත්‍රලාභී ප්‍රසිද්ධ නොතාරිස්වරයකු හා අවම වශයෙන් සාක්ෂිකරුවන් දෙදෙනකු එකවර ඉදිරියේ අත්සන් කිරීමට කටයුතු කරන්න. අයිතිය, දේපළ විස්තරය හා අවශ්‍ය ලේඛන නොතාරිස්වරයා සමඟ පරීක්ෂා කරන්න."],
+        ["මුද්දර ගාස්තුව ඇස්තමේන්තු කරන්න", "2025 අප්‍රේල් 1 සිට ගාස්තු අය වන සාමාන්‍ය ගිවිසුමකට, බදු අයිතිය සඳහා ගෙවන අමතර මුදලක් ඇත්නම් එයද ඇතුළුව මුළු කුලියේ සෑම රු. 1,000කට හෝ ඉන් කොටසකට රු. 20ක් අය වේ. වසර 20 ඉක්මවන්නේ නම් මුල් වසර 20 සලකයි. නිදහස් කිරීම් හා ගෙවන්නේ කවුරුන්දැයි විමසන්න.", "උදාහරණයක් ලෙස මසකට රු. 75,000 බැගින් මාස 12කට රු. 900,000කි. අමතර මුදලක් හෝ නිදහස් කිරීමක් නැති විට ඇස්තමේන්තුව රු. 18,000කි. ගෙවීමට පෙර මුදල, ක්‍රමය හා බැංකු සහතිකය අමුණන ආකාරය තහවුරු කරගන්න."],
+        ["අත්සන් කළ පසු", "අදාළ වන්නේ ඔප්පු ලියාපදිංචියද හිමිකම් ලියාපදිංචියද යන්න අසන්න. ලේඛන භාර දෙන්නේ කවුද, අවසන් දිනය හා ප්‍රතිඵලය දැනගන්නා ආකාරය තහවුරු කරගන්න. භාරදුන් බවට රිසිට්පත තබාගන්න."]
+      ]
+    }
+  },
+  "ta": {
+    "heading": "வாடகை ஒப்பந்தத்தில் கையெழுத்திடுவதற்கு முன்",
+    "label": "பொறுப்புத் துறப்பு",
+    "disclaimer": "Quixo Homes பொதுவான தகவல்களை மட்டுமே வழங்குகிறது. இது சட்ட அல்லது வரி ஆலோசனை அல்ல. விதிகளும் கட்டணங்களும் மாறலாம். கையெழுத்திடும் முன்பும் பணம் செலுத்தும் முன்பும் தகுதியுள்ள உள்ளூர் நிபுணருடன் ஒப்பந்தத்தைச் சரிபார்த்து, சம்பந்தப்பட்ட அதிகாரிகளிடம் கட்டணங்களை உறுதிசெய்யுங்கள்.",
+    "date": "புதுப்பிக்கப்பட்ட நாள் 18 டிசம்பர் 2026",
+    "sources": "அதிகாரப்பூர்வ ஆதாரங்கள் (ஆங்கிலத்தில்)",
+    "home-lease-checklist": {
+      "title": "வீட்டு வாடகை ஒப்பந்தத்தில் சரிபார்க்க வேண்டியவை",
+      "intro": "பணம் அல்லது சாவிகளைக் கொடுக்கும் முன் இரு தரப்பும் இவற்றைப் பேசித் தீர்மானியுங்கள். ஒப்புக்கொண்டவற்றை எழுதி இரு தரப்பும் ஒரே பதிப்பைப் படியுங்கள்.",
+      "entries": [
+        ["எந்த வீடு? யார் கையெழுத்திடுவார்கள்?", "உரிமையாளர் மற்றும் குடியிருப்போரின் பெயர், முகவரியைச் சரிபாருங்கள். முகவர் கையெழுத்திட்டால் உரிமையாளரின் அனுமதிக்கான சான்றைக் கேளுங்கள். வீட்டின் முகவரி, குடியிருப்பு எண், யார் வசிக்கலாம், பொதுப் பகுதிகள், வாகன நிறுத்தம், தளபாடங்கள், தோட்டம் ஆகியவற்றை உறுதிசெய்யுங்கள்."],
+        ["குடியேறும் நாளில் எவ்வளவு செலுத்த வேண்டும்?", "முதல் வாடகை, திருப்பித் தரப்படும் வைப்புத்தொகை, முன்பணம் ஆகியவற்றைத் தனித்தனியாக எழுதுங்கள். ஏற்கெனவே செலுத்திய தொகையை எப்படிக் கழிப்பது என்பதையும் குறிப்பிடுங்கள். முதல் மாத வாடகையும் அதே அளவு வைப்புத்தொகையும் சேர்ந்தால் பிற கட்டணங்களுக்கும் கழிவுகளுக்கும் முன் இரண்டு மாத வாடகைக்குச் சமமாகும்.", "நாணயம், செலுத்தும் நாள், முறை ஆகியவற்றை முடிவு செய்யுங்கள். வங்கிக் கணக்கு மாறினால் ஏற்கெனவே நம்பிக்கையுள்ள தொலைபேசி எண்ணில் அழைத்து உறுதிப்படுத்துங்கள். ரசீதுகளை வைத்திருங்கள்."],
+        ["கட்டணங்களுக்கும் பழுதுபார்ப்புக்கும் யார் பொறுப்பு?", "மின்சாரம், தண்ணீர், இணையம் மற்றும் பொதுச் செலவுகளை யார் செலுத்துவார்கள் என்று எழுதுங்கள். ஒரே மீட்டரைப் பகிர்ந்தால் கட்டணத்தைப் பிரிக்கும் முறையையும் எழுதுங்கள். குறைகளைத் தெரிவிக்கும் முறை, அவசரப் பழுதுபார்ப்பு, உரிமையாளர் வருவதற்கான முன் அறிவிப்பு ஆகியவற்றைத் தீர்மானியுங்கள்."],
+        ["திட்டம் மாறினால் என்ன செய்வது?", "தொடக்க நாள், சாவிகளை ஒப்படைக்கும் நாள், முடிவு நாள் ஆகியவற்றைப் பாருங்கள். முன்கூட்டியே முடிக்க என்ன காரணங்கள் தேவை, எப்படி அறிவிப்பது எனக் கேளுங்கள். புதுப்பிப்புக்கான நினைவூட்டல் முன்கூட்டியே வெளியேறுவதற்கான அனுமதி என்று கருத வேண்டாம். செல்லப்பிராணிகள், மாற்றங்கள், உள்வாடகை பற்றியும் பேசுங்கள்."],
+        ["வைப்புத்தொகை எப்படித் திரும்பக் கிடைக்கும்?", "திருப்பித் தரும் நாள், கழிவுகள், இயல்பான தேய்மானம், கருத்து வேறுபாடுகளைத் தீர்க்கும் முறை பற்றி ஒப்புக்கொள்ளுங்கள். குடியேறும்போது ஏற்கெனவே உள்ள சேதங்கள், படங்கள், பொருட்கள், சாவிகள், மீட்டர் அளவுகளை ஒன்றாகப் பதிவு செய்யுங்கள். வெளியேறும்போது அதனுடன் ஒப்பிட்டு, கழிவுகளின் விவரங்களையும் இறுதிக் கணக்கையும் பெறுங்கள்."]
+      ]
+    },
+    "lease-signing-and-stamp-duty": {
+      "title": "வாடகை ஒப்பந்தமும் முத்திரைத் தீர்வையும்",
+      "intro": "வீடு அமைந்துள்ள இடத்துக்கான நடைமுறைகளை முன்கூட்டியே சரிபாருங்கள். மின்னணுக் கையொப்பம் மட்டும் போதாமல் இருக்கலாம்.",
+      "entries": [
+        ["எப்போது சட்டத்தரணியை அணுகுவது?", "முகவர் கையெழுத்திட்டால், வைப்புத்தொகையில் பிரச்சினை இருந்தால் அல்லது நிபந்தனை தெளிவாக இல்லையெனில் தனியாகச் சட்ட ஆலோசனை பெறுங்கள். சட்டத்தரணி யாரைப் பிரதிநிதித்துவப்படுத்துகிறார், சேவையில் என்ன அடங்கும், செலவு என்ன, பதிவை யார் கவனிப்பார் எனக் கேளுங்கள்."],
+        ["எந்த ஆவணங்கள் தேவை?", "தேவையான மூல ஆவணங்களை முன்கூட்டியே கேளுங்கள். அடையாளச் சான்று, அதிகாரத்துக்கான சான்று, இறுதி வரைவு மற்றும் இணைப்புகளை எடுத்துச் செல்லுங்கள். மாற்றங்களை அனைவரும் சரிபாருங்கள். வாடகை, வைப்பு, தொழில்சார் கட்டணம், முத்திரைத் தீர்வை, பதிவுக் கட்டணம் ஆகியவற்றைத் தனித்தனியாகக் கணக்கிடுங்கள். கையெழுத்திட்ட பிரதி, ரசீதுகள் மற்றும் பதிவுக் குறிப்புகளை வைத்திருங்கள்."]
+      ]
+    },
+    "lk": {
+      "title": "இலங்கையில் கையெழுத்திடுதல்",
+      "entries": [
+        ["சந்திப்பை ஏற்பாடு செய்யுங்கள்", "வழக்கமான 12 மாத வீட்டு வாடகை ஒப்பந்தத்திற்கு உரிமம் பெற்ற நொத்தாரிசும் குறைந்தது இரண்டு சாட்சிகளும் ஒரே நேரத்தில் முன்னிலையில் இருக்கும்போது கையெழுத்திட ஏற்பாடு செய்யுங்கள். உரிமை, சொத்து விவரம், தேவையான ஆவணங்களை நொத்தாரிசுடன் சரிபாருங்கள்."],
+        ["முத்திரைத் தீர்வையைக் கணக்கிடுங்கள்", "2025 ஏப்ரல் 1 முதல், தீர்வைக்கு உட்பட்ட சாதாரண ஒப்பந்தத்தில் குத்தகை உரிமைக்கான கூடுதல் தொகை உட்பட மொத்த வாடகையின் ஒவ்வொரு ரூ. 1,000க்கும் அதன் ஒரு பகுதிக்கும் ரூ. 20 வீதம் கணக்கிடப்படும். 20 ஆண்டுகளைத் தாண்டினால் முதல் 20 ஆண்டுகள் கணக்கில் கொள்ளப்படும். விலக்கு உண்டா, யார் செலுத்துவது எனக் கேளுங்கள்.", "உதாரணமாக, மாதம் ரூ. 75,000 வீதம் 12 மாதங்களுக்கு ரூ. 900,000 ஆகும். கூடுதல் தொகையோ விலக்கோ இல்லாவிட்டால் மதிப்பிடப்பட்ட தீர்வை ரூ. 18,000. செலுத்தும் முன் தொகை, முறை மற்றும் வங்கிச் சான்றை இணைப்பது பற்றி உறுதிசெய்யுங்கள்."],
+        ["கையெழுத்திட்ட பின்", "உறுதிப் பதிவா அல்லது உரித்துப் பதிவா பொருந்தும் என்று கேளுங்கள். யார் ஆவணங்களைச் சமர்ப்பிப்பார், காலக்கெடு என்ன, பதிவின் முடிவு எப்படிக் கிடைக்கும் எனத் தெரிந்துகொள்ளுங்கள். சமர்ப்பித்த ரசீதை வைத்திருங்கள்."]
+      ]
+    }
+  },
+  "ms": {
+    "heading": "Sebelum menandatangani perjanjian sewa",
+    "label": "Penafian",
+    "disclaimer": "Quixo Homes hanya menyediakan maklumat umum. Panduan ini bukan nasihat undang-undang atau cukai. Peraturan dan bayaran boleh berubah. Semak perjanjian dengan ahli profesional tempatan yang berkelayakan dan sahkan bayaran dengan pihak berkuasa berkaitan sebelum menandatangani atau membayar.",
+    "date": "Dikemas kini pada 18 Disember 2026",
+    "sources": "Sumber rasmi dalam bahasa Inggeris",
+    "home-lease-checklist": {
+      "title": "Perkara yang perlu disemak dalam perjanjian sewa rumah",
+      "intro": "Bincangkan soalan ini bersama sebelum menyerahkan wang atau kunci. Catat persetujuan dalam perjanjian dan pastikan kedua-dua pihak membaca versi yang sama.",
+      "entries": [
+        ["Siapa yang menyewa dan rumah yang mana?", "Semak nama dan alamat pemilik serta penyewa. Jika ejen menandatangani, minta bukti kebenaran pemilik. Padankan alamat dan nombor unit dengan rumah yang dilihat. Senaraikan penghuni, ruang bersama, tempat letak kereta, perabot dan kawasan yang termasuk dalam sewaan."],
+        ["Berapakah bayaran semasa masuk?", "Asingkan sewa pertama, deposit yang boleh dikembalikan dan sewa pendahuluan. Nyatakan cara menolak wang tempahan. Contohnya, sewa sebulan dan deposit dengan jumlah yang sama bersamaan dua bulan sewa sebelum potongan atau caj lain.", "Persetujui mata wang, tarikh dan cara bayaran. Jika butiran bank berubah, sahkan melalui nombor telefon yang sudah dipercayai. Simpan setiap resit."],
+        ["Siapa yang membayar bil dan mengurus pembaikan?", "Tentukan siapa yang menanggung elektrik, air, internet dan kos bersama. Jika berkongsi meter, catat cara membahagikan bil. Persetujui cara melaporkan kerosakan, pihak yang mengurus pembaikan segera dan tempoh notis sebelum lawatan biasa pemilik."],
+        ["Bagaimana jika rancangan berubah?", "Semak tarikh mula, serahan kunci dan tarikh tamat. Tanya bila sewaan boleh ditamatkan lebih awal dan cara memberi notis. Peringatan untuk membincangkan pembaharuan tidak semestinya membenarkan penyewa keluar awal. Bincangkan haiwan peliharaan, pengubahsuaian dan sewaan semula."],
+        ["Bagaimana deposit dipulangkan?", "Tetapkan tarikh pemulangan dan cara menangani potongan, kehausan biasa serta pertikaian. Semasa masuk, rekodkan bersama kerosakan sedia ada, gambar, inventori, kunci dan bacaan meter. Bandingkan rekod yang sama semasa keluar. Minta butiran potongan dan simpan penyata akhir."]
+      ]
+    },
+    "lease-signing-and-stamp-duty": {
+      "title": "Menandatangani perjanjian sewa dan membayar duti setem",
+      "intro": "Semak keperluan di tempat rumah itu berada sebelum menandatangani perjanjian. Tandatangan elektronik sahaja mungkin belum memenuhi semua keperluan.",
+      "entries": [
+        ["Bilakah saya patut berunding dengan peguam?", "Pertimbangkan nasihat bebas jika ejen menandatangani bagi pihak pemilik, deposit dipertikaikan atau syarat kurang jelas. Tanya siapa yang diwakili peguam, skop semakan, kos dan pihak yang mengurus pendaftaran."],
+        ["Apa yang perlu dibawa dan disimpan?", "Tanya dokumen asal yang diperlukan. Bawa pengenalan diri, bukti kuasa, draf terkini dan lampiran. Jika syarat berubah, semua pihak perlu menyemak versi baharu. Asingkan yuran profesional, duti setem dan yuran pendaftaran daripada sewa dan deposit. Simpan perjanjian yang ditandatangani, resit dan rujukan pendaftaran."]
+      ]
+    },
+    "bn": {
+      "title": "Menandatangani perjanjian di Brunei",
+      "entries": [
+        ["Semak jenis sewaan", "Tanya peguam tempatan atau Jabatan Tanah sama ada kelulusan, penyaksian rasmi atau pendaftaran diperlukan. Nyatakan apa-apa kepentingan terdahulu dalam hartanah dan semua pilihan pembaharuan. Tempoh singkat sahaja tidak menentukan keperluan ini."],
+        ["Semak duti sebelum menandatangani", "Kementerian Kewangan menyenaraikan pengecualian duti setem bagi perjanjian sewa rumah dengan sewa sehingga BND 2,000. Sahkan dengan Bahagian Hasil tempoh sewa yang digunakan untuk had ini dan sama ada rumah tersebut layak. Jangan anggap semua unit layak.", "Bagi perjanjian yang dikenakan duti dan ditandatangani di Brunei, uruskan penyeteman sebelum menandatangani. Jika sudah ditandatangani atau ditandatangani di luar negara, segera semak tempoh dan prosedur dengan Bahagian Hasil. Simpan bukti penyeteman atau pengesahan pengecualian."]
+      ]
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { leaseGuides, existingLeaseGuide } from './lease-guides.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,7 +53,7 @@ export function buildMarketLanguages(root, catalog, output) {
         const summary=strings['Change country'];
         output(home+route+'index.html', `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>${t(title)} · ${t(region)} | Quixo Homes</title>
+<title>${typeof title === 'string' ? t(title) : esc(title.text)} · ${t(region)} | Quixo Homes</title>
 <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/review.css"><link rel="stylesheet" href="/assets/rental-guides.css"><link rel="stylesheet" href="/assets/market-languages.css">
 <script type="module" src="/assets/rental-market.mjs"></script></head>
 <body class="localized-market ${cls}" data-country="${market.toUpperCase()}" data-site="quixo-homes-marketing"><a class="skip" href="#main">${t('Skip to content')}</a>
@@ -90,9 +91,13 @@ ${scripts.map(file=>`<script type="module" src="/assets/${file}.mjs"></script>`)
       page('owners/','For property owners',`<section class="container section locale-intro"><h1>${t('For property owners')}</h1><p>${t('Owner introduction')}</p><div class="guide-roles"><a class="journey-primary" href="https://app.quixo.homes/owner-sign-up?country=${market.toUpperCase()}">${t('Create an owner account (English)')}</a><a href="https://app.quixo.homes/login?ownerCountry=${market.toUpperCase()}">${t('Sign in (English)')}</a></div><p>${link('guides/#owner','All owner topics')}</p></section>`);
       page('how-it-works/','How it works',`<section class="container section locale-intro"><h1>${t('How it works')}</h1><h2>${t('Renters')}</h2><p>${t('Renter introduction')}</p>${action('search/','Find a rental')}<h2>${t('For property owners')}</h2><p>${t('Owner introduction')}</p>${action('owners/','List or manage a property')}<h2 id="help">${t('Help')}</h2><a href="mailto:support@quixo.online">support@quixo.online</a></section>`);
       const roles=['renter','owner'];
-      page('guides/','Rental guides',`<div class="guide-content"><h1>${t('Rental guides')}</h1><nav class="guide-roles"><a href="#renter">${t('Renters')}</a><a href="#owner">${t('Owners & managers')}</a></nav>${roles.map(role=>`<section id="${role}"><h2>${t(role==='renter'?'Renters':'For property owners')}</h2><ul>${catalog[role].map(topic=>`<li><a href="${guide(topic)}">${qa(topic)[0]}</a></li>`).join('')}</ul></section>`).join('')}</div>`);
+      const leases = leaseGuides(market, lang, home);
+      for (const entry of leases.pages) {
+        page('guides/'+entry.slug+'/', {text:entry.title}, `<article class="guide-content">${link('guides/','Rental guides')}${entry.body}</article>`);
+      }
+      page('guides/','Rental guides',`<div class="guide-content"><h1>${t('Rental guides')}</h1><nav class="guide-roles"><a href="#renter">${t('Renters')}</a><a href="#owner">${t('Owners & managers')}</a></nav>${leases.links}${roles.map(role=>`<section id="${role}"><h2>${t(role==='renter'?'Renters':'For property owners')}</h2><ul>${catalog[role].map(topic=>`<li><a href="${guide(topic)}">${qa(topic)[0]}</a></li>`).join('')}</ul></section>`).join('')}</div>`);
       for (const g of catalog.guides) {
-        page('guides/'+g.slug+'/',guideNames[g.slug],`<article class="guide-content">${link('guides/','Rental guides')}<h1>${t(guideNames[g.slug])}</h1>${roles.flatMap(role=>catalog[role].filter(topic=>topic.guide===g.slug).map(topic=>{const [q,a]=qa(topic);return `<section id="${topic.id}"><h2>${q}</h2><p>${a}</p></section>`;})).join('')}<nav class="guide-next">${action('search/','Find a rental')}${action('owners/','List or manage a property')}</nav></article>`);
+        page('guides/'+g.slug+'/',guideNames[g.slug],`<article class="guide-content">${link('guides/','Rental guides')}<h1>${t(guideNames[g.slug])}</h1>${g.slug === existingLeaseGuide ? leases.disclaimer + leases.links : ''}${roles.flatMap(role=>catalog[role].filter(topic=>topic.guide===g.slug).map(topic=>{const [q,a]=qa(topic);return `<section id="${topic.id}"><h2>${q}</h2><p>${a}</p></section>`;})).join('')}<nav class="guide-next">${action('search/','Find a rental')}${action('owners/','List or manage a property')}</nav></article>`);
       }
     }
   }
