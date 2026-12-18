@@ -21,7 +21,7 @@ try {
   }
   await pool.request().query('CREATE DATABASE r5proof'); await pool.close();
   pool=await new sql.ConnectionPool({...config,database:'r5proof'}).connect();
-  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261103_01_management_billing.sql']) {
+  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261026_02_property_iso_country.sql','20261103_01_management_billing.sql']) {
     await pool.request().batch(fs.readFileSync(`migrations/${file}`,'utf8'));
   }
   Object.assign(process.env,{MSSQL_SERVER:'127.0.0.1',MSSQL_PORT:String(port),MSSQL_DATABASE:'r5proof',MSSQL_USER:'sa',MSSQL_PASSWORD:password,MSSQL_AUTHENTICATION:'sql-password',MSSQL_ENCRYPT:'false',MSSQL_TRUST_SERVER_CERTIFICATE:'true',ALLOW_LEGACY_AUTH_HEADERS:'false'});
@@ -83,6 +83,12 @@ try {
   const app=express();app.use(express.json());app.use('/api',createSessionAuthMiddleware());app.use('/api/tenancies',createTenancyOnboardingRouter());
   app.use('/api/tenancy-exit',createTenancyExitRouter());
   app.use('/api/maintenance',createMaintenanceLifecycleRouter());
+  const {createMssqlRouter}=await import('../src/api/mssql/index.js');
+  const {createPlatformRouter}=await import('../src/api/platform/router.js');
+  app.use('/api/mssql',createMssqlRouter());
+  app.use('/api/platform',createPlatformRouter());
+  const {installLeaseSignatureProbe, verifyLeaseDraft}=await import('./test-lease-draft-sql.mjs');
+  const checkSignatureProbe=installLeaseSignatureProbe(app);
   app.use((err,req,res,_next)=>res.status(err.status||500).json({error:{message:err.message,code:err.code}}));
   server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
   const origin=`http://127.0.0.1:${server.address().port}`;
@@ -309,6 +315,64 @@ try {
   assert.equal((await q(signatureEvents,{id:signingId})).length,1);
   assert.equal((await onboardingAt(signingId,'/manual-signature',{})).status,200,'signed replay is idempotent');
   assert.equal((await q(signatureEvents,{id:signingId})).length,1,'replay adds no audit event');
+
+  // Use two otherwise signable disposable cases. The event is recorded
+  // before any requests and cannot be overridden by the caller.
+  const practice=await tenancyFixture('Lease rehearsal','pending',null);
+  const ordinary=await tenancyFixture('Standard agreement','pending',null);
+  await q(`INSERT tenancy_lifecycle_events (tenant_id,agreement_id,event_type)
+    VALUES(@tenantId,@id,'lease_rehearsal_started')`,{tenantId:a.tenantId,id:practice});
+  const agreementPath=id=>'/api/mssql/agreements/'+id;
+  const change=(id,payload)=>request(agreementPath(id),payload,a.owner,a.tenantId,'PUT');
+  const sign=id=>request(agreementPath(id)+'/sign',{lease_rehearsal:false});
+  const platform=(table,id,action='select',payload,who=a.owner)=>request('/api/platform/query',{
+    table,action,filters:[{column:'id',operator:'eq',value:id}],payload
+  },who);
+  const raw=await one('SELECT propertyid FROM agreements WHERE id=@id',{id:practice});
+  const associations=async()=>one('SELECT associated_property_ids FROM app_users WHERE id=@id',{id:a.renter.id});
+  const original=await associations();
+  for (const [label,operation] of [
+    ['sign',()=>sign(practice)],
+    ['manual signature',()=>onboardingAt(practice,'/manual-signature',{})],
+    ['activation',()=>onboardingAt(practice,'/activate',{})],
+    ['deposit',()=>onboardingAt(practice,'/deposits',{transactionType:'security_deposit',amount:20})],
+    ['change agreement',()=>change(practice,{signature_status:'fully_signed',lease_rehearsal:false})],
+    ['platform update',()=>platform('agreements',practice,'update',{status:'review'})],
+    ['platform upsert',()=>platform('agreements',practice,'upsert',{id:practice,status:'review'})]
+  ]) {
+    await deniedWithoutWrites('practice '+label,409,operation);
+  }
+  await checkSignatureProbe({practice,ordinary,request,domainSnapshot});
+  assert.deepEqual(await associations(),original);
+  assert.equal((await request(agreementPath(practice),null,a.renter)).status,404);
+  assert.equal((await exitAt(practice,'',null,a.renter)).status,404);
+  assert.equal((await onboardingAt(ordinary,'/practice-draft')).status,404);
+  assert.equal((await onboardingAt(practice,'/practice-draft',null,a.renter)).status,403);
+  for (const [table,id] of [['properties',raw.propertyid],['agreements',practice]]) {
+    const read=await platform(table,id,'select',null,a.renter);
+    assert.equal(read.status,200,JSON.stringify(read.json));
+    assert.deepEqual(read.json.data,[]);
+  }
+  // Simulate an out-of-order authenticated callback, with no Evia connection.
+  const {processEviaWebhook}=await import('../src/api/evia/webhook.js');
+  const requestId=crypto.randomUUID();
+  await q('UPDATE agreements SET eviasignreference=@requestId WHERE id=@id',{id:practice,requestId});
+  const initial=await domainSnapshot();
+  const callback=await processEviaWebhook({RequestId:requestId,event:'request.completed'},
+    {verifiedRequest:true,expectedTenantId:a.tenantId,expectedAgreementId:practice});
+  assert.equal(callback.body.reason,'rehearsal_only');
+  const {acquireEviaArchiveLease}=await import('../src/api/evia/archiveLease.js');
+  await assert.rejects(acquireEviaArchiveLease({tenantId:a.tenantId,agreementId:practice,requestId}),
+    {status:409,code:'LEASE_REHEARSAL_ONLY'});
+  assert.deepEqual(await domainSnapshot(),initial);
+  assert.equal((await change(ordinary,{status:'signed'})).status,409);
+  assert.equal((await change(ordinary,{notes:'Control'})).status,200);
+  assert.equal((await sign(ordinary)).status,200);
+  assert.equal((await one('SELECT status FROM agreements WHERE id=@id',{id:ordinary})).status,'signed');
+  console.log('LEASE_REHEARSAL_SQL=PASS manual onboarding activation generic upsert no_new_access callback archive control');
+
+  await verifyLeaseDraft({a,app,origin,tenancyFixture,one,q,onboardingAt,ordinary,domainSnapshot,
+    deniedWithoutWrites,deniedForOthers,denyExpired});
 
   // Historical reads remain available to managers and the renter after expiry.
   await expireEntitlement();

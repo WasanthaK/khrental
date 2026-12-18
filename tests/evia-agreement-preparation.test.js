@@ -170,3 +170,11 @@ test('a review with unanswered template fields stops before reading the PDF or r
   assert.deepEqual(reads, []);
   assert.deepEqual(calls, []);
 });
+
+test('a rehearsal stops before PDF access or an Evia request even with a valid roster', async t => {
+  const { calls, reads, post } = await fixture(t, undefined, { record: { ...saved, lease_rehearsal: true } });
+  const response = await post({ lease_rehearsal: false });
+  assert.equal(response.status, 409);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(calls, []);
+});

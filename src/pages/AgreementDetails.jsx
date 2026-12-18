@@ -1,3 +1,5 @@
+import PracticeLease from '../components/agreements/LeaseDraftReview.jsx';
+import { requestMssqlApi } from '../services/mssqlApiClient.js';
 import {sanitizeHtml} from '../utils/sanitizeHtml.js';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -212,6 +214,10 @@ const AgreementDetails = () => {
         </div>
       </div>
     );
+  }
+
+  if (agreement.lease_rehearsal) {
+    return <PracticeLease key={id} agreementId={id} request={requestMssqlApi} />;
   }
 
   // Determine status color

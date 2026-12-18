@@ -1,3 +1,4 @@
+import { assertOutsideRehearsal, rehearsalColumn } from '../leaseRehearsal.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { getMssqlPool, sql } from '../mssql/pool.js';
 import { completeStoredEviaSignatories } from './archivedSignatories.js';
@@ -54,7 +55,7 @@ const withLeaseTransaction = async (identity, operation) => {
     agreementRequest.input('requestId', requestId);
     const scoped = await agreementRequest.query(`
       SELECT TOP 1 id, status, signature_status, signed_document_url,
-             signeddocumenturl, signature_pdf_url, signatories_status
+             signeddocumenturl, signature_pdf_url, signatories_status, ${rehearsalColumn()}
       FROM dbo.agreements
       WHERE id = @agreementId AND tenant_id = @tenantId
         AND eviasignreference = @requestId
@@ -65,6 +66,7 @@ const withLeaseTransaction = async (identity, operation) => {
         'Agreement does not belong to this tenant and Evia request.', 404);
     }
 
+    assertOutsideRehearsal(agreement, 'archive');
     const leaseRequest = new sql.Request(transaction);
     leaseRequest.input('tenantId', tenantId);
     leaseRequest.input('requestId', requestId);

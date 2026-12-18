@@ -1,3 +1,5 @@
+import { readLeaseDraft, saveLeaseDraft } from './leaseDraft.js';
+import { assertOutsideRehearsal, rehearsalColumn } from '../leaseRehearsal.js';
 import { withManagementWrite, runManagementQuery, runSingleManagementQuery } from '../managementBilling/store.js';
 import express from 'express';
 import { runQuery, runSingleQuery } from '../mssql/query.js';
@@ -80,6 +82,7 @@ const loadAgreementContext = async (tenantId, agreementId) => {
   const agreement = await runSingleQuery(
     `SELECT TOP 1
        a.*,
+       ${rehearsalColumn('a')},
        au.name AS rentee_name,
        au.email AS rentee_email,
        au.auth_id AS rentee_auth_id,
@@ -132,6 +135,7 @@ const loadAgreementContext = async (tenantId, agreementId) => {
     }
   }
 
+  if (!agreement.lease_rehearsal) {delete agreement.lease_rehearsal;}
   return agreement;
 };
 
@@ -345,6 +349,29 @@ export const createTenancyOnboardingRouter = () => {
     }
   });
 
+  const practiceDraft = async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      requireManagementPermission(req);
+      const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
+      requirePropertyScope(req, agreement.propertyid);
+      if (!agreement.lease_rehearsal) {
+        throw createRequestError(404, 'Practice draft unavailable.', 'LEASE_DRAFT_UNAVAILABLE');
+      }
+      if (req.method === 'PUT') {
+        const data = await withManagementWrite({
+          tenantId: req.tenantId,
+          action: transaction => saveLeaseDraft({
+            tenantId: req.tenantId, agreementId: agreement.id, actorId: req.user.id, body: req.body, transaction
+          })
+        });
+        return res.json({ data });
+      }
+      return res.json({ data: await readLeaseDraft(agreement, req.tenantId) });
+    } catch (error) {next(error);}
+  };
+  router.route('/:agreementId/practice-draft').get(practiceDraft).put(practiceDraft);
+
   router.patch('/:agreementId/billing-schedule', async (req, res, next) => {
     try {
       if (!isAdminRole(req)) {
@@ -395,6 +422,7 @@ export const createTenancyOnboardingRouter = () => {
       requireManagementPermission(req);
       const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
       requirePropertyScope(req, agreement.propertyid);
+      assertOutsideRehearsal(agreement, 'deposit');
 
       const transactionType = String(req.body?.transactionType || req.body?.transaction_type || '').trim().toLowerCase();
       const amount = Number(req.body?.amount);
@@ -478,6 +506,7 @@ export const createTenancyOnboardingRouter = () => {
       requireManagementPermission(req);
       const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
       requirePropertyScope(req, agreement.propertyid);
+      assertOutsideRehearsal(agreement, 'checklist');
 
       const existing = await loadChecklist(req.tenantId, agreement.id);
       if (existing?.items?.length) {
@@ -544,6 +573,7 @@ export const createTenancyOnboardingRouter = () => {
       requireManagementPermission(req);
       const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
       requirePropertyScope(req, agreement.propertyid);
+      assertOutsideRehearsal(agreement, 'checklist_item');
       const checklist = await loadChecklist(req.tenantId, agreement.id);
       if (!checklist) {
         throw createRequestError(404, 'Move-in checklist has not been created.', 'MOVE_IN_CHECKLIST_NOT_FOUND');
@@ -596,6 +626,7 @@ export const createTenancyOnboardingRouter = () => {
       requireManagementPermission(req);
       const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
       requirePropertyScope(req, agreement.propertyid);
+      assertOutsideRehearsal(agreement, 'manual_signature');
 
       if (String(agreement.status).toLowerCase() === 'active' || isAgreementSignatureComplete(agreement)) {
         res.json({ data: await buildOnboardingProjection(req.tenantId, agreement), error: null });
@@ -654,6 +685,7 @@ export const createTenancyOnboardingRouter = () => {
       requireManagementPermission(req);
       const agreement = await loadAgreementContext(req.tenantId, req.params.agreementId);
       requirePropertyScope(req, agreement.propertyid);
+      assertOutsideRehearsal(agreement, 'activate');
 
       if (String(agreement.status).toLowerCase() === 'active') {
         res.json({ data: await buildOnboardingProjection(req.tenantId, agreement), error: null });

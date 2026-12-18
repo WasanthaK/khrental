@@ -1,3 +1,4 @@
+import { rehearsalExists } from '../leaseRehearsal.js';
 import { assertManagementWrite, withManagementWrite, runSingleManagementQuery } from '../managementBilling/store.js';
 import express from 'express';
 import { retireClosedRentalOffers } from '../enquiries/offerStore.js';
@@ -50,7 +51,7 @@ const loadAgreement = async (tenantId, agreementId) => {
      LEFT JOIN properties p ON p.id = a.propertyid AND p.tenant_id = a.tenant_id
      LEFT JOIN property_units u ON u.id = a.unitid AND u.tenant_id = a.tenant_id
      LEFT JOIN app_users au ON au.id = a.renteeid AND au.tenant_id = a.tenant_id
-     WHERE a.tenant_id = @tenantId AND a.id = @agreementId`,
+     WHERE a.tenant_id = @tenantId AND a.id = @agreementId AND NOT ${rehearsalExists('a')}`,
     { tenantId, agreementId }
   );
   if (!agreement) {throw createRequestError(404, 'Agreement not found.', 'AGREEMENT_NOT_FOUND');}

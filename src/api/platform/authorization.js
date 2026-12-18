@@ -53,7 +53,7 @@ const ADMIN_RPCS = new Set([
 
 const TENANT_SELECT_SCOPES = Object.freeze({
   app_users: { column: 'id', permission: PERMISSIONS.PROFILE_READ_SELF },
-  agreements: { column: 'renteeid', permission: PERMISSIONS.AGREEMENTS_READ },
+  agreements: { column: 'renteeid', permission: PERMISSIONS.AGREEMENTS_READ, relation: 'tenant-agreement' },
   invoices: { column: 'renteeid', permission: PERMISSIONS.INVOICES_READ },
   utility_readings: { column: 'renteeid', permission: PERMISSIONS.UTILITIES_READ },
   maintenance_requests: { column: 'renteeid' },

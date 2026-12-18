@@ -1,3 +1,4 @@
+import { assertOutsideRehearsal, rehearsalColumn, rehearsalExists } from './src/api/leaseRehearsal.js';
 import {createLiveBillingWebhook} from './src/api/managementBilling/router.js';
 import express from 'express';
 import cors from 'cors';
@@ -221,7 +222,7 @@ async function createServer() {
       }
 
       const agreement = await runSingleQuery(
-        `SELECT TOP 1 id
+        `SELECT TOP 1 id, ${rehearsalColumn()}
          FROM dbo.agreements
          WHERE id = @agreementId
            AND tenant_id = @tenantId`,
@@ -233,6 +234,7 @@ async function createServer() {
         return;
       }
 
+      assertOutsideRehearsal(agreement, 'callback_token');
       const secret = process.env.EVIA_WEBHOOK_HMAC_SECRET || '';
       if (!secret) {
         res.status(503).json({ error: 'Evia callback verification is not configured.', code: 'EVIA_CALLBACK_VERIFICATION_REQUIRED' });
@@ -275,7 +277,7 @@ async function createServer() {
     requireApiSession,
     resolveTenantContext: resolveEviaSignedDocumentContext,
     loadAgreement: (agreementId, tenantId) => runSingleQuery(
-      `SELECT TOP 1 status, documenturl, processedcontent, eviasignreference, signatories_status
+      `SELECT TOP 1 status, documenturl, processedcontent, eviasignreference, signatories_status, ${rehearsalColumn()}
        FROM dbo.agreements WHERE id = @agreementId AND tenant_id = @tenantId`,
       { agreementId, tenantId }
     )
@@ -287,7 +289,7 @@ async function createServer() {
     loadAgreement: (agreementId, tenantId) => runSingleQuery(
       `SELECT TOP 1 id, tenant_id, status, signature_status, eviasignreference,
        signed_document_url, signeddocumenturl, signature_pdf_url
-       FROM dbo.agreements WHERE id = @agreementId AND tenant_id = @tenantId`,
+       FROM dbo.agreements WHERE id = @agreementId AND tenant_id = @tenantId AND NOT ${rehearsalExists()}`,
       { agreementId, tenantId }
     )
   }));
@@ -314,7 +316,7 @@ async function createServer() {
            eviasignreference,
            signed_document_url,
            signeddocumenturl,
-           signature_pdf_url
+           signature_pdf_url, ${rehearsalColumn()}
          FROM dbo.agreements
          WHERE id = @agreementId
            AND tenant_id = @tenantId`,
@@ -326,6 +328,7 @@ async function createServer() {
         return;
       }
 
+      assertOutsideRehearsal(agreement, 'signed_document');
       const terminalStatus = ['signed', 'completed', 'active'].includes(String(agreement.status || '').toLowerCase())
         || ['signed', 'completed', 'signing_complete'].includes(String(agreement.signature_status || '').toLowerCase());
 

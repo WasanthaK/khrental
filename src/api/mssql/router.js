@@ -661,6 +661,7 @@ export const createMssqlRouter = ({ runAccessExpansion = withAccessExpansion } =
       // Never trust a renter-provided renteeId or omit ownership filtering.
       const ownRenter = isTenantRole({ user: req.user, membership: req.membership });
       const agreements = await listAgreements({
+        renterView: ownRenter,
         tenantId: req.tenantId,
         propertyId: req.query.propertyId,
         renteeId: ownRenter ? (req.user?.id || '00000000-0000-0000-0000-000000000000') : req.query.renteeId,
@@ -686,7 +687,7 @@ export const createMssqlRouter = ({ runAccessExpansion = withAccessExpansion } =
       const agreement = await getAgreementById(req.params.id, req.tenantId);
 
       if (!agreement || (isTenantRole({ user: req.user, membership: req.membership })
-          && String(agreement.renteeid || '').toLowerCase() !== String(req.user?.id || '').toLowerCase())) {
+          && (agreement.lease_rehearsal || String(agreement.renteeid || '').toLowerCase() !== String(req.user?.id || '').toLowerCase()))) {
         res.status(404).json({ error: 'Agreement not found.' });
         return;
       }
