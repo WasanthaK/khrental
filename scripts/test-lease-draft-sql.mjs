@@ -150,6 +150,9 @@ async function verifyBrowser({app,origin,house,a}) {
     plugins: [{name:'draft-sql', resolveId: id => id === entry ? id : null, load: id => id === entry ? fixture : null}],
     build: {write: false, rollupOptions: {input: entry, output:{inlineDynamicImports:true, format:'iife'}}}
   });
+  // Full Chrome requests the site icon automatically. Keep the HTTP error
+  // assertion below strict for every response from the test server.
+  app.get('/favicon.ico', (_req,res) => res.sendStatus(204));
   app.get('/lease-fixture', (_req,res) => res.send('<!doctype html><meta charset="utf-8"><main id="app"></main>'));
   const browser = await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   try {
