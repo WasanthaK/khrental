@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { leaseGuides, leaseSlugs, existingLeaseGuide } from './market-languages/lease-guides.mjs';
 import { languageNav } from './market-languages/build.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +62,7 @@ function carousel(role, market) {
 const placeholder = /<!-- rental carousels -->[\s\S]*?<!-- end rental carousels -->/;
 for (const market of ['', ...Object.keys(markets)]) {
   const countryHome = market ? '/' + market + '/' : '/';
+  const leases = leaseGuides(market, 'en', countryHome);
   const file = countryHome + 'index.html';
   const home = fs.readFileSync(path.join(root, file), 'utf8');
   if (!placeholder.test(home)) {throw new Error('Missing carousel markers in ' + file);}
@@ -79,8 +81,15 @@ for (const market of ['', ...Object.keys(markets)]) {
   output(guideIndex + 'index.html', document('Rental guides for renters and property owners', 'Answers to questions about finding a rental, signing a lease, paying rent, reporting repairs and managing property in ' + region + '.', '/guides/', `
 <h1>Rental guides</h1><p class="guide-intro">Find the answer for the part of renting you’re dealing with today.</p>
 <nav class="guide-roles" aria-label="Choose your role"><a href="#renter">I’m renting</a><a href="#owner">I own or manage a property</a></nav>
+${leases.links}
 ${directory}`, market));
 
+  for (const entry of leases.pages) {
+    output(guidePath(entry.slug, market) + 'index.html', document(entry.title, entry.description, guidePath(entry.slug), `
+<nav aria-label="Breadcrumb"><a href="${countryHome}">Home</a> / <a href="${guideIndex}">Rental guides</a></nav>
+${entry.body}
+<p><a href="${guideIndex}">Browse all rental questions</a></p>`, market));
+  }
   for (const guide of guides) {
     const sections = Object.keys(roles).map(role => {
       const topics = catalog[role].filter(t => t.guide === guide.slug);
@@ -92,10 +101,10 @@ ${directory}`, market));
     output(guidePath(guide.slug, market) + 'index.html', document(guide.title, guide.description.replace('Sri Lanka and Brunei', region), guidePath(guide.slug), `
 <nav aria-label="Breadcrumb"><a href="${countryHome}">Home</a> / <a href="${guideIndex}">Rental guides</a></nav>
 <h1>${escapeHtml(guide.title)}</h1><p class="guide-intro">${escapeHtml(guide.intro)}</p>
-${sections}<nav class="guide-next" aria-label="Rental actions">${actions}</nav><p><a href="${guideIndex}">Browse all rental questions</a></p>`, market));
+${guide.slug === existingLeaseGuide ? leases.disclaimer + leases.links : ''}${sections}<nav class="guide-next" aria-label="Rental actions">${actions}</nav><p><a href="${guideIndex}">Browse all rental questions</a></p>`, market));
   }
 }
-const urls = ['/', '/guides/', ...guides.map(g => guidePath(g.slug))];
+const urls = ['/', '/guides/', ...guides.map(g => guidePath(g.slug)), ...leaseSlugs.map(slug => guidePath(slug))];
 output('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   urls.map(url => '  <url><loc>' + site + url + '</loc></url>').join('\n') + '\n</urlset>\n');
 const ids = new Set();
@@ -105,4 +114,4 @@ for (const { id, guide } of [...renter, ...owner]) {
   }
   ids.add(id);
 }
-console.log(`${ids.size} questions across ${guides.length} rental guides. ${urls.length} canonical pages.`);
+console.log(`${ids.size} questions across ${guides.length} rental guides plus ${leaseSlugs.length} lease guides. ${urls.length} canonical pages.`);

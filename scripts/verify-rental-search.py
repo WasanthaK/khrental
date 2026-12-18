@@ -27,10 +27,19 @@ class Page(HTMLParser):
         super().__init__()
         self.ids, self.links, self.canonicals, self.meta, self.titles = [], set(), [], {}, []
         self.start_titles = self.h1_count = 0
+        self.markets = []
+        self.notice_before_sections = False
+        self.seen_section = False
         self.feed(read(path))
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        if tag == 'aside' and values.get('class') == 'lease-notice':
+            self.notice_before_sections = not self.seen_section
+        if tag == 'section':
+            self.seen_section = True
+            if 'data-lease-market' in values:
+                self.markets.append(values['data-lease-market'])
         if 'id' in values:
             self.ids.append(values['id'])
         if tag == 'a':
@@ -55,6 +64,8 @@ class Page(HTMLParser):
 
 catalog = json.loads((ROOT / 'scripts/rental-guide-content.json').read_text())
 expected = {'/', '/guides/'} | {'/guides/' + g['slug'] + '/' for g in catalog['guides']}
+lease_slugs = ('home-lease-checklist', 'lease-signing-and-stamp-duty')
+expected.update('/guides/' + slug + '/' for slug in lease_slugs)
 xml = ElementTree.fromstring(read('/sitemap.xml'))
 listed = [node.text for node in xml.findall('{*}url/{*}loc')]
 assert sorted(listed) == sorted(ORIGIN + path for path in expected), 'Unexpected sitemap contents'
@@ -102,6 +113,27 @@ for market, language in [('lk', 'si'), ('lk', 'ta'), ('bn', 'ms')]:
         href = prefix + 'guides/' + topic['guide'] + '/#' + topic['id']
         assert href in localized_home.links, href
     assert 'rent-within-budget' in Page(prefix+'guides/finding-a-rental/').ids
+
+# A language switch, direct visit or no-script visit must retain the disclaimer
+# and show only the appropriate country's formalities and official sources.
+for prefix in ('/', '/lk/', '/lk/si/', '/lk/ta/', '/bn/', '/bn/ms/'):
+    root = prefix + 'guides/'
+    directory = pages[root] if prefix == '/' else Page(root)
+    existing = Page(root + 'lease-agreements-and-renewals/')
+    assert existing.notice_before_sections, root
+    markets = ['lk', 'bn'] if prefix == '/' else [prefix.split('/')[1]]
+    for slug in lease_slugs:
+        path = root + slug + '/'
+        assert path in directory.links and path in existing.links, path
+        article = pages[path] if prefix == '/' else Page(path)
+        assert article.h1_count == 1 and article.notice_before_sections, path
+        assert root in article.links and root + next(s for s in lease_slugs if s != slug) + '/' in article.links, path
+        if prefix != '/':
+            assert article.meta['robots'] == 'noindex,nofollow', path
+        if slug == 'lease-signing-and-stamp-duty':
+            assert article.markets == markets, path
+            for code, domain in [('lk', 'www.ird.gov.lk'), ('bn', 'www.mof.gov.bn')]:
+                assert any(urlsplit(link).hostname == domain for link in article.links) == (code in markets), path
 
 robots = read('/robots.txt')
 groups = robots.strip().split('\n\n')
