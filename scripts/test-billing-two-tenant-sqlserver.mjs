@@ -1404,18 +1404,6 @@ async function verifyMonthlyManagementAccessAgainstDisposableSql(pool) {
   await pool.request().batch(fs.readFileSync(path.resolve('migrations/20261103_01_management_billing.sql'), 'utf8'));
   const scoped = await fixture(pool, 'Scoped management expiry proof', 1000, 25);
   const unscoped = await fixture(pool, 'Unchanged testing organization', 2000, 50);
-  await pool.request().batch(`IF OBJECT_ID('dbo.tenancy_lifecycle_events') IS NULL
-    CREATE TABLE dbo.tenancy_lifecycle_events (
-            id UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_tenancy_lifecycle_events PRIMARY KEY DEFAULT NEWID(),
-            tenant_id UNIQUEIDENTIFIER NOT NULL,
-            agreement_id UNIQUEIDENTIFIER NOT NULL,
-            event_type NVARCHAR(100) NOT NULL,
-            from_status NVARCHAR(50) NULL,
-            to_status NVARCHAR(50) NULL,
-            actor_user_id UNIQUEIDENTIFIER NULL,
-            metadata NVARCHAR(MAX) NULL,
-            createdat DATETIMEOFFSET NOT NULL CONSTRAINT DF_tenancy_lifecycle_events_createdat DEFAULT SYSUTCDATETIME()
-        );`);
   const confirmSchedule = item => query(pool, `INSERT INTO dbo.tenancy_lifecycle_events
     (tenant_id,agreement_id,event_type,metadata) VALUES (@tenantId,@agreementId,'owner_billing_schedule',@metadata)`,
     {...item, metadata: JSON.stringify({billingDay: 2, paymentDueDay: 21})});
@@ -2867,6 +2855,21 @@ async function main() {
     await pool.request().batch(
       'ALTER TABLE dbo.agreements ADD activated_at DATETIMEOFFSET NULL'
     );
+
+    // The signing, callback and renter checks read the case marker before
+    // the monthly billing scenarios. Use the same reduced event schema.
+    await pool.request().batch(`IF OBJECT_ID('dbo.tenancy_lifecycle_events') IS NULL
+      CREATE TABLE dbo.tenancy_lifecycle_events (
+              id UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_tenancy_lifecycle_events PRIMARY KEY DEFAULT NEWID(),
+              tenant_id UNIQUEIDENTIFIER NOT NULL,
+              agreement_id UNIQUEIDENTIFIER NOT NULL,
+              event_type NVARCHAR(100) NOT NULL,
+              from_status NVARCHAR(50) NULL,
+              to_status NVARCHAR(50) NULL,
+              actor_user_id UNIQUEIDENTIFIER NULL,
+              metadata NVARCHAR(MAX) NULL,
+              createdat DATETIMEOFFSET NOT NULL CONSTRAINT DF_tenancy_lifecycle_events_createdat DEFAULT SYSUTCDATETIME()
+          );`);
 
     process.env.MSSQL_SERVER = '127.0.0.1';
     process.env.MSSQL_PORT = String(port);

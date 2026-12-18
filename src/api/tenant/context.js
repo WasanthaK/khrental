@@ -1,3 +1,4 @@
+import { rehearsalExists } from '../leaseRehearsal.js';
 import { runQuery, runSingleQuery } from '../mssql/query.js';
 
 const TABLE_EXISTS_CACHE = new Map();
@@ -268,6 +269,7 @@ const listAssignedRenteeIdsForProperties = async ({ tenantId, propertyIds }) => 
        FROM agreements
        WHERE tenant_id = @tenantId
          AND renteeid IS NOT NULL
+         AND NOT ${rehearsalExists()}
          AND propertyid IN (${propertyPlaceholders.join(', ')})`,
       params
     );

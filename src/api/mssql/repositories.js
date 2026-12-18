@@ -1,3 +1,4 @@
+import { assertOutsideRehearsal, rehearsalColumn, rehearsalExists } from '../leaseRehearsal.js';
 import { assertManagementWrite, runManagementQuery } from '../managementBilling/store.js';
 import crypto from 'node:crypto';
 import { paginateQuery, runQuery, runSingleQuery } from './query.js';
@@ -281,6 +282,7 @@ const mapAgreementRow = (row) => {
     agreement[key] = parseJsonValue(value);
   });
 
+  if (!agreement.lease_rehearsal) {delete agreement.lease_rehearsal;}
   agreement.properties = createNestedEntity(row, 'property');
   agreement.property = agreement.properties;
   agreement.property_units = createNestedEntity(row, 'unit');
@@ -370,6 +372,7 @@ const mapTenantMembershipRow = (row) => {
 const AGREEMENT_SELECT = `
   SELECT
     a.*,
+    ${rehearsalColumn('a')},
     p.id AS property__id,
     p.name AS property__name,
     p.address AS property__address,
@@ -1759,7 +1762,7 @@ export const updateInvoice = async (id, payload = {}, tenantId) => {
   return mapInvoiceRow(rows[0] || null);
 };
 
-export const listAgreements = async ({ tenantId, propertyId, renteeId, status, unitIds, statuses, page = 1, pageSize = DEFAULT_PAGE_SIZE } = {}) => {
+export const listAgreements = async ({ tenantId, propertyId, renteeId, renterView = false, status, unitIds, statuses, page = 1, pageSize = DEFAULT_PAGE_SIZE } = {}) => {
   const filters = [];
   const params = {};
   const normalizeList = (value) => (
@@ -1778,6 +1781,7 @@ export const listAgreements = async ({ tenantId, propertyId, renteeId, status, u
     params.renteeId = renteeId;
   }
 
+  if (renterView) {filters.push(`NOT ${rehearsalExists('a')}`);}
   const normalizedUnitIds = normalizeList(unitIds);
   if (normalizedUnitIds.length > 0) {
     const placeholders = normalizedUnitIds.map((unitId, index) => {
@@ -2005,6 +2009,7 @@ UPDATE agreements
      OUTPUT INSERTED.id INTO @rental_changed
      WHERE id = @id
        AND tenant_id = @tenantId
+       AND NOT ${rehearsalExists()}
        AND LOWER(LTRIM(RTRIM(COALESCE(status, '')))) NOT IN ('signed', 'completed', 'active', 'closed')
        AND LOWER(LTRIM(RTRIM(COALESCE(signature_status, '')))) NOT IN ('signed', 'completed', 'signing_complete');
 SELECT a.* FROM dbo.agreements a JOIN @rental_changed c ON c.id=a.id;`,
@@ -2013,6 +2018,7 @@ SELECT a.* FROM dbo.agreements a JOIN @rental_changed c ON c.id=a.id;`,
 
   if (rows[0]) {return getAgreementById(rows[0].id, tenantId);}
   const existing = await getAgreementById(id, tenantId);
+  assertOutsideRehearsal(existing, 'agreement_update');
   if (existing) {
     throw Object.assign(new Error('Signed agreements cannot be changed through generic updates.'), {
       status: 409, code: 'SIGNED_AGREEMENT_IMMUTABLE'
@@ -2050,7 +2056,7 @@ export const markAgreementSigned = async (id, tenantId) => {
     const stateResult = await stateRequest.query(`
       SELECT TOP 1 id, status, eviasignreference, evia_document_id,
              signature_request_id, signature_status, signature_sent_at,
-             signature_completed_at
+             signature_completed_at, ${rehearsalColumn()}
       FROM agreements WITH (UPDLOCK, HOLDLOCK)
       WHERE id = @id AND tenant_id = @tenantId
     `);
@@ -2059,6 +2065,7 @@ export const markAgreementSigned = async (id, tenantId) => {
       throw createRepositoryError(404, 'Agreement not found.', 'AGREEMENT_NOT_FOUND');
     }
 
+    assertOutsideRehearsal(current, 'manual_sign');
     const eligibility = evaluateManualSigning(current);
     if (eligibility.alreadySigned) {
       // Exact manual-sign replay is a read-only success; never repeat unit,

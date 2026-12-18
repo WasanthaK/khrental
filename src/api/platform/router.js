@@ -1,3 +1,4 @@
+import { assertOutsideRehearsal, rehearsalColumn, rehearsalExists } from '../leaseRehearsal.js';
 import { assertGenericAgreementWriteSafe, assertGenericAgreementRecordMutable } from '../mssql/agreementWritePolicy.js';
 import {isPlatformAdmin as defaultPlatformAdmin} from '../mssql/platformAdminRouter.js';
 import {storageUploadPolicy,requireTenantStorageAdmin,uploadRequiresManagementEntitlement} from '../storage/mutationPolicy.js';
@@ -501,11 +502,14 @@ const getResourceScopeConstraint = ({ table, resourceScope, params, tenantId }) 
   params.authorizationTenantId = tenantId;
 
   switch (resourceScope.kind) {
+    case 'tenant-agreement':
+      return `NOT ${rehearsalExists()}`;
     case 'tenant-property':
       return `EXISTS (
         SELECT 1 FROM agreements authorization_agreement
         WHERE authorization_agreement.tenant_id = @authorizationTenantId
           AND authorization_agreement.renteeid = @authorizationUserId
+          AND NOT ${rehearsalExists('authorization_agreement')}
           AND authorization_agreement.propertyid = ${table}.id
       )`;
     case 'tenant-unit':
@@ -513,6 +517,7 @@ const getResourceScopeConstraint = ({ table, resourceScope, params, tenantId }) 
         SELECT 1 FROM agreements authorization_agreement
         WHERE authorization_agreement.tenant_id = @authorizationTenantId
           AND authorization_agreement.renteeid = @authorizationUserId
+          AND NOT ${rehearsalExists('authorization_agreement')}
           AND authorization_agreement.unitid = ${table}.id
       )`;
     case 'tenant-payment':
@@ -562,7 +567,8 @@ const verifyTenantInsertScope = async ({ table, payload, resourceScope, tenantId
         `SELECT TOP 1 id FROM agreements
          WHERE tenant_id = @tenantId
            AND renteeid = @userId
-           AND propertyid = @propertyId`,
+           AND propertyid = @propertyId
+           AND NOT ${rehearsalExists()}`,
         { tenantId, userId: resourceScope.userId, propertyId: row.propertyid }, transaction
       );
       if (!agreement) {
@@ -802,8 +808,11 @@ const executeUpdate = async ({ table, payload, filters = [], tenantId = null, tr
   if (safeTable === 'agreements') {
     // The surrounding management transaction is SERIALIZABLE. Lock the full
     // authorized target set before any row changes, including bulk/upsert.
-    const current = await runQuery(`SELECT status, signature_status FROM agreements WITH (UPDLOCK,HOLDLOCK) ${whereClause}`, params, transaction);
-    current.forEach(assertGenericAgreementRecordMutable);
+    const current = await runQuery(`SELECT status, signature_status, ${rehearsalColumn()} FROM agreements WITH (UPDLOCK,HOLDLOCK) ${whereClause}`, params, transaction);
+    for (const record of current) {
+      assertOutsideRehearsal(record, 'platform_update');
+      assertGenericAgreementRecordMutable(record);
+    }
   }
 
   const assignments = entries.map(([key, value], index) => {
@@ -964,7 +973,7 @@ const executeRpc = async (name, args = {}, tenantContext = null, transaction = n
       const rows = await runQuery(
         `SELECT DISTINCT u.*
          FROM app_users u
-         LEFT JOIN agreements a ON a.renteeid = u.id
+         LEFT JOIN agreements a ON a.renteeid = u.id AND NOT ${rehearsalExists('a')}
          WHERE u.tenant_id = @tenantId
            AND (a.propertyid = @propertyId OR u.associated_property_ids LIKE '%' + @propertyId + '%')
            AND u.user_type = 'rentee'`,
@@ -978,7 +987,7 @@ const executeRpc = async (name, args = {}, tenantContext = null, transaction = n
       const rows = await runQuery(
         `SELECT DISTINCT u.*
          FROM app_users u
-         INNER JOIN agreements a ON a.renteeid = u.id
+         INNER JOIN agreements a ON a.renteeid = u.id AND NOT ${rehearsalExists('a')}
          WHERE u.tenant_id = @tenantId
            AND a.tenant_id = @tenantId
            AND a.unitid = @unitId

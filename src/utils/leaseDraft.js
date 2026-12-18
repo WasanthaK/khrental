@@ -7,7 +7,7 @@ export const draftLimits = Object.freeze({
   landlord: 160, landlordAddress: 320, capacity: 20, tenantAddress: 320,
   monthlyRent: 15, depositAmount: 15, paymentDueDay: 2, credit: 15,
   utilities: 300, noticePeriod: 200, paymentMethods: 160, account: 70,
-  petPolicy: 300, inventory: 1500, additionalTerms: 1500
+  petPolicy: 300, inventory: 1500, additionalTerms: 8000
 });
 
 export function validDraftAnswers(answers) {
@@ -34,6 +34,23 @@ export function initialLeaseAnswers(source) {
     ...saved
   };
   return Object.fromEntries(Object.keys(draftLimits).map(key => [key, text(base[key])]));
+}
+
+// The first month in this term that needs the last-day rule. A 29th
+// may need to skip a leap February before it reaches a shorter month.
+function shortMonthExample(day, start, end) {
+  if (day <= 28 || !start || !end) {return '';}
+  const date = new Date(start);
+  if (!Number.isFinite(date.getTime())) {return '';}
+  for (let offset = 0; offset < 24; offset++) {
+    const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset + 1, 0));
+    const iso = last.toISOString().slice(0, 10);
+    if (iso > end) {break;}
+    if (last.getUTCDate() < day && iso >= start) {
+      return 'For example, rent would be due on ' + formatDate(iso) + '.';
+    }
+  }
+  return '';
 }
 
 export function leaseDraft(source, answers) {
@@ -92,7 +109,7 @@ export function leaseDraft(source, answers) {
       `Tenant — ${f.renteeName || 'Name to confirm'}, ${f.renteePermanentAddress || 'address to confirm'}.`,
       `Home — ${f.premises || 'Address to confirm'}.`]],
     ['Term and possession', [`The proposed term runs from ${f.startDate || 'a date to confirm'} to ${f.endDate || 'a date to confirm'}. Record the condition and keys together at handover.`]],
-    ['Rent and payment', [`Monthly rent is ${validRent ? f.monthlyRent : 'to confirm'}, due on ${due}.`, payment]],
+    ['Rent and payment', [`Monthly rent is ${validRent ? f.monthlyRent : 'to confirm'}, due on ${due}.`, correctDay && shortMonthExample(day, terms.startDate, terms.endDate), payment]],
     ['Deposit and advances', [securityText, validCredit && credit > 0 && `Credit ${display(credit)} once against the first rent. The deposit stays unchanged.`]],
     ['Bills and repairs', [a.utilities || 'Bill arrangements to confirm.', 'Report damage promptly. Agree on access for repairs and record the costs.']],
     ['Use and safety', ['Use the home for residential purposes and keep it safe.', a.petPolicy]],

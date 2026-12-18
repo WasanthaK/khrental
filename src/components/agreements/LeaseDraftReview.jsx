@@ -6,16 +6,27 @@ export function LeaseDraftReview({ source, onSave }) {
   const [answers, setAnswers] = useState(() => initialLeaseAnswers(source));
   const [revision, setRevision] = useState(source.revision);
   const [status, setStatus] = useState('idle');
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) {return;}
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const [review, setReview] = useState(false);
   const draft = leaseDraft(source, answers);
   const busy = status === 'saving';
   const change = key => event => {
     setAnswers({ ...answers, [key]: event.target.value, ...(key === 'paymentMethods' ? { account: '' } : {}) });
+    setDirty(true);
     setStatus('idle');
   };
   const field = (key, label, mode = 'text') => {
     const props = {name: key, value: answers[key], onChange: change(key), autoComplete: 'off', maxLength: draftLimits[key]};
-    return <label>{label}{mode === 'textarea' ? <textarea rows={3} {...props} /> : <input inputMode={mode} {...props} />}</label>;
+    return <label>{label}{mode === 'textarea' ? <textarea rows={key === 'utilities' || key === 'noticePeriod' ? 2 : 3} {...props} /> : <input inputMode={mode} {...props} />}</label>;
   };
   const choice = (key, label, options) => <label>{label}
     <select name={key} value={answers[key]} onChange={change(key)}>
@@ -31,6 +42,7 @@ export function LeaseDraftReview({ source, onSave }) {
       const result = await onSave({ answers, revision });
       if (result?.revision !== revision + 1) {throw new Error('Unconfirmed save');}
       setRevision(result.revision);
+      setDirty(false);
       setStatus('saved');
     } catch (error) {
       setStatus(error.status === 409 ? 'conflict' : 'failed');
@@ -39,7 +51,7 @@ export function LeaseDraftReview({ source, onSave }) {
   const feedback = {
     saved: 'Draft saved. You can come back to it later.',
     failed: 'Could not confirm the save. Your edits are still here. Try again.',
-    conflict: 'Another edit was saved. Copy your changes before reopening the draft.'
+    conflict: 'The draft or offer changed. Copy your edits before reopening the draft.'
   };
   return <form className="lease-review" onSubmit={save}>
     <header>
@@ -75,8 +87,8 @@ export function LeaseDraftReview({ source, onSave }) {
               <p>No saved bank account. Check the details with the owner.</p>}
             <p>Confirm the account each time you reopen this draft. Only the last four digits appear.</p>
           </div>}
-          {field('utilities', 'Who pays the bills?')}
-          {field('noticePeriod', 'What notice did you agree on?')}
+          {field('utilities', 'Who pays the bills?', 'textarea')}
+          {field('noticePeriod', 'What notice did you agree on?', 'textarea')}
           <details open={!source.saved?.landlord || !source.saved?.landlordAddress || !source.saved?.capacity || !(source.saved?.tenantAddress || source.rentee.permanent_address)}>
             <summary>Owner and tenant</summary>
             {field('landlord', 'Legal owner’s full name')}

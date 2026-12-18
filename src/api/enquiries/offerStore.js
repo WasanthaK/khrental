@@ -1,3 +1,4 @@
+import { isRehearsalOffer, REHEARSAL_EVENT, rehearsalColumn } from '../leaseRehearsal.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
 import {randomUUID} from 'node:crypto';
 import {createEnquiryStore} from './store.js';
@@ -138,7 +139,7 @@ export const createOfferStore=({poolProvider}={})=>{
         await q("UPDATE dbo.property_rental_offers SET status='accepted',accepted_at=SYSUTCDATETIME(),consent_version='rental-offer-v1',version=version+1,updated_at=SYSUTCDATETIME() WHERE enquiry_id=@id",{id});
       }else if(input.action==='agreement'&&owner){
         const previous = old?.status === 'agreement' && old.agreement_id
-          ? (await q('SELECT * FROM dbo.agreements WITH(UPDLOCK,HOLDLOCK) WHERE id=@id AND tenant_id=@tenantId', {id:old.agreement_id,tenantId:e.tenant_id}))[0] : null;
+          ? (await q(`SELECT *, ${rehearsalColumn()} FROM dbo.agreements WITH(UPDLOCK,HOLDLOCK) WHERE id=@id AND tenant_id=@tenantId`, {id:old.agreement_id,tenantId:e.tenant_id}))[0] : null;
         const replacing = canReplaceRentalDraft(previous);
         if((old?.status!=='accepted'&&!replacing)||old.hold_until<=now||ap?.status!=='accepted'||ap.version!==old.application_version||!['pending','responded'].includes(e.status)){
           throw conflict('RENTAL_HOLD_EXPIRED','A current accepted offer and reservation are required.');
@@ -167,6 +168,9 @@ export const createOfferStore=({poolProvider}={})=>{
         if(membership&&(membership.status!=='active'||!['rentee','tenant'].includes(membership.role))){throw conflict('RENTAL_MEMBERSHIP_CONFLICT','Existing account access requires an authorised review.');}
         const previousLink = replacing ? (await q('SELECT accepted_version FROM dbo.rental_offer_agreement_links WHERE agreement_id=@id AND enquiry_id=@enquiryId', {id:previous.id,enquiryId:id}))[0] : null;
         if (replacing && !previousLink) {throw conflict('RENTAL_AGREEMENT_LINK_MISSING','The cancelled agreement needs review before replacement.');}
+        // Replacement keeps the original case restriction even after the test
+        // switch is cleared. Never reclassify an existing ordinary agreement.
+        const rehearsal = previous ? previous.lease_rehearsal : isRehearsalOffer(e);
         const acceptedVersion = previousLink?.accepted_version || old.version;
         const agreementId=randomUUID();
         const terms=JSON.stringify({monthlyRent:Number(old.rent),depositAmount:Number(old.deposit),feesAmount:Number(old.fees),
@@ -179,12 +183,17 @@ export const createOfferStore=({poolProvider}={})=>{
         await q(`INSERT INTO dbo.rental_offer_agreement_links(agreement_id,enquiry_id,accepted_version,application_version,unit_id,rent,deposit,start_date,end_date)
           VALUES(@agreementId,@id,@acceptedVersion,@applicationVersion,@unitId,@rent,@deposit,@startDate,@endDate)`,
         {agreementId,id,acceptedVersion,applicationVersion:old.application_version,unitId:old.unit_id||null,rent:old.rent,deposit:old.deposit,startDate:old.start_date,endDate:old.end_date});
-        if(!membership){await q(`INSERT INTO dbo.tenant_memberships(id,tenant_id,app_user_id,role,status,is_default)
+        if (rehearsal) {
+          await q(`INSERT INTO dbo.tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id)
+            VALUES(@tenantId,@agreementId,@eventType,@actorId)`,
+          {tenantId:e.tenant_id,agreementId,eventType:REHEARSAL_EVENT,actorId:actor.actorId});
+        }
+        if(!membership && !rehearsal){await q(`INSERT INTO dbo.tenant_memberships(id,tenant_id,app_user_id,role,status,is_default)
           VALUES(@id,@tenantId,@seekerId,'rentee','active',0)`,{id:randomUUID(),tenantId:e.tenant_id,seekerId:e.seeker_id});}
         await q("UPDATE dbo.property_rental_offers SET agreement_id=@agreementId,status='agreement',version=version+1,updated_at=SYSUTCDATETIME() WHERE enquiry_id=@id",{id,agreementId});
         await q(`INSERT INTO dbo.tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id,metadata)
           VALUES(@tenantId,@agreementId,'accepted_offer_linked',@actorId,@metadata)`,
-        {tenantId:e.tenant_id,agreementId,actorId:actor.actorId,metadata:JSON.stringify({enquiryId:id,acceptedVersion,applicationVersion:old.application_version,existingIdentity:true,membershipCreated:!membership,replacesAgreementId:previous?.id||null})});
+        {tenantId:e.tenant_id,agreementId,actorId:actor.actorId,metadata:JSON.stringify({enquiryId:id,acceptedVersion,applicationVersion:old.application_version,existingIdentity:true,membershipCreated:!membership && !rehearsal,replacesAgreementId:previous?.id||null})});
       }else if(old&&['offered','accepted','agreement'].includes(old.status)&&
           (input.action==='withdraw'||(!owner&&input.action==='decline'&&old.status==='offered'))){
         await q("UPDATE dbo.property_rental_offers SET status=@status,version=version+1,updated_at=SYSUTCDATETIME() WHERE enquiry_id=@id",{id,status:input.action==='decline'?'declined':'withdrawn'});

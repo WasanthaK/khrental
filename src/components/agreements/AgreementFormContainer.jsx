@@ -1,3 +1,5 @@
+import PracticeLease from './LeaseDraftReview.jsx';
+import { requestMssqlApi } from '../../services/mssqlApiClient.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -213,7 +215,7 @@ const AgreementFormContainer = () => {
 
   useEffect(() => {
     const handleBeforeUnload = (event) => {
-      if (id && initialData) {
+      if (id && initialData && !initialData.lease_rehearsal) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -232,6 +234,10 @@ const AgreementFormContainer = () => {
         </div>
       </div>
     );
+  }
+
+  if (initialData?.lease_rehearsal) {
+    return <PracticeLease key={id} agreementId={id} request={requestMssqlApi} />;
   }
 
   // An incomplete review opens only the PDF. Do not mount signing controls

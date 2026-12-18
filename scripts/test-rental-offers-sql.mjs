@@ -291,6 +291,61 @@ export const verifyRentalOffers=async({pool,query:q,owner,foreignOwner,denyExpir
  await assert.rejects(q("UPDATE agreements SET status='active' WHERE id=@id",{id:firstAgreement.offer.agreementId}),e=>[51101,51103].includes(e.number));
  await store.change(repeat.actor,repeat.id,request('withdraw',7));
  await assert.rejects(q("UPDATE agreements SET status='active' WHERE id=@id",{id:firstAgreement.offer.agreementId}),e=>e.number===51103);
+ // A new, precisely scoped test offer creates a draft without giving the
+ // applicant workspace membership. A retry after the switch is removed
+ // must return the same agreement with its original restriction.
+ // Include the saved address and account columns read by the draft projection
+ // in this suite's reduced schema. The onboarding suite uses the full migration.
+ await q(`ALTER TABLE app_users ADD permanent_address NVARCHAR(MAX);
+   ALTER TABLE properties ADD name NVARCHAR(255),address NVARCHAR(MAX),
+     bank_name NVARCHAR(255),bank_branch NVARCHAR(255),bank_account_number NVARCHAR(255);
+   ALTER TABLE property_units ADD bank_name NVARCHAR(255),bank_branch NVARCHAR(255),bank_account_number NVARCHAR(255);`);
+ const practiceProperty=await property();
+ const practice=await candidate(practiceProperty);
+ await q("UPDATE properties SET name='Example House',address='12 Example Road' WHERE id=@id",{id:practiceProperty.id});
+ await q("UPDATE app_users SET permanent_address='3 Example Lane' WHERE id=@id",{id:practice.actor.actorId});
+ await store.change(owner,practice.id,request('issue',0,true,terms()),true);
+ await store.change(practice.actor,practice.id,request('accept',1,false,{consent:true}));
+ const preparePractice=request('agreement',2,true,{templateId});
+ const oldEnv=process.env;
+ let rehearsalId;
+ try {
+   process.env={...oldEnv,NODE_ENV:'test',LEASE_REHEARSAL_TENANT_ID:owner.tenantId,LEASE_REHEARSAL_ENQUIRY_ID:practice.id};
+   rehearsalId=(await store.change(owner,practice.id,preparePractice,true)).offer.agreementId;
+ } finally {
+   process.env=oldEnv;
+ }
+ assert.equal((await store.change(owner,practice.id,preparePractice,true)).offer.agreementId,rehearsalId);
+ assert.equal((await q("SELECT id FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId AND agreement_id=@id AND event_type='lease_rehearsal_started'",{tenantId:owner.tenantId,id:rehearsalId})).length,1);
+ assert.equal((await q('SELECT id FROM tenant_memberships WHERE app_user_id=@id',{id:practice.actor.actorId})).length,0);
+ const {readLeaseDraft}=await import('../src/api/platform/leaseDraft.js');
+ const queryOne=async(...args)=>(await q(...args))[0];
+ const savedAgreement=await queryOne(`SELECT a.*,p.name AS property_name,p.address AS property_address,au.name AS rentee_name
+   FROM agreements a JOIN properties p ON a.propertyid=p.id AND a.tenant_id=p.tenant_id
+   JOIN app_users au ON a.renteeid=au.id WHERE a.id=@id AND a.tenant_id=@tenantId`,{id:rehearsalId,tenantId:owner.tenantId});
+ const draft=await readLeaseDraft(savedAgreement,owner.tenantId,queryOne);
+ assert.deepEqual(draft.property,{name:'Example House',address:'12 Example Road',country_code:'LK'});
+ assert.deepEqual(draft.rentee,{name:'Synthetic seeker',permanent_address:'3 Example Lane'});
+ assert.equal(draft.terms.currency,'LKR');
+ assert.equal(draft.terms.monthlyRent,100);
+ assert.equal(draft.terms.depositAmount,200);
+ assert.equal(draft.terms.additionalTerms,terms().terms);
+ assert.equal(draft.terms.startDate,savedAgreement.startdate.toISOString().slice(0,10));
+ assert.equal(draft.terms.endDate,savedAgreement.enddate.toISOString().slice(0,10));
+ assert.equal(draft.revision,0);
+ assert.equal(JSON.stringify(draft).includes(practice.actor.actorId.toUpperCase()),false);
+ assert.equal(draft.unitRequired,false);
+ // Replacing a cancelled draft must not grant the applicant real workspace
+ // access. The selection switch was already restored before the replay above.
+ await q("UPDATE agreements SET status='cancelled' WHERE id=@id",{id:rehearsalId});
+ const replacePractice=request('agreement',3,true,{templateId:newTemplate});
+ const replacementId=(await store.change(owner,practice.id,replacePractice,true)).offer.agreementId;
+ assert.notEqual(replacementId,rehearsalId);
+ assert.equal((await store.change(owner,practice.id,replacePractice,true)).offer.agreementId,replacementId);
+ assert.equal((await q("SELECT id FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId AND agreement_id=@id AND event_type='lease_rehearsal_started'",
+   {tenantId:owner.tenantId,id:replacementId})).length,1);
+ assert.equal((await q('SELECT id FROM tenant_memberships WHERE app_user_id=@id',{id:practice.actor.actorId})).length,0);
+ console.log('LEASE_REHEARSAL_OFFER=PASS scoped_new_draft durable_replay no_membership accepted_terms property seeker replacement');
  const catalogFixture=await property(),catalogControl=await property(),catalogRenter=await candidate(catalogFixture);
  await verifyRenderedAvailability(q,owner.tenantId,catalogFixture,catalogControl,async()=>{
   const offer=await store.change(owner,catalogRenter.id,request('issue',0,true,terms()),true);

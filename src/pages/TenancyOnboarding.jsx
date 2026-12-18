@@ -1,3 +1,5 @@
+import PracticeLease from '../components/agreements/LeaseDraftReview.jsx';
+import { requestMssqlApi } from '../services/mssqlApiClient.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -165,6 +167,10 @@ const TenancyOnboarding = () => {
   }
 
   const { agreement, rentee, property, unit, invitation, readiness, checklist } = data;
+  if (agreement?.lease_rehearsal) {
+    return <PracticeLease key={id} agreementId={id} request={requestMssqlApi} />;
+  }
+
   const currency = getAgreementCurrency(agreement);
   const formatAmount = (amount) => formatCurrency(amount, currency);
   const isActive = agreement?.status === 'active';

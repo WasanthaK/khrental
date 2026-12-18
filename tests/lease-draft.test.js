@@ -47,7 +47,16 @@ test('a manager or co-owner requires evidence and never becomes the legal owner 
   assert.equal(answers.landlord, '');
   assert.equal(validDraftAnswers(answers), true);
   assert.equal(validDraftAnswers({ ...answers, status: 'active' }), false);
-  assert.equal(validDraftAnswers({ additionalTerms: 'x'.repeat(1501) }), false);
+  assert.equal(validDraftAnswers({ inventory: 'x'.repeat(1501) }), false);
+});
+
+test('a maximum-length accepted offer can be saved and reviewed without truncation', () => {
+  const additionalTerms = 'x'.repeat(8000);
+  const source = {...home, terms: {...home.terms, additionalTerms}};
+  const answers = initialLeaseAnswers(source);
+  assert.equal(validDraftAnswers(answers), true);
+  assert.equal(leaseDraft(source, answers).clauses[8].lines[0], additionalTerms);
+  assert.equal(validDraftAnswers({...answers, additionalTerms: additionalTerms + 'x'}), false);
 });
 
 test('a blank requires an answer and a zero deposit is preserved', () => {
@@ -78,4 +87,14 @@ test('costs and wording regenerate together without changing the accepted offer'
   assert.equal(changed.changed, true);
   assert.equal(home.terms.monthlyRent, 75000);
   assert.equal(build({ credit: '75001' }).costs[4][1], 'To confirm');
+});
+
+test('the due date example stays within the term and accounts for leap years', () => {
+  const wording = (day, startDate, endDate) => JSON.stringify(build({paymentDueDay:day},
+    {...home, terms:{...home.terms, startDate, endDate}}).clauses[2]);
+  assert.match(wording('31', '2027-02-01', '2028-01-31'), /February 28, 2027/);
+  assert.match(wording('30', '2028-02-01', '2028-04-30'), /February 29, 2028/);
+  assert.match(wording('29', '2028-02-01', '2029-04-30'), /February 28, 2029/);
+  assert.doesNotMatch(wording('31', '2027-03-05', '2027-04-29'), /For example/);
+  assert.doesNotMatch(wording('28', '2027-02-01', '2027-03-31'), /For example/);
 });

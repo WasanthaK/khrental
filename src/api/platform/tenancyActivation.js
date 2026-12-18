@@ -20,6 +20,7 @@ export const isMoveInChecklistComplete = (checklist) => {
 };
 
 export const isAgreementSignatureComplete = (agreement = {}) => {
+  if (agreement.lease_rehearsal) {return false;}
   if (SIGNED_STATUSES.has(normalizeStatus(agreement.status))) {
     return true;
   }

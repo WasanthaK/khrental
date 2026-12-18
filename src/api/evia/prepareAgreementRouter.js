@@ -1,3 +1,4 @@
+import { assertOutsideRehearsal } from '../leaseRehearsal.js';
 import express from 'express';
 import { hasMissingAgreementFields } from '../../utils/documentUtils.js';
 import { authorizePermission } from '../platform/authorization.js';
@@ -32,6 +33,7 @@ export function createEviaPreparationRouter({ requireApiSession, resolveTenantCo
       }
       const agreement = await loadAgreement(agreementId, req.tenantId);
       if (!agreement) {return res.status(404).json({ error: 'Agreement not found for this workspace.' });}
+      assertOutsideRehearsal(agreement, 'prepare_signatures');
       const { documentUrl, signatories, title, message } = req.body || {};
       if (agreement.status !== 'review' || agreement.eviasignreference || !documentUrl || agreement.documenturl !== documentUrl) {
         return res.status(409).json({ error: 'The agreement is no longer ready for signature preparation. Open it again to check its status.' });

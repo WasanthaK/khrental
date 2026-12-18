@@ -1,3 +1,4 @@
+import { rehearsalColumn } from '../leaseRehearsal.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import { runQuery, runSingleQuery } from '../mssql/query.js';
@@ -710,7 +711,7 @@ export const processEviaWebhook = async (payload = {}, {
       signatories_status,
       signed_document_url,
       signeddocumenturl,
-      signature_pdf_url
+      signature_pdf_url, ${rehearsalColumn()}
     FROM dbo.agreements
     WHERE eviasignreference = @requestId
       AND (@expectedAgreementId IS NULL OR id = @expectedAgreementId)
@@ -732,6 +733,13 @@ export const processEviaWebhook = async (payload = {}, {
       statusCode: 200,
       body: { received: true, matched: false, requestId: normalized.requestId }
     };
+  }
+
+  // Authenticated delivery, deliberately ignored. Do not claim, archive or
+  // retry a completion for a case which cannot send a signature request.
+  if (agreement.lease_rehearsal) {
+    console.warn('[Lease] rehearsal_action_blocked', { operation: 'evia_callback' });
+    return { statusCode: 200, body: { received: true, updated: false, reason: 'rehearsal_only' } };
   }
 
   console.info('[EviaDiag] webhook_agreement_matched', {

@@ -26,6 +26,29 @@ export function draftAccounts(property, unit) {
   return accounts;
 }
 
+// Apply the same checks under the save lock. A draft left open in a
+// browser must not keep accepting revisions after the source has changed.
+function checkedTerms(agreement, country) {
+  const conflict = () => problem(409, 'Review the property and accepted offer before continuing.');
+  let terms;
+  try {
+    terms = JSON.parse(agreement.terms);
+  } catch {
+    throw conflict();
+  }
+  const changedDate = (date, expected) => !date || !expected ||
+    new Date(date).toISOString().slice(0, 10) !== expected;
+  if (country !== 'LK' || terms?.currency !== 'LKR' || !terms.rentalOfferEnquiry
+      || agreement.rentamount == null || terms.monthlyRent == null
+      || (agreement.depositamount == null) !== (terms.depositAmount == null)
+      || Number(agreement.rentamount) !== Number(terms.monthlyRent)
+      || Number(agreement.depositamount) !== Number(terms.depositAmount)
+      || changedDate(agreement.startdate, terms.startDate) || changedDate(agreement.enddate, terms.endDate)) {
+    throw conflict();
+  }
+  return terms;
+}
+
 export async function readLeaseDraft(agreement, tenantId, queryOne = runSingleQuery) {
   const params = { tenantId, agreementId: agreement.id };
   const row = await queryOne(`SELECT p.country_code, au.permanent_address,
@@ -40,14 +63,7 @@ export async function readLeaseDraft(agreement, tenantId, queryOne = runSingleQu
     LEFT JOIN dbo.property_units u ON u.id=a.unitid AND u.propertyid=p.id AND u.tenant_id=a.tenant_id
     WHERE a.id=@agreementId AND a.tenant_id=@tenantId AND a.status='draft' AND ${rehearsalExists('a')}`, params);
   if (!row) {throw problem(404, 'Practice draft unavailable.');}
-  const terms = JSON.parse(agreement.terms || '{}');
-  if (row.country_code !== 'LK' || terms.currency !== 'LKR' || !terms.rentalOfferEnquiry
-      || agreement.rentamount == null || terms.monthlyRent == null
-      || (agreement.depositamount == null) !== (terms.depositAmount == null)
-      || Number(agreement.rentamount) !== Number(terms.monthlyRent)
-      || Number(agreement.depositamount) !== Number(terms.depositAmount)) {
-    throw problem(409, 'Review the country and amounts in the accepted offer.');
-  }
+  const terms = checkedTerms(agreement, row.country_code);
   const { answers, revision } = JSON.parse(row.draft || '{"revision":0,"answers":{}}');
   return {
     revision, saved: answers,
@@ -57,7 +73,7 @@ export async function readLeaseDraft(agreement, tenantId, queryOne = runSingleQu
     terms: {
       currency: terms.currency, startDate: terms.startDate, endDate: terms.endDate,
       monthlyRent: terms.monthlyRent, depositAmount: terms.depositAmount,
-      feesAmount: terms.feesAmount, additionalTerms: terms.additionalTerms,
+      feesAmount: terms.feesAmount, additionalTerms: terms.additionalTerms || terms.specialConditions,
       paymentDueDay: terms.paymentDueDay, noticePeriod: terms.noticePeriod,
       utilities: terms.utilities, paymentMethods: terms.paymentMethods
     },
@@ -73,11 +89,14 @@ export async function saveLeaseDraft({ tenantId, agreementId, actorId, body, tra
     throw problem(400, 'Check the draft details before saving.');
   }
   const params = { tenantId, agreementId };
-  const row = await runSingleQuery(`SELECT a.id, (${latestDraft}) AS draft
+  const row = await runSingleQuery(`SELECT a.id, a.terms, a.rentamount, a.depositamount,
+    a.startdate, a.enddate, p.country_code, (${latestDraft}) AS draft
     FROM dbo.agreements a WITH (UPDLOCK,HOLDLOCK)
+    JOIN dbo.properties p WITH (HOLDLOCK) ON p.id=a.propertyid AND p.tenant_id=a.tenant_id
     WHERE a.tenant_id=@tenantId AND a.id=@agreementId AND a.status='draft' AND ${rehearsalExists('a')}`,
   params, transaction);
   if (!row) {throw problem(404, 'Practice draft unavailable.');}
+  checkedTerms(row, row.country_code);
   if (body.revision !== JSON.parse(row.draft || '{"revision":0}').revision) {
     throw problem(409, 'Another edit was saved. Reopen the draft before continuing.');
   }
