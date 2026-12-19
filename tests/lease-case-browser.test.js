@@ -4,8 +4,8 @@ import {createServer} from 'node:http';
 import test from 'node:test';
 import {build} from 'vite';
 import puppeteer from 'puppeteer';
-import {createPracticeOffice} from '../src/api/leaseCompletion/index.js';
-import {fixture,home,now} from './lease-completion-fixture.js';
+import {createPracticeOffice,commands} from '../src/api/leaseCompletion/index.js';
+import {fixture,home,now,prepare,attendees} from './lease-completion-fixture.js';
 
 const client=`
 import React from 'react';
@@ -13,7 +13,7 @@ import {createRoot} from 'react-dom/client';
 import Review from './src/components/agreements/LeaseCaseReview.jsx';
 async function request(action,data) {
   const response=await fetch('/practice',{method:'POST',body:JSON.stringify({action,data})});
-  if (!response.ok) {throw new Error('Unavailable');}
+  if (!response.ok) {throw Object.assign(new Error('Unavailable'),await response.json());}
   return response.json();
 }
 createRoot(document.querySelector('main')).render(React.createElement(Review,{request,locale:document.documentElement.lang,sessionKey:'example'}));
@@ -31,11 +31,12 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   const sample=home();
   const name='උදාහරණ නම மாதிரி பெயர் '+('ExampleLongName'.repeat(7));
   sample.package.body=sample.package.body.replace('Sample tenant',name);
-  const f=fixture(),id=await f.start(sample);
+  let clock=now;
+  const f=fixture({handlers:commands}),id=await f.start(sample);
   const foreign=await f.start({country:'BN'});
   await f.act('owner',id,'private-file',{kind:'identity',content:'Private test number'});
   const sessions=new Map();
-  const office=createPracticeOffice({store:f.store,authenticate:async token=>sessions.get(token)?.person,clock:()=>now});
+  const office=createPracticeOffice({store:f.store,authenticate:async token=>sessions.get(token)?.person,clock:()=>clock});
   const server=createServer(async(req,res)=>{
     const session=sessions.get(req.headers.authorization);
     res.setHeader('Cache-Control','no-store');
@@ -53,7 +54,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
       const response=await office(req.headers.authorization,session.id,action,data);
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify(response));
-    } catch (error) {res.writeHead(error.status || 500).end();}
+    } catch (error) {res.writeHead(error.status || 500).end(JSON.stringify({code:error.code}));}
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>{server.closeAllConnections();server.close();});
@@ -167,5 +168,45 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await waitFor(ms,'Semakan tempatan');
   assert.doesNotMatch(await text(ms),/LKR|Palm House|Approve/);
   assert.equal((await ms.$$('button')).length,0);
+  const financial=await f.start(home({},{credit:'10000'}));
+  const pending=await open('renter',320,financial);
+  await switchTo(pending);
+  await waitFor(pending,'Estimated rent and deposit · LKR 140,000');
+  await pending.click('.lease-charges summary');
+  await waitFor(pending,'10,000 still awaiting confirmation');
+  assert.doesNotMatch(await text(pending),/Approve version/);
+  await fits(pending);
+
+  const partial=await f.start();
+  await prepare(f,partial);
+  const signing=await open('renter',390,partial);
+  await switchTo(signing);
+  await waitFor(signing,'Sri Lanka time');
+  await waitFor(signing,'Confirm the meeting place');
+  await f.act('notary',partial,'attendance',{here:attendees,originals:true,evidence:'Test'});
+  const {digest}=await f.act('owner',partial,'view');
+  await f.act('notary',partial,'signature',{digest,person:'owner',mode:'paper',evidence:'Test signature'});
+  await click(signing,'Check for updates');
+  await waitFor(signing,'Sign with the notary');
+  clock='2027-02-01T18:30:00.000Z';
+  f.setTime(clock);
+  await click(signing,'Check for updates');
+  await waitFor(signing,'Recorded signatures are kept');
+  assert.doesNotMatch(await text(signing),/Sign with the notary|Attend the appointment/);
+
+  const pausedId=await f.start();
+  await f.act('renter',pausedId,'advice',{choice:'declined'});
+  const live=await open('renter',390,pausedId);
+  await switchTo(live);
+  await waitFor(live,'Approve version 1');
+  await f.act('operations',pausedId,'pause');
+  await click(live,'Approve version 1');
+  await waitFor(live,'Lease paused');
+  await live.reload();
+  await waitFor(live,'Lease paused');
+  assert.doesNotMatch(await text(live),/Approve version|Ask for a review|Reopen review/);
+  await click(live,'Check for updates');
+  await waitFor(live,'Lease paused');
+  await fits(live);
   assert.deepEqual(errors,[]);
 });

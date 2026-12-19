@@ -1,3 +1,5 @@
+import {balance} from './balance.js';
+import {meetingView} from './execution.js';
 import {nextStep} from '../../utils/leaseNextStep.js';
 import {caseEligible,current,digest,member,requireValue,sharedView} from './cases.js';
 import {qualified} from './professionals.js';
@@ -18,8 +20,11 @@ export function decorateReview(result,db,review,who,now) {
       result.privateReview={id:engagement.id,person:selected?.name,status:available?engagement.status:'expired',
         until:engagement.until,quote,quoteExpired:Boolean(quote && quote.terms.expires<=now),grant:grant?.id};
     }
-    result.notes=review.files.filter(f=>f.client===who && f.kind==='advice' && f.version===result.version)
-      .map(f=>({id:f.id,content:f.content}));
+    const notes=review.files.filter(f=>f.client===who && f.kind==='advice' && f.version===result.version);
+    const currentNote=f=>Boolean(engagement && f.assignment===engagement.id);
+    const display=({id,content})=>({id,content});
+    result.notes=notes.filter(currentNote).map(display);
+    result.previousNotes=notes.filter(f=>!currentNote(f)).map(display);
   }
   if (result.bothApproved && !result.locked && db.servicesCleared) {
     result.notaries=directory('notary');
@@ -49,11 +54,17 @@ function officeAssignment(db,c,view,role,now) {
   if (role==='finance') {
     const staff=db.people.filter(p=>p.roles.includes('finance') && p.strong && member(db,p.id,now));
     // No broadcast when the test host has not identified a single assignee.
-    if (staff.length===1) {return [staff[0].id,view.costs.hold?'check-payment':'assess-duty'];}
+    if (staff.length===1) {
+      const incident=c.exceptions.find(item=>!item.resolved);
+      return [staff[0].id,incident?'check-payment':view.costs.pending || view.costs.reconcile?'check-advance':'assess-duty',incident?.id];
+    }
+  }
+  if (view.signingReview===role) {
+    return [role==='operations'?db.handler:c.tasks.notary.owner,'review-signing',c.appointment?.time];
   }
   if (role==='operations') {
     return [db.handler,c.tasks.filing.status==='registered'?'handover':
-      c.tasks.notary.status==='reschedule'?'reschedule':'assign-notary'];
+      view.reschedule || c.tasks.notary.status==='reschedule'?'reschedule':'assign-notary',c.appointment?.time];
   }
   if (role==='notary') {
     const person=c.tasks.notary.owner;
@@ -77,7 +88,8 @@ function dueActions(db,c,now) {
     if (!actor || !actor.roles.includes(side)) {continue;}
     const view=sharedView(c,actor,db,now);
     decorateReview(view,db,c,side,now);
-    view.costs={hold:c.exceptions.some(e=>!e.resolved),duty:c.duty && {payer:c.duty.payer}};
+    Object.assign(view,meetingView({db,c,v,now,clear:true}));
+    view.costs={...balance(c,v),hold:c.exceptions.some(e=>!e.resolved),duty:c.duty && {payer:c.duty.payer}};
     const turn=nextStep(view);
     let person=actor.id,task=turn.task,ref;
     if (turn.office) {
@@ -107,8 +119,11 @@ export function leaseNotices(db,c,who,action,data,now) {
   const due=dueActions(db,c,now);
   const ledger=c.notices ||= [];
   const inbox=action==='notices' || action==='markNoticeRead';
-  if (!inbox) {
+  if (action!=='markNoticeRead') {
     for (const [id,entry] of due) {
+      // Time can change the next task between commands. Only hydrate the
+      // authenticated reader's own mailbox on a time-driven transition.
+      if (inbox && entry.person!==who) {continue;}
       if (!ledger.some(n=>n.id===id)) {
         ledger.push({id,person:entry.person,task:entry.task,version:entry.version,createdAt:now,
           readAt:null,email:emailFor(entry.person)});

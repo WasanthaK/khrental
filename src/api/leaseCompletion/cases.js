@@ -1,6 +1,7 @@
 // Practice only. Sessions, the roster, policy and the clock are supplied by
 // the host. No client command may grant a role or turn on a live workflow.
 import { createHash, randomUUID } from 'node:crypto';
+import {balance,minor} from './balance.js';
 import { initialLeaseAnswers, leaseDraft } from '../../utils/leaseDraft.js';
 
 export const digest = data => createHash('sha256').update(JSON.stringify(data ?? null)).digest('hex');
@@ -40,7 +41,7 @@ export function audit(db, id, action, now, caseId, result = 'allowed') {
 export function packageFromDraft(source, answers = initialLeaseAnswers(source), language = 'en') {
   const draft = leaseDraft(source, answers);
   requireValue(!draft.issues.length, 'DRAFT_INCOMPLETE');
-  return {language, rent:answers.monthlyRent, deposit:answers.depositAmount, premises:draft.premises, dates:draft.dates,
+  return {language, advanceMinor:draft.advanceMinor, rent:answers.monthlyRent, deposit:answers.depositAmount, premises:draft.premises, dates:draft.dates,
     body:draft.clauses.map(s => [s.heading, ...s.lines].join('\n')).join('\n\n'),
     annexes:draft.inventory ? [{name:'Inventory', content:draft.inventory}] : []};
 }
@@ -49,7 +50,9 @@ function version(input, previous) {
   const {language, rent, deposit, premises, dates, body, annexes = []} = input;
   requireValue(['en','si','ta'].includes(language) && Array.isArray(annexes) && annexes.length <= 20 && annexes.every(a=>a?.name), 'CHECK_PACKAGE');
   requireValue([rent,deposit].every(x => typeof x === 'string' && /^\d{1,10}(?:\.\d{1,2})?$/.test(x)) && Number(rent)>0, 'CHECK_AMOUNT');
-  const document = {language,rent,deposit,premises:text(premises,1024),dates:text(dates),body:text(body,60000),annexes:annexes.map(a =>
+  const advanceMinor=input.advanceMinor ?? 0;
+  requireValue(Number.isSafeInteger(advanceMinor) && advanceMinor>=0 && advanceMinor<=minor(rent),'CHECK_CREDIT');
+  const document = {language,rent,deposit,advanceMinor,premises:text(premises,1024),dates:text(dates),body:text(body,60000),annexes:annexes.map(a =>
     ({name:text(a.name),content:text(a.content,50000)}))};
   const price=n=>'LKR '+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   // The practice editor uses the approved English clause layout. Only the
@@ -141,7 +144,7 @@ export function sharedView(c, actor, db, now) {
   const referral=c.country!=='LK' || property?.country!=='LK'?'country-review':
     !caseEligible(c,db,now)?c.tasks.classification.reason || 'rule-review':
     v.document.language!=='en'?'language-review':!v.matched?'amount-review':null;
-  const shared={id:c.id,viewer:side,version:v.number,referral,locked:Boolean(v.signatures.length),active:c.status==='active'};
+  const shared={id:c.id,paused:!db.starts,viewer:side,version:v.number,referral,locked:Boolean(v.signatures.length),active:c.status==='active'};
   if (referral==='country-review') {return {...shared,next:'Local review required',required:[]};}
   // Share the next public milestone without exposing the other party's
   // review decision, selected professional, notes or signature evidence.
@@ -182,6 +185,8 @@ export function partyCommand(ctx, action, data) {
     case 'approve': {
       checkedVersion(c,actor,now,data);
       requireValue(data.confirm===true && !v.signatures.length && ctx.clear && v.matched && v.document.language==='en','REVIEW_REQUIRED');
+      const amounts=balance(c,v);
+      requireValue(!amounts.pending && !amounts.reconcile && !c.exceptions.some(e=>!e.resolved),'CHECK_CREDIT');
       if (!v.approvals.some(x=>x.actor===actor.id)) {v.approvals.push({actor:actor.id,at:now,digest:v.digest});}
       return {approved:true};
     }
@@ -191,6 +196,10 @@ export function partyCommand(ctx, action, data) {
       requireValue(!v.signatures.length && ['declined','requested','withdrawn','closed'].includes(data.choice),'CHECK_CHOICE');
       const open=review.state==='requested';
       requireValue(open ? ['withdrawn','closed'].includes(data.choice) : ['declined','requested'].includes(data.choice),'CHECK_CHOICE');
+      if (data.choice==='closed' && review.engagement) {
+        requireValue(c.files.some(f=>f.kind==='advice' && f.client===actor.id &&
+          f.version===v.number && f.assignment===review.engagement.id),'REVIEW_REQUIRED');
+      }
       c.history.push({type:'advice',side,at:now,review:structuredClone(review)});
       for (const g of c.grants) {if (g.client===actor.id && !g.revoked) {g.revoked=now;}}
       c.reviews[side]={state:data.choice,at:now,engagement:null};

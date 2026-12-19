@@ -19,6 +19,7 @@ export function nextStep(r) {
   const office=(role,name,message)=>wait(name,message,'neutral',role);
   const task=name=>r.required.find(t=>t.name===name)?.status;
   if (r.active) {return {title:'Complete',message:'Move-in checks are complete. Open your copy below.',actor:r.viewer};}
+  if (r.paused) {return {title:'Lease paused',message:'No action is needed now. You can still read the lease and check for updates.',actor:'neutral'};}
   if (r.referral) {return {title:'Professional review needed',message:referral[r.referral],actor:'neutral'};}
   if (r.next==='Professional correction required') {return office('notary','the notary','A correction needs review before this lease can continue.');}
   if (r.advice==='requested') {
@@ -43,12 +44,23 @@ export function nextStep(r) {
   if (r.next==='Review in progress') {
     return {title:'Review in progress',message:'Signing is paused. No action is needed from you right now.',actor:'neutral'};
   }
+  if (r.costs?.hold) {return office('finance','the finance team','A payment needs checking. Do not pay again.');}
+  if (r.costs?.pending || r.costs?.reconcile) {
+    return office('finance','the finance team','The advance needs confirmation before approval. Do not pay again.');
+  }
   if (!r.approved) {
     const context=r.otherApproved?'The '+other+' approved this version. ':r.previous?'The lease has changed. ':'';
     return yours('review',context+(r.advice==='undecided'?'Read the lease and decide if you want a lawyer.':'Check the wording and attachments, then approve if you agree.'));
   }
   if (!r.bothApproved) {
     return wait('the '+other,'You approved version '+r.version+'. The '+other+' still needs to review it.',other);
+  }
+  if (r.signingReview) {
+    return office(r.signingReview,r.signingReview==='notary'?'the notary':'the property team',
+      'The signing appointment needs review. Recorded signatures are kept. Wait for new instructions.');
+  }
+  if (r.appointment && !r.atMeeting) {
+    return {title:'Owner and renter',task:'attend',message:'Attend the appointment together with the original documents.',actor:'neutral'};
   }
   if (r.locked && r.signing==='both') {
     const filing=task('filing');
@@ -59,8 +71,7 @@ export function nextStep(r) {
   }
   if (r.signing==='signed') {return wait('the '+other,'Your signature is recorded. The '+other+' still needs to sign with the notary.',other);}
   if (r.signing==='attended') {return yours('sign','Sign with the notary at the appointment.');}
-  if (task('notary')==='booked') {return {title:'Owner and renter',task:'attend',message:'Attend the appointment together with the original documents.',actor:'neutral'};}
-  if (task('notary')==='reschedule') {return office('operations','the property team','The appointment needs to be rescheduled.');}
+  if (r.reschedule || task('notary')==='reschedule' || task('notary')==='booked') {return office('operations','the property team','The appointment needs to be rescheduled.');}
   if (r.notaryChoice==='different') {return yours('match-notary','You chose different notaries. Agree on one together and update your choice.');}
   if (r.notaryChoice==='waiting') {return wait('the '+other,'Both people approved. The '+other+' needs to choose a notary.',other);}
   if (r.notaryChoice==='agreed') {return office('operations','the property team','You chose the same notary. The team must confirm the assignment.');}
@@ -69,7 +80,6 @@ export function nextStep(r) {
       office('operations','the property team','Both people approved. The team needs to confirm an available notary.');
   }
   if (task('authority')!=='verified') {return office('notary','the notary','The notary needs to check the owner’s authority.');}
-  if (r.costs?.hold) {return office('finance','the finance team','A payment needs checking. Do not pay again.');}
   if (task('duty')==='pending') {return office('finance','the finance team','The team needs to assess stamp duty.');}
   if (task('duty')==='awaiting-proof') {
     if (r.dutyProofReceived) {return office('notary','the notary','The duty evidence is ready for the notary to check.');}

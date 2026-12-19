@@ -1,4 +1,5 @@
-import {digest, requireValue} from './cases.js';
+import {meetingView} from './execution.js';
+import {caseEligible,current,digest, requireValue} from './cases.js';
 
 function operator({actor,db}) {
   requireValue(actor.id===db.handler && actor.strong && actor.roles.includes('operations'));
@@ -41,10 +42,15 @@ function pause(ctx) {
 }
 function workList(ctx) {
   operator(ctx);
-  const {db}=ctx;
+  const {db,now}=ctx;
   const items=[];
   for (const c of db.cases) {
     const tasks={...c.tasks};
+    const meeting=meetingView({c,db,v:current(c),now,clear:caseEligible(c,db,now)});
+    if (meeting.signingReview || meeting.reschedule) {
+      tasks.notary={...tasks.notary,status:meeting.signingReview?'review-signing':'reschedule',
+        owner:meeting.signingReview==='notary'?tasks.notary.owner:db.handler};
+    }
     if (c.renewal) {
       tasks['renewal-classification']=c.renewal.tasks.classification;
       tasks['renewal-authority']=c.renewal.tasks.authority;

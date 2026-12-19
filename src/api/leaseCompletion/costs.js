@@ -1,5 +1,6 @@
 // All amounts are integer minor units. The example policy is supplied by the
 // disposable fixture. No provider, payment collection or disbursement API.
+import {balance} from './balance.js';
 import {randomUUID} from 'node:crypto';
 import {digest, instant, requireValue, text} from './cases.js';
 import {qualified} from './professionals.js';
@@ -9,18 +10,23 @@ const amount=n=>{
   requireValue(Number.isSafeInteger(n) && n>=0,'CHECK_AMOUNT');
   return n;
 };
-const minor=s=>{
-  const [whole,part='']=s.split('.');
-  return amount(Number(whole)*100+Number(part.padEnd(2,'0')));
-};
 function unique(db,ref) {
   return db.cases.flatMap(x=>x.charges.concat(x.receipts)).find(entry=>entry.key===ref);
 }
 function totals({c,v}) {
-  const rent=minor(v.document.rent), security=minor(v.document.deposit);
-  const credit=c.charges.filter(x=>x.version===v.number && x.kind==='booking' && !x.reversed)
-    .reduce((sum,x)=>sum+x.amount,0);
-  return {currency:'LKR',rent,security,credit,due:amount(rent+security-credit)};
+  return balance(c,v);
+}
+function reconcileCredit(ctx,data) {
+  finance(ctx);
+  const {c,v,actor,now}=ctx;
+  const {credit,rent,pending}=totals(ctx);
+  requireValue(ctx.clear && !v.signatures.length && data.version===v.number && data.instrument===v.digest &&
+    data.confirm===true && data.amount===credit && credit>0 && credit<=rent && !pending &&
+    (!v.document.advanceMinor || v.document.advanceMinor===credit) &&
+    !c.exceptions.some(e=>!e.resolved),'CHECK_CREDIT');
+  for (const x of c.charges.filter(x=>x.kind==='booking' && !x.reversed)) {x.checkedVersion=v.number;}
+  c.history.push({type:'credit-check',version:v.number,credit,by:actor.id,at:now,evidence:text(data.evidence)});
+  return totals(ctx);
 }
 function post(ctx,data) {
   finance(ctx);
@@ -33,14 +39,16 @@ function post(ctx,data) {
   const prior=unique(db,entry.key);
   if (prior) {
     requireValue(c.charges.includes(prior) && prior.hash===digest(entry) && !prior.reversed,'CHECK_REFERENCE');
-    return totals(ctx);
+    return {...totals(ctx),id:prior.id};
   }
   if (entry.kind==='booking') {
     const {rent,credit}=totals(ctx);
-    requireValue(entry.payee===c.owner && entry.payer===c.renter && entry.amount+credit<=rent,'CHECK_CREDIT');
+    requireValue(!c.exceptions.some(e=>!e.resolved) && entry.payee===c.owner && entry.payer===c.renter &&
+      entry.amount+credit<=(v.document.advanceMinor || rent),'CHECK_CREDIT');
   }
-  c.charges.push({...entry,at:now,hash:digest(entry)});
-  return totals(ctx);
+  const id=randomUUID();
+  c.charges.push({...entry,id,at:now,hash:digest(entry)});
+  return {...totals(ctx),id};
 }
 
 function assess(ctx,data) {
@@ -140,7 +148,8 @@ function exception(ctx,data) {
   const {c,actor,now}=ctx;
   requireValue(['unknown','failed','reversed','overpaid','disputed','cancelled'].includes(data.state));
   if (data.state==='reversed') {
-    const receipt=c.receipts.find(x=>x.id===data.id && !x.reversed);
+    const receipt=c.receipts.find(x=>x.id===data.id && !x.reversed) ||
+      c.charges.find(x=>x.kind==='booking' && x.id && x.id===data.id && !x.reversed);
     requireValue(receipt);
     receipt.reversed=now;
     if (c.duty?.receipt===receipt.id) {
@@ -160,10 +169,11 @@ function resolve({actor,c,now},data) {
   if (c.duty?.status==='reversed' && !c.exceptions.some(x=>!x.resolved)) {
     c.history.push({type:'reassessment',record:c.duty});
     c.duty=null;
+    c.tasks.duty.status='pending';
   }
   return {resolved:true};
 }
-export const costActions={post,assess,confirm,proof,stamp,exception,resolve,
+export const costActions={post,reconcileCredit,assess,confirm,proof,stamp,exception,resolve,
   assessmentInfo(ctx) {
     finance(ctx);
     requireValue(ctx.clear);
@@ -172,8 +182,8 @@ export const costActions={post,assess,confirm,proof,stamp,exception,resolve,
   costs(ctx) {
     const {actor,side,c,v}=ctx;
     requireValue(ctx.clear && (side || (actor.strong && actor.roles.includes('finance'))));
-    const items=c.charges.filter(x=>x.version===v.number && (!side || x.payer===actor.id || x.payee===actor.id))
-      .map(({kind,amount,currency,payer,payee})=>({kind,amount,currency,payer,payee}));
+    const items=c.charges.filter(x=>!x.reversed && (x.kind==='booking' || x.version===v.number) && (!side || x.payer===actor.id || x.payee===actor.id))
+      .map(({id,kind,amount,currency,payer,payee})=>({kind,amount,currency,payer,payee,...(!side && {id})}));
     const duty=c.duty && {amount:c.duty.amount,payer:c.duty.payer,issuer:c.duty.issuer,status:c.duty.status,until:c.duty.until};
     return {...totals(ctx),items,duty,hold:c.exceptions.some(x=>!x.resolved)};
   }

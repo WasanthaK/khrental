@@ -140,6 +140,11 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   };
   const previous=await proof('renter');
   await act('renter','approve',{...previous,confirm:true});
+  const credit={kind:'booking',version:1,amount:1000000,currency:'LKR',payer:'renter',payee:'owner',confirmed:true,reference:'Example credit'};
+  const posted=await act('finance','post',credit);
+  assert.deepEqual(await act('finance','post',credit),posted);
+  assert.equal((await draft()).confirmedCreditMinor,1000000);
+  assert.equal(posted.due,14000000);
   await save(1,{...answers,inventory:'Three chairs'});
   assert.equal((await ok(call('renter','offer'))).practice.shared,false);
   assert.equal((await draft()).reviewShared,false);
@@ -156,6 +161,9 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   assert.equal((await raw('renter','approve',{...previous,confirm:true})).status,404);
   const renewed=await act('renter','review');
   assert.equal(renewed.approved,false);
+  assert.equal(renewed.costs.due,14000000);
+  assert.equal((await act('owner','costs')).credit,1000000);
+  assert.equal((await raw('finance','post',{...credit,version:2})).status,409);
   assert.equal(renewed.package.annexes[0].content,'Three chairs');
   assert.deepEqual(renewed.changes,['annexes']);
   const privacy=async()=>{
@@ -207,11 +215,21 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const audit=JSON.parse((await one('SELECT state FROM lease_practice_cases WHERE agreement_id=@agreementId',params)).state).audit;
   assert.equal(audit.at(-1).result,'denied');
   assert.doesNotMatch(JSON.stringify(audit),/Private rehearsal note|Sample lawyer/);
+  await act('renter','advice',{...await proof('renter'),choice:'closed'});
+  await act('renter','advice',{...await proof('renter'),choice:'requested'});
+  await act('renter','engage',{...request,until:client.lawyers[0].until});
+  const second=await act('renter','review');
+  assert.equal(second.notes.length,0);
+  assert.equal(second.previousNotes[0].content,'Private rehearsal note');
+  assert.equal((await raw('renter','advice',{...await proof('renter'),choice:'closed'})).status,409);
+  await single('lawyer');
+  assert.deepEqual(await inbox('renter'),[]);
+  await screens('new-advice');
   await q("UPDATE lease_practice_assignments SET revoked_at=SYSUTCDATETIME() WHERE alias='lawyer'");
   assert.equal((await raw('lawyer','fileList')).status,404);
   assert.doesNotMatch(JSON.stringify(await act('owner','review')),/Private rehearsal note|Sample lawyer/);
   for (const who of ['renter','owner']) {
-    await act(who,'advice',{...await proof(who),choice:who==='renter'?'closed':'declined'});
+    await act(who,'advice',{...await proof(who),choice:who==='renter'?'withdrawn':'declined'});
     await act(who,'approve',{...await proof(who),confirm:true});
     await act(who,'consentNotary',{version,person:'notary',confirm:true});
   }
@@ -223,9 +241,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const instrument=await act('notary','instrument');
   await act('notary','authority',{home:instrument.home,title:'ordinary',owner:'owner',evidence:'Synthetic title',confirm:true});
   await single('finance');
-  const credit={kind:'booking',version,amount:1000000,currency:'LKR',payer:'renter',payee:'owner',confirmed:true,reference:'Example credit'};
-  await act('finance','post',credit);
-  assert.equal((await act('finance','post',credit)).due,14000000);
+  assert.equal((await act('finance','costs')).due,14000000);
   const d=await act('finance','assess',{version,basis:90000000,fixed:true,securityReviewed:true,copiesReviewed:true,
     instrumentDate:future(),payer:'renter'});
   await act('notary','confirm',{amount:d.amount,instrument:d.instrument,confirm:true});
@@ -244,7 +260,19 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   console.log('LEASE_APP_PRIVACY_SQL=PASS conflict quote consent private_note revoke notary credit duty receipt');
   const witnesses=['witnessA','witnessB'];
   const time=new Date(Date.now()+1200).toISOString();
-  await act('notary','appointment',{version,mode:'in-person',originals:true,time,witnesses});
+  await act('notary','appointment',{version,mode:'in-person',originals:true,time,witnesses,venue:'Practice meeting room'});
+  await act('operations','assign',{person:'notary'});
+  assert.equal((await act('owner','review')).appointment.time,time);
+  await screens('booked');
+  const dispute=await act('finance','exception',{state:'disputed',reference:'Test dispute'});
+  for (const side of ['owner','renter']) {
+    assert.deepEqual(await inbox(side),[]);
+    assert.equal((await act(side,'review')).appointment,undefined);
+  }
+  await single('finance');
+  await screens('disputed');
+  await act('checker','resolve',{...dispute,confirmed:true,evidence:'Test clearance'});
+  console.log('LEASE_FIXES_SQL=PASS credit_replay inventory new_engagement notary_retry appointment_hold accepted_offer');
   for (const side of ['owner','renter']) {
     assert.match((await single(side)).message,/Attend the appointment together/);
   }
@@ -393,6 +421,25 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
   };
   try {
+    if (phase==='new-advice' || phase==='booked' || phase==='disputed') {
+      const page=await open('renter',320);
+      await click(page,'Review my practice lease');
+      if (phase==='new-advice') {
+        await turn(page,'Renter','neutral','Waiting for your lawyer');
+        await wait(page,'Earlier private notes');
+        assert.doesNotMatch(await page.$eval('main',e=>e.innerText),/Finish my private review|Private rehearsal note/);
+      } else if (phase==='booked') {
+        await turn(page,'Renter','neutral','Owner and renter');
+        await wait(page,'Sri Lanka time');
+        await wait(page,'Practice meeting room');
+      } else {
+        await turn(page,'Renter','neutral','Waiting for the finance team');
+        assert.doesNotMatch(await page.$eval('main',e=>e.innerText),/Attend the appointment|Practice meeting room/);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (phase==='filing') {
       const owner=await open('owner',390);
       await turn(owner,'Owner','neutral','Waiting for the notary');
@@ -419,6 +466,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       const client=await open('renter',390);
       await click(client,'Review my practice lease');
       await wait(client,'Accept this practice quote');
+      await wait(client,'First rent and deposit · LKR 140,000');
       await turn(client,'Renter','renter','Your turn');
       await capture(client,'app-quote');
       await click(client,'Accept this practice quote');
@@ -441,6 +489,9 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await capture(owner,'app-owner');
     const renter=await open('renter',320);
     await wait(renter,'New alert');
+    await wait(renter,'Offer accepted');
+    await wait(renter,'Reservation ends');
+    assert.doesNotMatch(await renter.$eval('main',e=>e.innerText),/Accept before|If accepted/);
     await renter.click('.practice-entry summary');
     await wait(renter,'Offers & agreements');
     await capture(renter,'alert-renter');

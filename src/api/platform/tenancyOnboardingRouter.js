@@ -371,7 +371,11 @@ export const createTenancyOnboardingRouter = () => {
       const enquiry=JSON.parse(agreement.terms).rentalOfferEnquiry;
       if (isRehearsalOffer({id:enquiry,tenant_id:req.tenantId,country_code:data.property.country_code})) {
         const selection=await runSingleQuery(`IF OBJECT_ID(N'dbo.lease_practice_cases',N'U') IS NOT NULL
-          SELECT c.sealed,TRY_CONVERT(int,JSON_VALUE(c.state,'$.sharedRevision')) AS sharedRevision
+          SELECT c.sealed,TRY_CONVERT(int,JSON_VALUE(c.state,'$.sharedRevision')) AS sharedRevision,
+            JSON_VALUE(c.state,'$.starts') AS starts,
+            (SELECT SUM(booking.amount) FROM OPENJSON(c.state,'$.cases[0].charges')
+              WITH (kind nvarchar(30),amount bigint,reversed nvarchar(40)) booking
+              WHERE booking.kind='booking' AND booking.reversed IS NULL) AS credit
           FROM dbo.lease_practice_cases c JOIN dbo.tenancy_lifecycle_events ev
             ON ev.tenant_id=c.tenant_id AND ev.agreement_id=c.agreement_id
           WHERE c.enquiry_id=@enquiry AND c.tenant_id=@tenant AND c.agreement_id=@id
@@ -379,6 +383,8 @@ export const createTenancyOnboardingRouter = () => {
         {enquiry,tenant:req.tenantId,id:agreement.id,actor:req.user.id});
         if (selection) {
           data.reviewEnquiry=enquiry;
+          data.reviewPaused=selection.starts==='false';
+          data.confirmedCreditMinor=Number(selection.credit || 0);
           data.reviewLocked=Boolean(selection.sealed);
           data.reviewShared=data.revision>0 && data.revision===selection.sharedRevision;
         }

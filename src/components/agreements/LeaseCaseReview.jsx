@@ -2,13 +2,13 @@ import {nextStep,referral} from '../../utils/leaseNextStep.js';
 import React, {useEffect,useState} from 'react';
 import './LeaseCaseReview.css';
 
-const fields={language:'Language',premises:'Home',dates:'Term',rent:'Monthly rent',deposit:'Deposit',body:'Wording',annexes:'Attachments'};
+const fields={advanceMinor:'Advance towards first rent',language:'Language',premises:'Home',dates:'Term',rent:'Monthly rent',deposit:'Deposit',body:'Wording',annexes:'Attachments'};
 const localTime=value=>new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
 const tasks={authority:'Owner checks',classification:'Lease type',notary:'Notary appointment',duty:'Stamp duty check',
   filing:'Filing',handover:'Move-in checks'};
 const money=value=>'LKR '+Number(value).toLocaleString('en-US',{maximumFractionDigits:2});
 const display=(field,value)=>field==='annexes'?value.map(a=>a.name+' — '+a.content).join('\n') || 'None':
-  field==='rent'||field==='deposit'?money(value):field==='language'?({en:'English',si:'Sinhala',ta:'Tamil'})[value]:value;
+  field==='advanceMinor'?money((value||0)/100):field==='rent'||field==='deposit'?money(value):field==='language'?({en:'English',si:'Sinhala',ta:'Tamil'})[value]:value;
 
 function Changes({record}) {
   if (!record.previous) {return null;}
@@ -55,6 +55,8 @@ function PrivateReview({record,act,pending}) {
           <><p>Only this lease and its attachments will be shared, until {localTime(selected.until)}.</p>
             <button disabled={pending} onClick={()=>act('release',{id:selected.id,until:selected.until,files:[],confirm:true})}>Share this version with my lawyer</button></>)}
       </>}
+    {record.previousNotes?.length>0 && <details><summary>Earlier private notes for this version</summary>
+      {record.previousNotes.map(n=><p key={n.id}>{n.content}</p>)}</details>}
     {record.notes?.map(n=><section key={n.id}><h3>Private note for you</h3><p>{n.content}</p></section>)}
     {record.notes?.length>0 && <button disabled={pending} onClick={()=>act('advice',{choice:'closed'})}>Finish my private review</button>}
   </div>;
@@ -62,10 +64,15 @@ function PrivateReview({record,act,pending}) {
 
 function Charges({costs}) {
   if (!costs) {return null;}
-  const {duty,credit,due,items}=costs;
-  return <details className="lease-charges"><summary>First rent and deposit · {money(due/100)}</summary>
+  const {duty,credit,due,items,pending,estimate,reconcile}=costs;
+  return <details className="lease-charges"><summary>
+    {reconcile?'First rent and deposit · Check the advance':pending?
+      'Estimated rent and deposit · '+money(estimate/100):'First rent and deposit · '+money(due/100)}</summary>
     <p>First rent {money(costs.rent/100)} · Deposit {money(costs.security/100)}</p>
-    {credit>0 && <p>Advance of {money(credit/100)} applied once to rent.</p>}
+    {credit>0 && <p>Confirmed advance towards rent · {money(credit/100)}</p>}
+    {reconcile?<p>Finance must check this advance against the updated terms. Do not pay again.</p>:
+      pending>0 && <p>The estimate includes {money(pending/100)} still awaiting confirmation.
+        The balance before this confirmation is {money(due/100)}. Do not pay again.</p>}
     <p>Separate charges are shown below. No payment is taken here.</p>
     {items.filter(i=>i.kind!=='booking').map((i,index)=><p key={index}>{i.kind} · {money(i.amount/100)} to {i.payee}</p>)}
     {duty?<p>Practice duty check · {duty.amount==null?'Awaiting assessment':money(duty.amount/100)} · {duty.status.replaceAll('-',' ')}.
@@ -106,7 +113,8 @@ function ParticipantReview({request,locale}) {
       const result=await request(action,{version,digest,token,...data});
       if (action==='copy') {setCopy(result.copy);}
       else {refresh();}
-    } catch {
+    } catch (failure) {
+      if (['PAUSED','CHECK_CREDIT','REVIEW_REQUIRED'].includes(failure.code)) {refresh();return;}
       setRecord(null);
       setCopy('');
       setError(true);
@@ -125,7 +133,8 @@ function ParticipantReview({request,locale}) {
   const turn=nextStep(record);
   const doc=record.package;
   const help=record.advice==='requested';
-  const editable=!record.locked && !record.referral;
+  const editable=!record.locked && !record.referral && !record.paused;
+  const blocked=record.costs?.hold || record.costs?.pending || record.costs?.reconcile;
   const paused=!help && record.next==='Review in progress';
   const role=record.viewer==='owner'?'Owner':'Renter';
   return <section className="case-review" data-viewer={record.viewer} aria-busy={pending}>
@@ -137,6 +146,17 @@ function ParticipantReview({request,locale}) {
         <strong>{turn.title}</strong><p>{turn.message}</p>
       </div>
     </header>
+    {record.appointment && !record.paused && <section className="advice">
+      <h2>Notary appointment</h2>
+      <p><time dateTime={record.appointment.time}>{new Date(record.appointment.time).toLocaleString('en-GB',
+        {timeZone:'Asia/Colombo',dateStyle:'long',timeStyle:'short'})}</time> · Sri Lanka time</p>
+      <p>{record.appointment.venue || 'Confirm the meeting place with the notary before travelling.'}</p>
+    </section>}
+    {record.paused && help && <section className="advice">
+      {record.privateReview?.grant && <button disabled={pending} onClick={()=>act('revoke',{id:record.privateReview.grant})}>
+        Stop sharing my lease</button>}
+      <button disabled={pending} onClick={()=>choose('withdrawn')}>Withdraw my request</button>
+    </section>}
     <dl>{['rent','deposit'].map(key=><div key={key}><dt>{fields[key]}</dt><dd>{money(doc[key])}</dd></div>)}</dl>
     <Charges costs={record.costs}/>
     <Changes record={record}/>
@@ -158,7 +178,7 @@ function ParticipantReview({request,locale}) {
         </>}
       </div>
     </section>}
-    {editable && record.notaries?.length>0 && !help && !paused && record.notaryChoice!=='assigned' &&
+    {editable && !blocked && record.notaries?.length>0 && !help && !paused && record.notaryChoice!=='assigned' &&
       <section className="notary"><h2>Notary appointment</h2>
         {record.notaries.map(p=>record.chosen===p.person?<p key={p.person}>You chose {p.name}.</p>:
           <button key={p.person} disabled={pending} onClick={()=>act('consentNotary',{person:p.person,confirm:true})}>Choose {p.name} as notary</button>)}
@@ -167,11 +187,11 @@ function ParticipantReview({request,locale}) {
       <p>These checks still apply if you skip legal advice.</p>
       <ul>{record.required.map(t=><li key={t.name}>{tasks[t.name]} <span>{t.status.replaceAll('-',' ')}</span></li>)}</ul>
     </details>
-    {editable && !help && !record.approved && record.advice!=='undecided' && record.next!=='Review in progress' &&
+    {editable && !blocked && !help && !record.approved && record.advice!=='undecided' && record.next!=='Review in progress' &&
       <button disabled={pending} onClick={()=>act('approve',{confirm:true})}>Approve version {record.version}</button>}
     {record.active && <button disabled={pending} onClick={()=>act('copy')}>Open my copy</button>}
     {copy && <article>{copy}</article>}
-    {!record.active && (help || record.approved || record.locked || paused || record.referral) &&
+    {!record.active &&
       <button className="outline refresh" disabled={pending} onClick={refresh}>Check for updates</button>}
     <footer>Fictional example for practice. Approval here has no legal effect. No one is contacted or charged.</footer>
   </section>;

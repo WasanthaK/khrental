@@ -1,5 +1,6 @@
 import {digest, hasHold, instant, member, requireValue, step, text} from './cases.js';
 import {qualified} from './professionals.js';
+import {balance} from './balance.js';
 import {dutyReady} from './costs.js';
 
 const operations=({actor,db})=>requireValue(actor.id===db.handler && actor.strong && actor.roles.includes('operations'));
@@ -27,10 +28,10 @@ function assign(ctx,data) {
   const {db,c,now}=ctx;
   requireValue(ctx.clear && db.servicesCleared && agreed(c,ctx.v,data.person) && qualified(db,data.person,'notary',c,now) &&
     ![c.owner,c.renter].includes(data.person) && !ctx.v.signatures.length,'CHECK_NOTARY');
-  if (c.tasks.notary.owner!==data.person) {
-    c.tasks.authority=step(data.person,'pending',c.rule.source);
-    c.tasks.notary.status='pending';
-  }
+  if (c.tasks.notary.owner===data.person) {return {assigned:true};}
+  if (c.appointment) {c.history.push({type:'notary-changed',at:ctx.now,appointment:c.appointment});}
+  c.tasks.authority=step(data.person,'pending',c.rule.source);
+  c.tasks.notary.status='pending';
   c.tasks.notary.owner=data.person;
   c.tasks.filing.owner=data.person;
   c.appointment=null;
@@ -47,39 +48,79 @@ function ready(ctx) {
   const {c,db,v,now,clear}=ctx;
   const approved=[c.owner,c.renter].every(id=>member(db,id,now) &&
     v.approvals.some(x=>x.actor===id && x.digest===v.digest));
-  return Boolean(clear && db.servicesCleared && agreed(c,v,c.tasks.notary.owner) && approved && v.matched && !c.tasks.correction && !hasHold(c) &&
+  const amounts=balance(c,v);
+  return Boolean(db.starts && !amounts.pending && !amounts.reconcile && clear && db.servicesCleared && agreed(c,v,c.tasks.notary.owner) && approved && v.matched && !c.tasks.correction && !hasHold(c) &&
     Object.values(c.reviews).every(r=>['withdrawn','closed','declined'].includes(r.state)) &&
     !(c.proposals || []).some(p=>p.version===v.number && p.status!=='accepted') &&
     c.tasks.authority.status==='verified' && dutyReady(ctx) && activeOfficer(ctx) && v.document.language==='en');
 }
-function appointment(ctx,data) {
+// Only the LK home rehearsal reaches execution. Presence expires on the
+// property's calendar day, independent of the server or browser timezone.
+const localDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',dateStyle:'short'});
+function validMeeting(ctx) {
+  const {c,v,db,now}=ctx,a=c.appointment;
+  return Boolean(a && c.tasks.notary.status==='booked' && ready(ctx) &&
+    a.officer===c.tasks.notary.owner && a.digest===v.digest && a.version===v.number &&
+    (a.time>now || localDay.format(Date.parse(a.time))===localDay.format(Date.parse(now))) &&
+    a.witnesses.every(id=>member(db,id,now)?.roles.includes('witness')));
+}
+
+export function meetingView(ctx) {
+  const {c,v}=ctx;
+  if (c.status==='active' || v.attestation) {return {};}
+  if (!validMeeting(ctx)) {
+    if (v.signatures.length) {
+      return {signingReview:activeOfficer(ctx)?'notary':'operations'};
+    }
+    return c.tasks.notary.status==='booked' ? {reschedule:true} : {};
+  }
+  const {time,venue}=c.appointment;
+  return {appointment:{time,venue:venue || null},atMeeting:Boolean(c.appointment.attendance && time<=ctx.now)};
+}
+
+function book(ctx,data,continuation) {
   const {c,v,now}=ctx;
   officer(ctx);
-  requireValue(ready(ctx) && !v.signatures.length && data.originals===true && data.version===v.number &&
+  requireValue(ready(ctx) && v.signatures.length===(continuation?1:0) && data.originals===true && data.version===v.number &&
     instant(data.time)>=now && data.time<c.duty.until && data.time<c.rule.until && data.mode==='in-person','CHECK_APPOINTMENT');
   const witnesses=data.witnesses;
   requireValue(Array.isArray(witnesses) && witnesses.length===c.rule.witnesses &&
     new Set(witnesses).size===witnesses.length && witnesses.every(id=>
       ![c.owner,c.renter,ctx.actor.id].includes(id) && member(ctx.db,id,now)?.roles.includes('witness')),'CHECK_WITNESSES');
-  c.appointment={time:data.time,witnesses,officer:ctx.actor.id,version:v.number,digest:v.digest};
+  const venue=data.venue==null?null:text(data.venue,300);
+  if (continuation) {
+    // Never change the sealed version or the first signature. Only the
+    // assigned notary may record a decision to reconvene in this exercise.
+    requireValue(!validMeeting(ctx) && data.confirm===true && data.digest===v.digest,'CHECK_CONTINUATION');
+    c.history.push({type:'signing-continuation',at:now,by:ctx.actor.id,digest:v.digest,
+      decision:text(data.evidence),prior:c.appointment});
+  }
+  c.appointment={time:data.time,venue,witnesses,officer:ctx.actor.id,version:v.number,digest:v.digest,continuation};
   c.tasks.notary.status='booked';
   return {booked:true};
 }
+function appointment(ctx,data) {return book(ctx,data,false);}
+function reconvene(ctx,data) {return book(ctx,data,true);}
 function present(ctx) {
-  const {c,v,actor,now,db}=ctx;
-  const a=c.appointment;
-  return ready(ctx) && a?.officer===actor.id && a.digest===v.digest && a.version===v.number && a.time<=now &&
-    a.time.slice(0,10)===now.slice(0,10) && a.witnesses.every(id=>member(db,id,now)?.roles.includes('witness'));
+  return validMeeting(ctx) && ctx.c.appointment.officer===ctx.actor.id && ctx.c.appointment.time<=ctx.now;
 }
 function attendance(ctx,data) {
   const {c,actor,now}=ctx;
   const a=c.appointment;
   requireValue(a && (actor.id===a.officer || (actor.id===ctx.db.handler && actor.roles.includes('operations') && actor.strong)));
-  requireValue(!ctx.v.signatures.length,'FROZEN');
+  const continuing=ctx.v.signatures.length===1 && a.continuation && !a.attendance;
+  requireValue(!ctx.v.signatures.length || continuing,'FROZEN');
   const reason=!activeOfficer(ctx)?'Credential expired':!present(ctx)?'Recheck appointment':
     data.originals!==true || !Array.isArray(data.here) || ![c.owner,c.renter,a.officer,...a.witnesses].every(id=>data.here.includes(id))?
       'Originals or participants missing':null;
   if (reason) {
+    // A failed return visit must not erase the prior signed evidence.
+    if (continuing) {
+      c.history.push({type:'missed-continuation',at:now,reason,appointment:a});
+      c.appointment=null;
+      c.tasks.notary.status='review';
+      return {reschedule:true,reason,owner:c.tasks.notary.owner};
+    }
     c.history.push({type:'reschedule',reason,at:now,appointment:a});
     c.tasks.notary.status='reschedule';
     c.appointment=null;
@@ -172,7 +213,7 @@ function activate(ctx) {
   db.effects.push({caseId:c.id,type:'handover',parties:[c.owner,c.renter],digest:v.attestation.copyHash});
   return {active:true,replay:false};
 }
-export const executionActions={consentNotary,assign,authority,appointment,attendance,signature,attest,filing,followUp,activate,
+export const executionActions={consentNotary,assign,authority,appointment,reconvene,attendance,signature,attest,filing,followUp,activate,
   instrument(ctx) {
     officer(ctx);
     const {c,v}=ctx;

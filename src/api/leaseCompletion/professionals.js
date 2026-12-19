@@ -147,7 +147,7 @@ export function professionalAccess(ctx,file) {
 function advise(ctx,data) {
   const g=activeGrant(ctx);
   const id=randomUUID();
-  ctx.c.files.push({id,kind:'advice',client:g.client,version:g.version,content:text(data.content,30000)});
+  ctx.c.files.push({id,kind:'advice',client:g.client,assignment:g.assignment,version:g.version,content:text(data.content,30000)});
   g.files.push(id);
   return {id};
 }

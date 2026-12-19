@@ -12,8 +12,8 @@ const participant=['review','advice','approve','costs','copy','renewal','engage'
 const roles={
   reviewer:['credential','countersign'],checker:['credential','countersign','resolve'],
   lawyer:['screen','quote','acceptQuote','fileList','advise','read','preview','download','terms'],
-  notary:['instrument','authority','confirm','stamp','appointment','attendance','signature','attest','filing'],
-  finance:['assessmentInfo','post','assess','proof','exception','costs'],
+  notary:['instrument','authority','confirm','stamp','appointment','reconvene','attendance','signature','attest','filing'],
+  finance:['assessmentInfo','reconcileCredit','post','assess','proof','exception','costs'],
   operations:['assign','suspend','tasks','activate','followUp','pause','workList','decision']
 };
 const same=(a,b)=>Boolean(typeof a==='string' && typeof b==='string' && a && b && a.toLowerCase()===b.toLowerCase());
@@ -136,6 +136,7 @@ async function perform(q,e,actor,owner,professional,body,env) {
       return {result:{items:[]}};
     }
   } else if (sharing) {
+    requireValue(db.starts,'PAUSED');
     requireValue(source.revision>0 && data.revision===source.revision && data.confirm===true,'REVISION_CHANGED');
     const answers=initialLeaseAnswers(source);
     if (answers.paymentMethods==='Bank transfer') {
@@ -180,13 +181,13 @@ async function perform(q,e,actor,owner,professional,body,env) {
   }
   if (action==='review' && !result.referral) {
     decorateReview(result,db,db.cases[0],who,now);
-    result.costs=await act(null,c.id,'costs');
   }
   // Generate the in-app and captured email records in the same transaction.
+  const priorCount=db.cases[0].notices?.length || 0;
   const notices=leaseNotices(db,db.cases[0],who,action,data,now);
   if (inbox) {
     result=notices;
-    if (action==='notices') {return {result};}
+    if (action==='notices' && db.cases[0].notices.length===priorCount) {return {result};}
   }
   // Keep private material out of the public agreement and lifecycle metadata.
   // A failure rolls back both the command and any attempted state replacement.

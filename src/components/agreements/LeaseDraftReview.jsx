@@ -20,13 +20,13 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
   const [review, setReview] = useState(false);
   const draft = leaseDraft(source, answers);
   const busy = status === 'saving';
-  const canShare = onReview && revision>0 && !dirty && !draft.issues.length;
+  const canShare = onReview && !source.reviewPaused && revision>0 && !dirty && !draft.issues.length;
   const shared = source.reviewShared && !dirty && revision===source.revision;
-  const nextStep = shared ? 'Return to the review to see whose turn it is.' :
+  const nextStep = source.reviewPaused ? 'Sharing and approval are paused. You can still read your draft.' : shared ? 'Return to the review to see whose turn it is.' :
     draft.issues[0] || (canShare ? 'Check the full wording, then share this draft with the renter.' :
       dirty || !revision ? 'Check the details and save your draft.' : 'Review the full wording with the renter.');
   const turn = <div className="lease-next">
-    <strong>{shared?'Already shared':'Your turn'}</strong><p>{nextStep}</p>
+    <strong>{source.reviewPaused?'Lease paused':shared?'Already shared':'Your turn'}</strong><p>{nextStep}</p>
   </div>;
   const change = key => event => {
     setAnswers({ ...answers, [key]: event.target.value, ...(key === 'paymentMethods' ? { account: '' } : {}) });
@@ -78,7 +78,7 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
       <h1>{draft.premises || 'Home lease'}</h1>
       <p>{source.rentee.name} · {draft.dates}</p>
       {turn}
-      <a className="lease-jump" href="#lease-costs">Rent and deposit due · {draft.costs[4][1]} ↓</a>
+      <a className="lease-jump" href="#lease-costs">{draft.costs[4][0]} · {draft.costs[4][1]} ↓</a>
     </header>
     <div className="lease-switch" role="group" aria-label="Draft view">
       <button type="button" aria-pressed={!review} onClick={() => setReview(false)}>Check details</button>
@@ -129,6 +129,7 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
       <aside id="lease-costs" aria-label="Summary for review">
         <h2>Move-in summary</h2>
         <dl>{draft.costs.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {draft.pendingAdvance && <p>This estimate assumes the advance is confirmed. Entering it here does not record a payment.</p>}
         <p>Other fees, professional charges and stamp duty are separate. No payment is taken.</p>
         {draft.changed && <p className="lease-note">Your edits are a proposal. The accepted offer stays unchanged.</p>}
         {turn}

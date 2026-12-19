@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import sql from 'mssql';
 import {practiceSqlStore} from '../src/api/leaseCompletion/storage.js';
+import {verifyHandoffs} from '../tests/lease-handoff-checks.js';
 import {rehearseHome} from '../tests/lease-rehearsal-journey.js';
 import {commands} from '../src/api/leaseCompletion/index.js';
 import {professionalAccess} from '../src/api/leaseCompletion/professionals.js';
@@ -25,12 +26,15 @@ try {
   created=true;
   pool=await new sql.ConnectionPool({...config,database}).connect();
   await pool.request().query('CREATE TABLE dbo.practice_workspaces (workspace nvarchar(100) PRIMARY KEY, state nvarchar(max) NOT NULL CHECK (ISJSON(state)=1))');
-  for (const id of ['sample','other','journey']) {
+  for (const id of ['sample','other','journey','handoffs']) {
     await pool.request().input('workspace',sql.NVarChar(100),id).input('state',sql.NVarChar(sql.MAX),JSON.stringify(workspace(id)))
       .query('INSERT INTO dbo.practice_workspaces VALUES (@workspace,@state)');
   }
   const read=async()=>JSON.parse((await pool.request().query("SELECT state FROM dbo.practice_workspaces WHERE workspace='sample'")).recordset[0].state);
   const options={store:practiceSqlStore(pool),handlers:commands,professionalAccess};
+  const handoffs=fixture({...options,authenticate:async id=>({workspace:'handoffs',id})});
+  await verifyHandoffs(handoffs);
+  console.log('LEASE_HANDOFF_SQL=PASS proposed_credit carry_forward repeat_assignment payment_hold local_midnight reconvene preserve_signature pause');
   const f=fixture(options);
   const elsewhere=fixture({...options,authenticate:async()=>({workspace:'other',id:'renter'})});
   const independent=fixture({...options,authenticate:async id=>({workspace:'journey',id})});

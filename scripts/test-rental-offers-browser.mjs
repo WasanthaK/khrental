@@ -69,16 +69,25 @@ try{
  for(const [key,value] of Object.entries({startDate:'2027-01-01',endDate:'2028-01-01',offerUntil:'2026-11-01T12:00',holdUntil:'2026-11-02T12:00'})){assert.equal(await page.$eval('[id$="-'+key+'"]',e=>e.value),value);}
  failNext=true;await click('Issue rental offer');await page.waitForSelector('[role="alert"]');await click('Issue rental offer');
  await page.waitForFunction(()=>document.body.innerText.includes('Offer version 1'));
+ assert.match(await page.evaluate(()=>document.body.innerText),/Accept before/);
  assert.equal(offer.offerUntil,'2026-11-01T06:30:00.000Z','Property-local deadline is independent of browser timezone');
  await page.goto(origin+'/rental-journey',{waitUntil:'networkidle0'});await page.waitForSelector('input[type="checkbox"]');
  assert.equal(await page.$$eval('button',bs=>bs.find(b=>b.textContent==='Accept offer and reserve').disabled),true);
  await page.click('input[type="checkbox"]');await click('Accept offer and reserve');await page.waitForFunction(()=>document.body.innerText.includes('Offer version 2'));
+ const acceptedCopy=async()=>{
+  const body=await page.evaluate(()=>document.body.innerText);
+  assert.match(body,/Offer accepted/);
+  assert.match(body,/Reservation ends/);
+  assert.doesNotMatch(body,/Accept before|If accepted,/);
+ };
+ await acceptedCopy();
  assert.equal(offer.status,'accepted');assert.equal(offer.agreementId,undefined,'Acceptance is not an agreement or signature');
  await page.goto(origin+'/owner',{waitUntil:'networkidle0'});await page.waitForSelector('[id$="-template"]');await page.select('[id$="-template"]',templateId);
  await click('Prepare agreement for existing account');await page.waitForSelector('a[href$="/onboarding"]');assert.equal(offer.status,'agreement');
  cancelled=true;await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('[id$="-template"]');
  await page.select('[id$="-template"]',templateId);await click('Prepare replacement agreement');
  await page.waitForFunction(()=>document.body.innerText.includes('Offer version 4'));
+ await acceptedCopy();
  assert.equal(cancelled,false);assert.equal(await page.$('[id$="-template"]'),null);
  await page.goto(origin+'/rental-journey',{waitUntil:'networkidle0'});await page.waitForSelector('a[href="/rentee/agreements"]');
  await page.setViewport({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
@@ -149,7 +158,8 @@ try{
   await page.waitForFunction(()=>document.querySelector('section[aria-label^="Rental offer"] strong')?.innerText==='expired');
   const visible=await page.$eval('section[aria-label^="Rental offer"]',el=>el.innerText);
   // The public-facing screen displays the hold deadline to the local minute.
-  assert.match(visible,/reservation ends 14 Nov 2026, 21:20 \(Asia\/Colombo\)/);
+  assert.doesNotMatch(visible,/Accept before|If accepted,/);
+  assert.match(visible,/Reservation ended 14 Nov 2026, 21:20 \(Asia\/Colombo\)/);
   assert.match(visible,/Agreement: draft/);
   await noNewActions();
   assert.equal(await page.$('input[type=checkbox]'),null);

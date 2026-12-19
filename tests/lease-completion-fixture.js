@@ -16,13 +16,13 @@ export function workspace(id='sample') {
         issuer:'Example authority',exemption:'Synthetic exemption'}},
     credentials:[],incidents:[],occupancy:[],effects:[]};
 }
-export function home(input={}) {
+export function home(input={},saved={}) {
   const source={property:{country_code:'LK',name:'Palm House',address:'12 Example Road'},accounts:[],
     rentee:{name:'Sample tenant',permanent_address:'3 Example Lane'},
     terms:{currency:'LKR',monthlyRent:75000,depositAmount:75000,feesAmount:0,paymentDueDay:31,
       startDate:'2027-02-01',endDate:'2028-01-31',paymentMethods:'Cash',utilities:'Tenant pays water.',
       noticePeriod:'One month in writing.'},
-    saved:{landlord:'Sample owner', landlordAddress:'1 Test Lane', capacity:'owner',inventory:'Two chairs'}};
+    saved:{landlord:'Sample owner', landlordAddress:'1 Test Lane', capacity:'owner',inventory:'Two chairs',...saved}};
   return {home:'palm',renter:'renter',title:'ordinary',premises:'home',country:'LK',district:'Example',
     localSigners:true,inDistrict:true,package:packageFromDraft(source,initialLeaseAnswers(source)),...input};
 }

@@ -1,3 +1,4 @@
+import {meetingView} from './execution.js';
 import { audit, current, deny, caseEligible, instant, member, openCase, partyCommand, requireValue, sideOf } from './cases.js';
 
 // Each store gives the operation an isolated copy and commits once. The host
@@ -27,7 +28,7 @@ export function practiceDesk({store, authenticate, clock, handlers = {}, profess
           const side=sideOf(c,actor.id);
           requireValue(!side || actor.roles.includes(side));
           const ctx={c,actor,db,now,side,v:current(c),clear:caseEligible(c,db,now)};
-          if (!db.starts && ['assign','engage','release','appointment','signature','approve'].includes(action)) {
+          if (!db.starts && ['assign','engage','acceptQuote','release','appointment','reconvene','attendance','signature','approve','consentNotary'].includes(action)) {
             deny('PAUSED');
           }
           if (action==='tasks') {
@@ -41,6 +42,10 @@ export function practiceDesk({store, authenticate, clock, handlers = {}, profess
             result=handlers[action](ctx,data);
           } else {
             result=partyCommand(ctx,action,data);
+            if ((action==='review' || action==='view') && !result.referral) {
+              Object.assign(result,meetingView(ctx));
+              if (action==='review' && handlers.costs) {result.costs=handlers.costs(ctx);}
+            }
           }
         }
         audit(db,actor.id,event,now,c.id);

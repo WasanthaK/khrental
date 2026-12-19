@@ -90,6 +90,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   };
   if(data?.unavailable){return null;}
   const offer=data?.offer,active=data?.agreement?.status==='active';
+  const accepted=offer && ['accepted','agreement'].includes(offer.status);
   const zone=viewingZone(enquiry.country);
   const label=value=>zone?viewingTimeLabel(value,zone)+' ('+zone+')':new Date(value).toISOString();
   const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
@@ -108,12 +109,15 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     {!data&&!error&&<p role="status">Loading rental offer…</p>}
     {data&&!offer&&<p>No rental offer issued. An accepted application is required.</p>}
     {offer&&<div className="rounded bg-slate-50 p-3 space-y-2">
-      <p>Offer version {offer.version} · <strong>{offer.status}</strong> · {offer.unitLabel||'Whole property'}</p>
+      <p>Offer version {offer.version} · <strong>{active?'Tenancy active':accepted?'Offer accepted':offer.status}</strong> · {offer.unitLabel||'Whole property'}</p>
       <p>Monthly rent: {offer.currency} {offer.rent} · Security deposit: {offer.currency} {offer.deposit} · Other fees: {offer.currency} {offer.fees}</p>
       <p>Rental dates: {offer.startDate} to {offer.endDate} (property local dates)</p>
       <p className="whitespace-pre-wrap break-words">{offer.terms}</p>
-      <p>Accept before {label(offer.offerUntil)}. If accepted, reservation ends {label(offer.holdUntil)}.</p>
-      <p>Expiry or withdrawal releases the reservation. No automatic extension. Signature, deposit evidence, move-in checks and explicit activation are separate.</p>
+      {!active && offer.status==='offered' && <p>Accept before {label(offer.offerUntil)}. If accepted, reservation ends {label(offer.holdUntil)}.</p>}
+      {!active && accepted && <p>Reservation ends {label(offer.holdUntil)}.</p>}
+      {!active && offer.status==='expired' && <p>{offer.agreementId || offer.acceptedAt?
+        'Reservation ended '+label(offer.holdUntil):'Offer expired '+label(offer.offerUntil)}.</p>}
+      {!active && (accepted || offer.status==='offered') && <p>Expiry or withdrawal releases the reservation. No automatic extension. Signature, deposit evidence, move-in checks and explicit activation are separate.</p>}
       {data.agreement&&<p>Agreement: {data.agreement.status} · Signature: {data.agreement.signatureStatus||'not recorded'}</p>}
       {active&&<p>Tenancy activated by the owner.</p>}
     </div>}
