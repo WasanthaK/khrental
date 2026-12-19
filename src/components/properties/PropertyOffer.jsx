@@ -46,7 +46,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   const button='border rounded px-3 py-2 disabled:opacity-50';
   if (reading && !owner && data?.practice?.shared) {
     return <section aria-label="Practice lease review">
-      <button type="button" className={button} onClick={()=>setReading(false)}>Back to my offer</button>
+      <button type="button" className="lease-back renter-back" onClick={()=>setReading(false)}>Back to my offer</button>
       <LeaseCaseReview request={request} sessionKey={agreementId}/>
     </section>;
   }
@@ -95,11 +95,12 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       </select>
       <button className={button} disabled={busy||!templateId} onClick={()=>run('agreement')}>{data.canReplaceAgreement?'Prepare replacement agreement':'Prepare agreement for existing account'}</button>
     </div>}
-    {data?.practice && <div>
+    {data?.practice && <div className={owner?'practice-entry owner-entry':'practice-entry renter-entry'}>
+      <strong>{owner?'Owner view':'Renter view'}</strong>
       {owner?<a className="underline" href={'/dashboard/agreements/'+agreementId}>Open practice lease</a>:
         data.practice.shared?<button type="button" className={button} onClick={()=>setReading(true)}>
           Review my practice lease</button>:
-          <p>The owner is preparing your practice lease. You can review it here once it is shared.</p>}
+          <p>Waiting for the owner to share the lease. Check back here to review it.</p>}
     </div>}
     {!data?.practice&&offer?.agreementId&&<div className="flex flex-wrap gap-4">
       {owner?<><a className="underline" href={'/dashboard/agreements/'+offer.agreementId}>Review agreement and arrange signing</a>

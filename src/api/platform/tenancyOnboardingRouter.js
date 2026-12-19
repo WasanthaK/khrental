@@ -371,12 +371,17 @@ export const createTenancyOnboardingRouter = () => {
       const enquiry=JSON.parse(agreement.terms).rentalOfferEnquiry;
       if (isRehearsalOffer({id:enquiry,tenant_id:req.tenantId,country_code:data.property.country_code})) {
         const selection=await runSingleQuery(`IF OBJECT_ID(N'dbo.lease_practice_cases',N'U') IS NOT NULL
-          SELECT c.sealed FROM dbo.lease_practice_cases c JOIN dbo.tenancy_lifecycle_events ev
+          SELECT c.sealed,TRY_CONVERT(int,JSON_VALUE(c.state,'$.sharedRevision')) AS sharedRevision
+          FROM dbo.lease_practice_cases c JOIN dbo.tenancy_lifecycle_events ev
             ON ev.tenant_id=c.tenant_id AND ev.agreement_id=c.agreement_id
           WHERE c.enquiry_id=@enquiry AND c.tenant_id=@tenant AND c.agreement_id=@id
             AND ev.actor_user_id=@actor AND ev.event_type='lease_rehearsal_started'`,
         {enquiry,tenant:req.tenantId,id:agreement.id,actor:req.user.id});
-        if (selection) {data.reviewEnquiry=enquiry;data.reviewLocked=Boolean(selection.sealed);}
+        if (selection) {
+          data.reviewEnquiry=enquiry;
+          data.reviewLocked=Boolean(selection.sealed);
+          data.reviewShared=data.revision>0 && data.revision===selection.sharedRevision;
+        }
       }
       return res.json({ data });
     } catch (error) {next(error);}

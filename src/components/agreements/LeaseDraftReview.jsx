@@ -20,6 +20,14 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
   const [review, setReview] = useState(false);
   const draft = leaseDraft(source, answers);
   const busy = status === 'saving';
+  const canShare = onReview && revision>0 && !dirty && !draft.issues.length;
+  const shared = source.reviewShared && !dirty && revision===source.revision;
+  const nextStep = shared ? 'Return to the review to see whose turn it is.' :
+    draft.issues[0] || (canShare ? 'Check the full wording, then share this draft with the renter.' :
+      dirty || !revision ? 'Check the details and save your draft.' : 'Review the full wording with the renter.');
+  const turn = <div className="lease-next">
+    <strong>{shared?'Already shared':'Your turn'}</strong><p>{nextStep}</p>
+  </div>;
   const change = key => event => {
     setAnswers({ ...answers, [key]: event.target.value, ...(key === 'paymentMethods' ? { account: '' } : {}) });
     setDirty(true);
@@ -66,9 +74,10 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
   };
   return <form className="lease-review" onSubmit={save}>
     <header>
-      <span>Practice draft · Sri Lanka</span>
+      <div className="draft-heading"><strong>Owner view</strong><span>Practice draft · Sri Lanka</span></div>
       <h1>{draft.premises || 'Home lease'}</h1>
       <p>{source.rentee.name} · {draft.dates}</p>
+      {turn}
       <a className="lease-jump" href="#lease-costs">Rent and deposit due · {draft.costs[4][1]} ↓</a>
     </header>
     <div className="lease-switch" role="group" aria-label="Draft view">
@@ -122,10 +131,11 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
         <dl>{draft.costs.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <p>Other fees, professional charges and stamp duty are separate. No payment is taken.</p>
         {draft.changed && <p className="lease-note">Your edits are a proposal. The accepted offer stays unchanged.</p>}
-        <div className="lease-next"><strong>Next step</strong><p>{draft.issues[0] || 'Review the full wording with the other party.'}</p></div>
-        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
-        {onReview && revision>0 && !dirty && !draft.issues.length && <>
-          <p>Make this version available only to you and the tenant in the app. No invitation will be sent.</p>
+        {turn}
+        {shared && <button type="button" onClick={()=>onReview(null)}>Return to review</button>}
+        {!shared && !canShare && <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>}
+        {!shared && canShare && <>
+          <p>Only you and the renter can open it here. No invitation will be sent.</p>
           <button type="button" disabled={busy} onClick={share}>Share for practice review</button>
         </>}
         <div role="status">{feedback[status]}</div>
@@ -138,7 +148,7 @@ export function LeaseDraftReview({ source, onSave, onReview }) {
 export default function PracticeLease({ agreementId, request }) {
   const [source, setSource] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [reading,setReading]=useState(false);
+  const [reading,setReading]=useState(null);
   const enquiry=source?.reviewEnquiry;
   const command=useCallback((action,data)=>request('/api/owner-enquiries/'+enquiry+'/lease-review',
     {method:'POST',body:{agreementId,action,data}}),[request,enquiry,agreementId]);
@@ -154,12 +164,13 @@ export default function PracticeLease({ agreementId, request }) {
     return <div role="alert">Could not open the saved draft. <button onClick={() => setAttempt(n => n + 1)}>Try again</button></div>;
   }
   if (!source) {return <p role="status">Opening your draft…</p>;}
-  if ((reading || source.reviewLocked) && enquiry) {
+  if ((source.reviewLocked || (reading ?? source.reviewShared)) && enquiry) {
     return <>{!source.reviewLocked && <button type="button" className="lease-back" onClick={()=>{
       setReading(false);setAttempt(n=>n+1);
     }}>Back to the draft</button>}<LeaseCaseReview request={command} sessionKey={agreementId}/></>;
   }
   const onReview=enquiry?async data=>{
+    if (data===null && source.reviewShared) {setReading(true);return;}
     const result=await command('share',data);
     if (!result?.shared) {throw new Error('Share unavailable');}
     setReading(true);

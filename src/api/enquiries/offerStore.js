@@ -71,7 +71,10 @@ export const createOfferStore=({poolProvider}={})=>{
       if (marker) {
         const shared=(await q(`IF OBJECT_ID(N'dbo.lease_practice_cases',N'U') IS NOT NULL
           SELECT serial FROM dbo.lease_practice_cases WHERE tenant_id=@tenant AND agreement_id=@id
-          AND enquiry_id=@enquiry AND state IS NOT NULL`,{tenant:e.tenant_id,id:a.id,enquiry:e.id}))[0];
+          AND enquiry_id=@enquiry AND state IS NOT NULL
+          AND (sealed=1 OR TRY_CONVERT(int,JSON_VALUE(state,'$.sharedRevision'))=(
+            SELECT MAX(TRY_CONVERT(int,JSON_VALUE(metadata,'$.revision'))) FROM dbo.tenancy_lifecycle_events
+            WHERE tenant_id=@tenant AND agreement_id=@id AND event_type='lease_rehearsal_saved'))`,{tenant:e.tenant_id,id:a.id,enquiry:e.id}))[0];
         practice={shared:Boolean(shared)};
       }
     }

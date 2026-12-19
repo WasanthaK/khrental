@@ -122,6 +122,8 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const previous=await proof('renter');
   await act('renter','approve',{...previous,confirm:true});
   await save(1,{...answers,inventory:'Three chairs'});
+  assert.equal((await ok(call('renter','offer'))).practice.shared,false);
+  assert.equal((await draft()).reviewShared,false);
   assert.equal((await raw('owner','review')).status,409);
   assert.equal((await share(1)).status,409);
   assert.equal((await ok(share(2))).version,2);
@@ -178,7 +180,9 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     await act(who,'approve',{...await proof(who),confirm:true});
     await act(who,'consentNotary',{version,person:'notary',confirm:true});
   }
+  assert.equal((await act('renter','review')).notaryChoice,'agreed');
   await act('operations','assign',{person:'notary'});
+  assert.equal((await act('owner','review')).notaryChoice,'assigned');
   const instrument=await act('notary','instrument');
   await act('notary','authority',{home:instrument.home,title:'ordinary',owner:'owner',evidence:'Synthetic title',confirm:true});
   const credit={kind:'booking',version,amount:1000000,currency:'LKR',payer:'renter',payee:'owner',confirmed:true,reference:'Example credit'};
@@ -192,6 +196,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     reference:'Synthetic receipt',evidence:'Synthetic evidence',kind:'official-duty'};
   assert.equal((await raw('finance','proof',{...receipt,kind:'subscription'})).status,409);
   const paid=await act('finance','proof',receipt);
+  assert.equal((await act('renter','review')).dutyProofReceived,true);
   await act('notary','stamp',{...paid,confirm:true});
   assert.equal((await act('owner','review')).costs.duty.status,'verified');
   console.log('LEASE_APP_PRIVACY_SQL=PASS conflict quote consent private_note revoke notary credit duty receipt');
@@ -204,6 +209,10 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const {digest,document}=instrument;
   for (const person of ['owner','renter']) {
     await act('notary','signature',{digest,person,mode:'paper',evidence:'Synthetic '+person});
+    if (person==='owner') {
+      assert.equal((await act('owner','review')).signing,'signed');
+      assert.equal((await act('renter','review')).signing,'attended');
+    }
   }
   assert.equal((await onboardingAt(agreementId,'/practice-draft',{revision:2,answers},a.owner,tenantId,'PUT')).status,409);
   assert.equal((await draft()).reviewLocked,true);
@@ -215,6 +224,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const submit=(outcome,receipt)=>act('notary','filing',{digest,outcome,receipt,registry:'Fictional registry'});
   await submit('submitted','One');
   await submit('rejected','Correction');
+  await screens('filing');
   assert.equal((await act('operations','activate')).active,false);
   await submit('submitted','Two');
   await submit('registered','Outcome');
@@ -309,10 +319,25 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if(process.env.LEASE_SCREEN_DIR){await page.screenshot({path:process.env.LEASE_SCREEN_DIR+'/'+name+'.png',fullPage:true});}
   };
+  const turn=async(page,viewer,actor,label)=>{
+    await wait(page,label);
+    assert.equal(await page.$eval('.case-heading strong',el=>el.innerText),viewer+' view');
+    assert.equal(await page.$eval('.lease-turn',el=>el.dataset.actor),actor);
+    assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
+  };
   try {
+    if (phase==='filing') {
+      const owner=await open('owner',390);
+      await turn(owner,'Owner','neutral','Waiting for the notary');
+      await wait(owner,'The filing was returned');
+      await capture(owner,'app-filing');
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (phase==='copy') {
       const owner=await open('owner',1180);
       await wait(owner,'Open my copy');
+      await turn(owner,'Owner','owner','Complete');
       assert.doesNotMatch(await owner.$eval('main',el=>el.innerText),/Save draft|Back to the draft|Private rehearsal note/);
       await owner.click('.required summary');
       await capture(owner,'app-complete');
@@ -327,12 +352,15 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       const client=await open('renter',390);
       await click(client,'Review my practice lease');
       await wait(client,'Accept this practice quote');
+      await turn(client,'Renter','renter','Your turn');
       await capture(client,'app-quote');
       await click(client,'Accept this practice quote');
       await wait(client,'Share this version with my lawyer');
       await capture(client,'app-lawyer');
       await click(client,'Share this version with my lawyer');
       await wait(client,'Stop sharing my lease');
+      await turn(client,'Renter','neutral','Waiting for your lawyer');
+      await capture(client,'app-shared');
       assert.deepEqual(errors,[]);
       console.log('LEASE_APP_ADVICE_SQL=PASS private_quote separate_release mobile');
       return;
@@ -342,22 +370,35 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await capture(owner,'app-draft');
     await click(owner,'Share for practice review');
     await wait(owner,'Continue on my own');
+    await turn(owner,'Owner','owner','Your turn');
     await capture(owner,'app-owner');
     const renter=await open('renter',320);
     await click(renter,'Review my practice lease');
     await wait(renter,'Continue on my own');
+    await turn(renter,'Renter','renter','Your turn');
     await capture(renter,'app-renter');
     await click(renter,'Ask for a review');
     await wait(renter,'Withdraw my request');
     const holder=await open('owner',390);
-    await click(holder,'Share for practice review');
-    await wait(holder,'Review in progress');
+    // Returning owners see the current handoff without sharing a second time.
+    await turn(holder,'Owner','neutral','Review in progress');
     assert.doesNotMatch(await holder.$eval('.case-review',el=>el.innerText),/Withdraw my request|Private rehearsal note/);
     await capture(holder,'app-held');
+    await renter.bringToFront();
     await click(renter,'Withdraw my request');
     await click(renter,'Approve version 1');
     await wait(renter,'You approved');
+    await turn(renter,'Renter','owner','Waiting for the owner');
     await capture(renter,'app-approved');
+    await holder.bringToFront();
+    await click(holder,'Check for updates');
+    await turn(holder,'Owner','owner','Your turn');
+    await wait(holder,'The renter approved this version.');
+    await capture(holder,'app-next-owner');
+    await click(holder,'Back to the draft');
+    await click(holder,'Return to review');
+    await turn(holder,'Owner','owner','Your turn');
+    console.log('LEASE_TURN_SQL=PASS saved_revision returning_owner actor_labels private_pause paired_handoff');
     assert.deepEqual(errors,[]);
     console.log('LEASE_APP_BROWSER_SQL=PASS owner_screen tenant_offer independent_sessions private_hold keyboard approval 320 390 desktop');
   } finally {await browser.close();}

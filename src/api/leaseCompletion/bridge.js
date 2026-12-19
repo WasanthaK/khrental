@@ -147,7 +147,7 @@ async function perform(q,e,actor,owner,professional,body,env) {
       }
     }
     Object.assign(db,{agreement:row.id,enquiry:e.id,renter:row.renteeid,owner:row.principal,
-      snapshot,account:answers.account});
+      snapshot,sharedRevision:source.revision,account:answers.account});
     result={shared:true,version:current(db.cases[0]).number};
   } else {
     // A later profile edit cannot rewrite or hide the signed package. The

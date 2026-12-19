@@ -86,6 +86,14 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   };
   const waitFor=(page,phrase)=>page.waitForFunction(str=>document.body.innerText.includes(str),{},phrase);
   const text=page=>page.evaluate(()=>document.body.innerText);
+  const roleColour=async(page,viewer,actor,title)=>{
+    await waitFor(page,title);
+    const role=await page.$eval('.case-heading strong',el=>({label:el.innerText,colour:getComputedStyle(el).backgroundColor}));
+    assert.equal(role.label,viewer+' view');
+    assert.equal(await page.$eval('.lease-turn',el=>el.dataset.actor),actor);
+    assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),title);
+    return role.colour;
+  };
   const fits=async page=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
     [...document.querySelectorAll('button,summary')].every(el=>el.getBoundingClientRect().height>=44)));
   const click=async(page,label)=>{
@@ -103,6 +111,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await switchTo(tenant);
   await waitFor(tenant,'Continue on my own');
   await fits(tenant);
+  const renterColour=await roleColour(tenant,'Renter','renter','Your turn');
   await capture(tenant,'review-320');
   await tenant.focus('.wording summary');
   await tenant.keyboard.press('Enter');
@@ -117,7 +126,9 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await waitFor(tenant,'Withdraw my request');
   await switchTo(owner);
   await owner.reload();
-  await waitFor(owner,'Review in progress');
+  const ownerColour=await roleColour(owner,'Owner','neutral','Review in progress');
+  assert.notEqual(ownerColour,renterColour);
+  assert.doesNotMatch(await owner.$eval('.lease-turn',el=>el.innerText),/lawyer|renter|advice/i);
   assert.doesNotMatch(await text(owner),/Withdraw|Private test number|requested/);
   await owner.click('.required summary');
   await waitFor(owner,'Notary appointment');
@@ -127,6 +138,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await click(tenant,'Withdraw my request');
   await click(tenant,'Approve version 1');
   await waitFor(tenant,'You approved');
+  await roleColour(tenant,'Renter','owner','Waiting for the owner');
   await switchTo(owner);
   await owner.reload();
   await click(owner,'Continue on my own');
@@ -144,6 +156,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await capture(owner,'review-change');
   await click(owner,'Approve version 2');
   await waitFor(owner,'You approved');
+  await roleColour(owner,'Owner','renter','Waiting for the renter');
   await switchTo(tenant);
   await tenant.emulateNetworkConditions({offline:false,download:180000,upload:50000,latency:140});
   await tenant.reload();

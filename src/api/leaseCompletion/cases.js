@@ -141,9 +141,19 @@ export function sharedView(c, actor, db, now) {
   const referral=c.country!=='LK' || property?.country!=='LK'?'country-review':
     !caseEligible(c,db,now)?c.tasks.classification.reason || 'rule-review':
     v.document.language!=='en'?'language-review':!v.matched?'amount-review':null;
-  const shared={id:c.id,version:v.number,referral,locked:Boolean(v.signatures.length),active:c.status==='active'};
+  const shared={id:c.id,viewer:side,version:v.number,referral,locked:Boolean(v.signatures.length),active:c.status==='active'};
   if (referral==='country-review') {return {...shared,next:'Local review required',required:[]};}
+  // Share the next public milestone without exposing the other party's
+  // review decision, selected professional, notes or signature evidence.
+  const other=side==='owner'?'renter':'owner';
+  const mine=c.notaryChoices?.[side],theirs=c.notaryChoices?.[other];
+  const notaryChoice=!mine?'choose':!theirs?'waiting':mine.person!==theirs.person?'different':
+    c.tasks.notary.owner===mine.person?'assigned':'agreed';
+  const signing=v.signatures.length===2?'both':v.signatures.some(s=>s.person===actor.id)?'signed':
+    c.appointment?.attendance?'attended':null;
   return {...shared,digest:v.digest,package:v.document,changes:v.changes,
+    otherApproved:v.approvals.some(x=>x.actor===c[other]),signing,notaryChoice,
+    dutyProofReceived:Boolean(c.duty?.receipt && c.duty.status==='awaiting-proof'),
     previous:c.versions.at(-2)?.document, approved:v.approvals.some(x=>x.actor===actor.id),
     bothApproved:v.approvals.length===2, advice:c.reviews[side].state,
     next:referral ? 'Professional classification required' :
