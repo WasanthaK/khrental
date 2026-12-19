@@ -1,6 +1,17 @@
 .owner-entry,.case-review[data-viewer="owner"],.case-review [data-actor="owner"] {--ink:#006658;--tint:#e4f4f0}
 .renter-entry,.case-review[data-viewer="renter"],.case-review [data-actor="renter"] {--ink:#234eac;--tint:#eaf1ff}
-.practice-entry {background:var(--tint);padding:.85rem;border-radius:9px}
+.practice-entry {background:var(--tint);padding:1rem;border-radius:10px;color:#17354b;border-left:4px solid var(--ink);overflow-wrap:anywhere}
+.practice-entry .notice-heading,.practice-entry .notice-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .8rem}
+.practice-entry .notice-heading {justify-content:space-between;margin-bottom:.5rem}
+.practice-entry .notice-heading strong {margin:0}
+.practice-entry .notice-heading span {font-size:.82rem;line-height:1.5;font-weight:700;border-radius:16px;background:var(--ink);padding:.2rem .65rem;color:white}
+.practice-entry .lease-alert h4 {font-weight:750;font-size:1.125rem}
+.practice-entry .lease-alert p {margin:.25rem 0 .9rem}
+.practice-entry button.notice-link {background:none;color:var(--ink);text-decoration:underline;text-underline-offset:.22rem;padding:0}
+.practice-entry details {margin-top:.8rem;border-top:1px solid #bccbd7}
+.practice-entry summary {cursor:pointer;color:var(--ink);font-weight:650;font-size:.92rem;min-height:44px;padding-top:.7rem}
+.practice-entry article {background:white;padding:1rem;border-radius:8px;font-size:.95rem}
+.practice-entry :focus-visible {outline:3px solid #183956;outline-offset:3px}
 .practice-entry strong {display:block;margin-bottom:.35rem;color:var(--ink)}
 .practice-entry button,.practice-entry a {background:var(--ink);color:white;display:inline-flex;align-items:center;min-height:44px;border-radius:7px;padding:.6rem .8rem}
 .lease-back.renter-back {display:block;margin:1rem auto;min-height:44px;padding:.6rem 1rem;color:#234eac;background:white;border:1px solid currentColor;border-radius:8px}

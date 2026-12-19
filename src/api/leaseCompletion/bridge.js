@@ -3,7 +3,7 @@
 import {isRehearsalOffer,REHEARSAL_EVENT} from '../leaseRehearsal.js';
 import {readLeaseDraft} from '../platform/leaseDraft.js';
 import {initialLeaseAnswers} from '../../utils/leaseDraft.js';
-import {qualified} from './professionals.js';
+import {decorateReview,leaseNotices} from './notices.js';
 import {createPracticeOffice} from './index.js';
 import {current,digest,packageFromDraft,requireValue,checkedVersion} from './cases.js';
 
@@ -93,7 +93,9 @@ async function perform(q,e,actor,owner,professional,body,env) {
   const {action,data={}}=body;
   const sharing=owner && action==='share';
   const who=professional?assigned.alias:owner?'owner':'renter';
-  requireValue(sharing || (professional?roles[assigned.duty]?.includes(action):participant.includes(action)));
+  const inbox=['notices','markNoticeRead'].includes(action);
+  requireValue(sharing || (inbox && (!professional || Object.hasOwn(roles,assigned.duty))) ||
+    (professional?roles[assigned.duty]?.includes(action):participant.includes(action)));
   requireValue(same(body.agreementId,row.id) && data && typeof data==='object' && !Array.isArray(data));
   const now=date(row.db_now);
   const source=await readLeaseDraft(row,e.tenant_id,one(q));
@@ -127,7 +129,13 @@ async function perform(q,e,actor,owner,professional,body,env) {
   }};
   const act=createPracticeOffice({store,authenticate:async()=>({workspace:e.tenant_id,id:who}),clock:()=>now});
   let result;
-  if (sharing) {
+  if (inbox) {
+    requireValue(c && Object.keys(data).every(key=>action==='markNoticeRead' && key==='id'));
+    if (db.snapshot!==snapshot && !row.sealed) {
+      requireValue(action==='notices');
+      return {result:{items:[]}};
+    }
+  } else if (sharing) {
     requireValue(source.revision>0 && data.revision===source.revision && data.confirm===true,'REVISION_CHANGED');
     const answers=initialLeaseAnswers(source);
     if (answers.paymentMethods==='Bank transfer') {
@@ -171,27 +179,14 @@ async function perform(q,e,actor,owner,professional,body,env) {
     }
   }
   if (action==='review' && !result.referral) {
-    const review=db.cases[0];
-    const engagement=review.reviews[who].engagement;
-    const directory=role=>db.people.filter(p=>p.roles.includes(role) && qualified(db,p.id,role,review,now))
-      .map(p=>({person:p.id,name:p.screenName,until:p.expires}));
-    const grant=review.grants.find(g=>g.client===who && !g.revoked && g.until>now && g.assignment===engagement?.id);
-    if (result.advice==='requested' && db.servicesCleared) {
-      result.lawyers=directory('lawyer');
-      if (engagement) {
-        const selected=result.lawyers.find(person=>person.person===engagement.person);
-        const available=selected && engagement.until>now;
-        result.privateReview={id:engagement.id,person:selected?.name,status:available?engagement.status:'expired',
-          until:engagement.until,quote:available?engagement.quotes.at(-1):null,grant:grant?.id};
-      }
-      result.notes=review.files.filter(f=>f.client===who && f.kind==='advice' && f.version===result.version)
-        .map(f=>({id:f.id,content:f.content}));
-    }
-    if (result.bothApproved && !result.locked && db.servicesCleared) {
-      result.notaries=directory('notary');
-      result.chosen=review.notaryChoices?.[who]?.person;
-    }
+    decorateReview(result,db,db.cases[0],who,now);
     result.costs=await act(null,c.id,'costs');
+  }
+  // Generate the in-app and captured email records in the same transaction.
+  const notices=leaseNotices(db,db.cases[0],who,action,data,now);
+  if (inbox) {
+    result=notices;
+    if (action==='notices') {return {result};}
   }
   // Keep private material out of the public agreement and lifecycle metadata.
   // A failure rolls back both the command and any attempted state replacement.

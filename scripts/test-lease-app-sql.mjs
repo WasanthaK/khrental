@@ -91,6 +91,15 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const raw=(who,action,data={},extra={})=>call(who,['owner','renter','other'].includes(who)?'lease-review':'lease-office',
     {action,agreementId,data,...extra});
   const act=(...args)=>ok(raw(...args));
+  const inbox=async who=>(await act(who,'notices')).items;
+  const single=async who=>{
+    const items=await inbox(who);
+    assert.equal(items.length,1);
+    assert.equal(items[0].email.delivery,'preview');
+    assert.doesNotMatch(JSON.stringify(items[0].email),/Palm House|Example|Sample|lawyer|notary|LKR|fee|pause|@|https?:|[0-9]/i);
+    return items[0];
+  };
+  const ledger=async()=>JSON.parse((await one('SELECT state FROM lease_practice_cases WHERE agreement_id=@agreementId',params)).state).cases[0].notices;
   const draft=async()=>ok(onboardingAt(agreementId,'/practice-draft'));
   const source=await draft();
   assert.equal(source.reviewEnquiry.toLowerCase(),id.toLowerCase());
@@ -106,7 +115,17 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   });
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
   await screens('share');
+  const ownerAlert=await single('owner');
+  assert.equal(ownerAlert.version,1);
+  assert.deepEqual(await inbox('renter'),[]);
+  assert.equal((await raw('other','notices')).status,404);
+  assert.equal((await raw('renter','notices',{recipient:'owner'})).status,404);
+  assert.equal((await raw('renter','markNoticeRead',{id:ownerAlert.id})).status,404);
+  assert.equal((await raw('owner','notices',{},{agreementId:b.agreementId})).status,404);
+  const delivered=(await ledger()).length;
   assert.equal((await ok(share(1))).version,1);
+  assert.equal((await ledger()).length,delivered);
+  assert.equal((await single('owner')).id,ownerAlert.id);
   assert.equal((await ok(call('renter','offer'))).practice.shared,true);
   assert.equal((await raw('other','review')).status,404);
   assert.equal((await raw('renter','share')).status,404);
@@ -124,9 +143,16 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   await save(1,{...answers,inventory:'Three chairs'});
   assert.equal((await ok(call('renter','offer'))).practice.shared,false);
   assert.equal((await draft()).reviewShared,false);
+  assert.deepEqual(await inbox('owner'),[]);
+  assert.equal((await raw('owner','markNoticeRead',{id:ownerAlert.id})).status,404);
   assert.equal((await raw('owner','review')).status,409);
   assert.equal((await share(1)).status,409);
-  assert.equal((await ok(share(2))).version,2);
+  for (const outcome of await Promise.all([ok(share(2)),ok(share(2))])) {assert.equal(outcome.version,2);}
+  const fresh=await single('renter');
+  assert.equal(fresh.version,2);
+  assert.equal(fresh.read,false);
+  assert.equal((await ledger()).filter(n=>n.version===2 && n.person==='renter' && n.task==='review').length,1);
+  assert.equal((await raw('owner','markNoticeRead',{id:ownerAlert.id})).status,404);
   assert.equal((await raw('renter','approve',{...previous,confirm:true})).status,404);
   const renewed=await act('renter','review');
   assert.equal(renewed.approved,false);
@@ -142,6 +168,8 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const version=2;
   const prior=await proof('renter');
   await act('renter','advice',{...prior,choice:'requested'});
+  assert.deepEqual(await inbox('owner'),[]);
+  assert.equal((await raw('renter','markNoticeRead',{id:fresh.id})).status,404);
   const ownerView=await act('owner','review');
   assert.doesNotMatch(JSON.stringify(ownerView),/privateReview|lawyers|requested/);
   assert.equal(ownerView.next,'Review in progress');
@@ -160,13 +188,20 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   assert.equal((await raw('renter','engage',{...request,until})).status,409);
   const e=await act('renter','engage',{...request,until:client.lawyers[0].until});
   assert.equal((await raw('lawyer','fileList')).status,404);
+  await single('lawyer');
   await act('lawyer','screen',{...e,decision:'clear'});
   const quote=await act('lawyer','quote',{...e,items:[{label:'Lease review',minor:120000}],scope:'review',
     target:future(0.75),expires:future(0.5),revisions:1,cancellation:'Discuss cancellation.',complaint:'Test office'});
   await act('lawyer','acceptQuote',{...e,...quote,confirm:true});
+  await single('renter');
+  assert.deepEqual(await inbox('owner'),[]);
   await screens('advice');
+  await single('lawyer');
   assert.equal((await act('lawyer','fileList')).package.annexes[0].content,'Three chairs');
   const note=await act('lawyer','advise',{content:'Private rehearsal note'});
+  assert.deepEqual(await inbox('lawyer'),[]);
+  assert.deepEqual(await inbox('owner'),[]);
+  assert.doesNotMatch(JSON.stringify(await single('renter')),/Private rehearsal note|Sample lawyer/);
   assert.equal((await act('renter','review')).notes[0].content,'Private rehearsal note');
   assert.equal((await raw('owner','download',{...note,version})).status,404);
   const audit=JSON.parse((await one('SELECT state FROM lease_practice_cases WHERE agreement_id=@agreementId',params)).state).audit;
@@ -181,21 +216,28 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     await act(who,'consentNotary',{version,person:'notary',confirm:true});
   }
   assert.equal((await act('renter','review')).notaryChoice,'agreed');
+  await single('operations');
   await act('operations','assign',{person:'notary'});
+  await single('notary');
   assert.equal((await act('owner','review')).notaryChoice,'assigned');
   const instrument=await act('notary','instrument');
   await act('notary','authority',{home:instrument.home,title:'ordinary',owner:'owner',evidence:'Synthetic title',confirm:true});
+  await single('finance');
   const credit={kind:'booking',version,amount:1000000,currency:'LKR',payer:'renter',payee:'owner',confirmed:true,reference:'Example credit'};
   await act('finance','post',credit);
   assert.equal((await act('finance','post',credit)).due,14000000);
   const d=await act('finance','assess',{version,basis:90000000,fixed:true,securityReviewed:true,copiesReviewed:true,
     instrumentDate:future(),payer:'renter'});
   await act('notary','confirm',{amount:d.amount,instrument:d.instrument,confirm:true});
+  await single('renter');
+  assert.deepEqual(await inbox('owner'),[]);
   const {caseId}=await act('finance','assessmentInfo');
   const receipt={caseId,version,amount:d.amount,currency:'LKR',payer:'renter',instrument:d.instrument,issuer:d.issuer,
     reference:'Synthetic receipt',evidence:'Synthetic evidence',kind:'official-duty'};
   assert.equal((await raw('finance','proof',{...receipt,kind:'subscription'})).status,409);
   const paid=await act('finance','proof',receipt);
+  assert.deepEqual(await inbox('renter'),[]);
+  await single('notary');
   assert.equal((await act('renter','review')).dutyProofReceived,true);
   await act('notary','stamp',{...paid,confirm:true});
   assert.equal((await act('owner','review')).costs.duty.status,'verified');
@@ -203,6 +245,10 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const witnesses=['witnessA','witnessB'];
   const time=new Date(Date.now()+1200).toISOString();
   await act('notary','appointment',{version,mode:'in-person',originals:true,time,witnesses});
+  for (const side of ['owner','renter']) {
+    assert.match((await single(side)).message,/Attend the appointment together/);
+  }
+  assert.equal((await raw('witnessA','notices')).status,404);
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(time)-Date.now()+25)));
   const here=['owner','renter','notary',...witnesses];
   await act('notary','attendance',{here,originals:true,evidence:'Test attendance'});
@@ -210,6 +256,8 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   for (const person of ['owner','renter']) {
     await act('notary','signature',{digest,person,mode:'paper',evidence:'Synthetic '+person});
     if (person==='owner') {
+      assert.deepEqual(await inbox('owner'),[]);
+      assert.match((await single('renter')).message,/Sign with the notary/);
       assert.equal((await act('owner','review')).signing,'signed');
       assert.equal((await act('renter','review')).signing,'attended');
     }
@@ -223,7 +271,10 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   await act('notary','filing',{digest,outcome:'clock',source:profile.rule.filingSource,due:future(4),calendar:profile.rule.calendar});
   const submit=(outcome,receipt)=>act('notary','filing',{digest,outcome,receipt,registry:'Fictional registry'});
   await submit('submitted','One');
+  assert.deepEqual(await inbox('notary'),[]);
   await submit('rejected','Correction');
+  await single('notary');
+  assert.deepEqual(await inbox('owner'),[]);
   await screens('filing');
   assert.equal((await act('operations','activate')).active,false);
   await submit('submitted','Two');
@@ -240,12 +291,21 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   assert.match(retained.copy,/3 Example Lane/);
   assert.doesNotMatch(retained.copy,/Later address/);
   await screens('copy');
+  for (const who of ['renter','owner','notary','operations']) {
+    assert.deepEqual(await inbox(who),[]);
+  }
+  assert.equal((await raw('lawyer','notices')).status,404);
+  const records=await ledger();
+  assert.equal(new Set(records.map(n=>n.id)).size,records.length);
+  assert.doesNotMatch(JSON.stringify(records.map(n=>n.email)),/Three chairs|Sample lawyer|Private rehearsal note|Example credit|75000|@/);
+  console.log('LEASE_ALERT_SQL=PASS role_scope private_hold concurrent_replay stale_suppression capture_only professional_handoffs');
   await act('operations','pause');
   assert.equal((await act('operations','workList')).newStarts,false);
   assert.equal((await act('operations','decision')).live,false);
   await privacy();
   await q('UPDATE auth_sessions SET revoked_at=SYSUTCDATETIME() WHERE id=@session',{session:users.renter.sessionId});
   assert.equal((await raw('renter','copy')).status,401);
+  assert.equal((await raw('renter','notices')).status,401);
   console.log('LEASE_APP_HANDOVER_SQL=PASS attestation freeze filing_return race retained_copies session_revoked no_real_activation');
 }
 
@@ -261,12 +321,15 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     import Form from './src/pages/AgreementFormPage.jsx';
     import Offer from './src/components/properties/PropertyOffer.jsx';
     import {getPlatformClient} from './src/services/platformClient.js';
+    import {requestMssqlApi} from './src/services/mssqlApiClient.js';
     import {requestSeekerEnquiries} from './src/services/seekerContextClient.js';
     const call=options=>requestSeekerEnquiries({getSession:()=>getPlatformClient().auth.getSession(),...options});
     const h=React.createElement;
     const form=h(MemoryRouter,{initialEntries:['/dashboard/agreements/'+${JSON.stringify(agreementId)}]},
       h(Routes,null,h(Route,{path:'/dashboard/agreements/:id',element:h(Form)})));
-    const offer=h(Offer,{enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call});
+    const owner=location.search==='?inbox';
+    const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
+    const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
     createRoot(document.querySelector('main')).render(location.search==='?owner'?form:offer);
   `;
   const bundle=await build({configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
@@ -298,7 +361,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       window._env_={VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
       localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
-    },{token:users[who].token,tenant:who==='owner'?tenantId:null});
+    },{token:users[who==='inbox'?'owner':who].token,tenant:who==='renter'?null:tenantId});
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }
@@ -317,7 +380,11 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
   };
   const capture=async(page,name)=>{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    if(process.env.LEASE_SCREEN_DIR){await page.screenshot({path:process.env.LEASE_SCREEN_DIR+'/'+name+'.png',fullPage:true});}
+    if (process.env.LEASE_SCREEN_DIR) {
+      const path=process.env.LEASE_SCREEN_DIR+'/'+name+'.png';
+      if (name.startsWith('alert-')) {await (await page.$('.practice-entry')).screenshot({path});}
+      else {await page.screenshot({path,fullPage:true});}
+    }
   };
   const turn=async(page,viewer,actor,label)=>{
     await wait(page,label);
@@ -373,6 +440,17 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await turn(owner,'Owner','owner','Your turn');
     await capture(owner,'app-owner');
     const renter=await open('renter',320);
+    await wait(renter,'New alert');
+    await renter.click('.practice-entry summary');
+    await wait(renter,'Offers & agreements');
+    await capture(renter,'alert-renter');
+    await click(renter,'Mark as read');
+    await renter.waitForFunction(()=>!document.body.innerText.includes('Mark as read'));
+    const reopened=await open('renter',390);
+    await wait(reopened,'Your turn · Version 1');
+    assert.doesNotMatch(await reopened.$eval('.practice-entry',el=>el.innerText),/Mark as read|New alert/);
+    await reopened.close();
+    await renter.bringToFront();
     await click(renter,'Review my practice lease');
     await wait(renter,'Continue on my own');
     await turn(renter,'Renter','renter','Your turn');
@@ -390,6 +468,12 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await wait(renter,'You approved');
     await turn(renter,'Renter','owner','Waiting for the owner');
     await capture(renter,'app-approved');
+    const inbox=await open('inbox',390);
+    await wait(inbox,'New alert');
+    await wait(inbox,'The renter approved this version.');
+    await inbox.click('.practice-entry summary');
+    await wait(inbox,'Enquiries');
+    await capture(inbox,'alert-owner');
     await holder.bringToFront();
     await click(holder,'Check for updates');
     await turn(holder,'Owner','owner','Your turn');
@@ -398,6 +482,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await click(holder,'Back to the draft');
     await click(holder,'Return to review');
     await turn(holder,'Owner','owner','Your turn');
+    console.log('LEASE_ALERT_BROWSER_SQL=PASS personal_offer owner_enquiries email_preview read_on_reopen');
     console.log('LEASE_TURN_SQL=PASS saved_revision returning_owner actor_labels private_pause paired_handoff');
     assert.deepEqual(errors,[]);
     console.log('LEASE_APP_BROWSER_SQL=PASS owner_screen tenant_offer independent_sessions private_hold keyboard approval 320 390 desktop');

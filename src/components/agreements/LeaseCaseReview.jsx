@@ -1,21 +1,11 @@
+import {nextStep,referral} from '../../utils/leaseNextStep.js';
 import React, {useEffect,useState} from 'react';
 import './LeaseCaseReview.css';
 
 const fields={language:'Language',premises:'Home',dates:'Term',rent:'Monthly rent',deposit:'Deposit',body:'Wording',annexes:'Attachments'};
+const localTime=value=>new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
 const tasks={authority:'Owner checks',classification:'Lease type',notary:'Notary appointment',duty:'Stamp duty check',
   filing:'Filing',handover:'Move-in checks'};
-const referral={
-  'country-review':'Local review is needed before you continue.',
-  'registered-title':'Ask a professional to check the registered title.',
-  'unknown-title':'Confirm the type of title with a professional.',
-  'district-review':'Confirm which office can handle this property.',
-  'signer-review':'Check the arrangements for signing from abroad.',
-  'premises-review':'Ask about a lease for this type of property.',
-  'language-review':'The wording needs a language review.',
-  'amount-review':'Check the rent and deposit against the wording.',
-  'rule-review':'A professional needs to check the current requirements.'
-};
-const localTime=value=>new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
 const money=value=>'LKR '+Number(value).toLocaleString('en-US',{maximumFractionDigits:2});
 const display=(field,value)=>field==='annexes'?value.map(a=>a.name+' — '+a.content).join('\n') || 'None':
   field==='rent'||field==='deposit'?money(value):field==='language'?({en:'English',si:'Sinhala',ta:'Tamil'})[value]:value;
@@ -57,7 +47,7 @@ function PrivateReview({record,act,pending}) {
           <p>Includes {quote.terms.revisions} {quote.terms.revisions===1?'revision':'revisions'}. Target date {localTime(quote.terms.target)}.</p>
           {selected.status==='quoted' && <p>Offer expires {localTime(quote.terms.expires)}.</p>}
           <p>{quote.terms.cancellation} Contact for complaints · {quote.terms.complaint}</p>
-          {selected.status==='quoted' && (quote.accepted.includes(quote.terms.client)?<p>Waiting for the lawyer to agree.</p>:
+          {selected.status==='quoted' && !selected.quoteExpired && (quote.accepted.includes(quote.terms.client)?<p>Waiting for the lawyer to agree.</p>:
             <button disabled={pending} onClick={()=>act('acceptQuote',{id:selected.id,hash:quote.hash,confirm:true})}>Accept this practice quote</button>)}
         </section>}
         {selected.status==='engaged' && (selected.grant?
@@ -83,73 +73,6 @@ function Charges({costs}) {
       <p>Stamp duty is awaiting a professional check.</p>}
     {costs.hold && <p>Check with the recipient before making another payment.</p>}
   </details>;
-}
-
-// Only use the participant's own review and the shared milestones. A pause
-// on the other side must never identify the requester or their adviser.
-function nextStep(r) {
-  const other=r.viewer==='owner'?'renter':'owner';
-  const yours=message=>({title:'Your turn',message,actor:r.viewer});
-  const wait=(who,message,actor='neutral')=>({title:'Waiting for '+who,message,actor});
-  const task=name=>r.required.find(t=>t.name===name)?.status;
-  if (r.active) {return {title:'Complete',message:'Move-in checks are complete. Open your copy below.',actor:r.viewer};}
-  if (r.referral) {return {title:'Professional review needed',message:referral[r.referral],actor:'neutral'};}
-  if (r.next==='Professional correction required') {return wait('the notary','A correction needs review before this lease can continue.');}
-  if (r.advice==='requested') {
-    const review=r.privateReview;
-    if (r.notes?.length) {return yours('Read your private note and decide whether to finish the review.');}
-    if (!review || ['conflict','declined','expired','suspended'].includes(review.status)) {
-      return r.lawyers?.length ? yours('Choose a lawyer for a conflict check. Your lease stays private.') :
-        {title:'Review paused',message:'No lawyer is available yet. Check again later or withdraw your request.',actor:'neutral'};
-    }
-    if (review.status==='quoted' && review.quote && !review.quote.accepted.includes(review.quote.terms.client)) {
-      return yours('Check the fee and decide whether to accept. Your lease stays private.');
-    }
-    if (review.status==='engaged') {
-      return review.grant ? wait('your lawyer','Your lawyer has access to this version. You can stop sharing below.') :
-        yours('Decide whether to share this version with your lawyer.');
-    }
-    return wait('your lawyer',review.status==='screening'?'The conflict check is in progress.':'Your lawyer needs to confirm the quote.');
-  }
-  if (r.next==='Review in progress') {
-    return {title:'Review in progress',message:'Signing is paused. No action is needed from you right now.',actor:'neutral'};
-  }
-  if (!r.approved) {
-    const context=r.otherApproved?'The '+other+' approved this version. ':r.previous?'The lease has changed. ':'';
-    return yours(context+(r.advice==='undecided'?'Read the lease and decide if you want a lawyer.':'Check the wording and attachments, then approve if you agree.'));
-  }
-  if (!r.bothApproved) {
-    return wait('the '+other,'You approved version '+r.version+'. The '+other+' still needs to review it.',other);
-  }
-  if (r.locked && r.signing==='both') {
-    const filing=task('filing');
-    if (filing==='registered') {return wait('the property team','Filing is complete. The team must confirm the move-in checks.');}
-    if (filing==='submitted') {return wait('the registry','The notary submitted the lease and will record the result.');}
-    if (filing==='rejected') {return wait('the notary','The filing was returned. The notary needs to correct and resubmit it.');}
-    return wait('the notary',task('notary')==='attested'?'The notary needs to complete the filing.':'Both signatures are recorded. The notary must confirm the signed copy.');
-  }
-  if (r.signing==='signed') {return wait('the '+other,'Your signature is recorded. The '+other+' still needs to sign with the notary.',other);}
-  if (r.signing==='attended') {return yours('Sign with the notary at the appointment.');}
-  if (task('notary')==='booked') {return {title:'Owner and renter',message:'Attend the appointment together with the original documents.',actor:'neutral'};}
-  if (task('notary')==='reschedule') {return wait('the property team','The appointment needs to be rescheduled.');}
-  if (r.notaryChoice==='different') {return yours('You chose different notaries. Agree on one together and update your choice.');}
-  if (r.notaryChoice==='waiting') {return wait('the '+other,'Both people approved. The '+other+' needs to choose a notary.',other);}
-  if (r.notaryChoice==='agreed') {return wait('the property team','You chose the same notary. The team must confirm the assignment.');}
-  if (r.notaryChoice!=='assigned') {
-    return r.notaries?.length ? yours('Both people approved. Choose a notary for this version.') :
-      wait('the property team','Both people approved. The team needs to confirm an available notary.');
-  }
-  if (task('authority')!=='verified') {return wait('the notary','The notary needs to check the owner’s authority.');}
-  if (r.costs?.hold) {return wait('the finance team','A payment needs checking. Do not pay again.');}
-  if (task('duty')==='pending') {return wait('the finance team','The team needs to assess stamp duty.');}
-  if (task('duty')==='awaiting-proof') {
-    if (r.dutyProofReceived) {return wait('the notary','The duty evidence is ready for the notary to check.');}
-    const payer=r.costs?.duty?.payer;
-    if (payer===r.viewer) {return yours('Confirm the practice duty evidence with the finance team. No payment is taken here.');}
-    if (payer===other) {return wait('the '+other,'The '+other+' needs to confirm the duty evidence with the finance team.',other);}
-  }
-  return wait('the notary',['verified','exempt'].includes(task('duty'))?
-    'The notary needs to arrange the appointment.':'The notary needs to verify the stamp duty details.');
 }
 
 // The host supplies an authenticated request bound to one participant and case.

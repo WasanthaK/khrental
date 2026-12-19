@@ -2,6 +2,56 @@ import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {viewingLocalToUtc,viewingTimeLabel,viewingZone} from '../../utils/viewingTime.js';
 
+// Practice alerts stay on the existing verified offer, including for a
+// renter with no workspace membership. Never retain a previous case's inbox.
+function PracticeEntry({owner,request,agreementId,practice,open}) {
+  const {shared}=practice;
+  const [item,setItem]=useState(null),[failed,setFailed]=useState(false),[saving,setSaving]=useState(false);
+  const requests=useRef({serial:0}).current;
+  const fetchNotice=useCallback(async id=>{
+    const attempt=++requests.serial;
+    setFailed(false);
+    setSaving(Boolean(id));
+    if (!id) {setItem(null);}
+    try {
+      const response=id?await request('markNoticeRead',{id}):await request('notices',{});
+      if (requests.serial===attempt) {setItem(response.items[0] || null);}
+    } catch {
+      if (requests.serial===attempt) {setItem(null);setFailed(true);}
+    } finally {if (requests.serial===attempt) {setSaving(false);}}
+  },[request,requests]);
+  useEffect(()=>{
+    if (!shared) {return;}
+    const refresh=()=>{if (!document.hidden) {void fetchNotice();}};
+    refresh();
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      requests.serial++;
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[practice,shared,fetchNotice,requests]);
+  return <section aria-label="Practice lease" className={owner?'practice-entry owner-entry':'practice-entry renter-entry'}>
+    <div className="notice-heading"><strong>{owner?'Owner view':'Renter view'}</strong>
+      {item && !item.read && <span>New alert</span>}</div>
+    {item && <div className="lease-alert" role="status">
+      <h4>Your turn · Version {item.version}</h4>
+      <p>{item.message}</p>
+    </div>}
+    {failed && <p role="status">Couldn’t check your alerts. <button type="button" className="notice-link" onClick={()=>fetchNotice()}>Try again</button></p>}
+    <div className="notice-actions">
+      {owner?<a href={'/dashboard/agreements/'+agreementId}>Open practice lease</a>:
+        shared?<button type="button" onClick={open}>Review my practice lease</button>:
+          <p>Waiting for the owner to share the lease. Check back here to review it.</p>}
+      {item && !item.read && <button type="button" className="notice-link" disabled={saving}
+        onClick={()=>fetchNotice(item.id)}>Mark as read</button>}
+    </div>
+    {item && <details key={item.id}><summary>Preview email · not sent</summary>
+      <article><strong>{item.email.subject}</strong><p>{item.email.text}</p></article></details>}
+  </section>;
+}
+
 const PropertyOffer=({enquiry,owner=false,call})=>{
   const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState({unitId:'',rent:'',deposit:'0',fees:'0',startDate:'',endDate:'',terms:'',offerUntil:'',holdUntil:''});
@@ -51,6 +101,8 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     </section>;
   }
   return <section aria-label={'Rental offer for '+enquiry.title} className="border-t pt-4 space-y-3">
+    {data?.practice && <PracticeEntry key={agreementId+':'+data.practice.shared+':'+owner} owner={owner} request={request}
+      agreementId={agreementId} practice={data.practice} open={()=>setReading(true)}/>}
     <h4 className="font-semibold">Rental offer and reservation</h4>
     {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!data&&!error&&<p role="status">Loading rental offer…</p>}
@@ -94,13 +146,6 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
         <option value="">Select template</option>{data.templates?.map(t=><option key={t.id} value={t.id}>{t.name} (v{t.version})</option>)}
       </select>
       <button className={button} disabled={busy||!templateId} onClick={()=>run('agreement')}>{data.canReplaceAgreement?'Prepare replacement agreement':'Prepare agreement for existing account'}</button>
-    </div>}
-    {data?.practice && <div className={owner?'practice-entry owner-entry':'practice-entry renter-entry'}>
-      <strong>{owner?'Owner view':'Renter view'}</strong>
-      {owner?<a className="underline" href={'/dashboard/agreements/'+agreementId}>Open practice lease</a>:
-        data.practice.shared?<button type="button" className={button} onClick={()=>setReading(true)}>
-          Review my practice lease</button>:
-          <p>Waiting for the owner to share the lease. Check back here to review it.</p>}
     </div>}
     {!data?.practice&&offer?.agreementId&&<div className="flex flex-wrap gap-4">
       {owner?<><a className="underline" href={'/dashboard/agreements/'+offer.agreementId}>Review agreement and arrange signing</a>
