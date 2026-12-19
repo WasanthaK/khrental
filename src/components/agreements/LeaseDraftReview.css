@@ -52,3 +52,5 @@
   .lease-review .lease-layout { display: grid; grid-template-columns: 1.45fr 1fr; align-items: start; gap: 2rem; }
   .lease-review .lease-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 }
+
+.lease-back {display:block;margin:1rem auto;min-height:44px;padding:.6rem 1rem;color:#075d56;background:white;border:1px solid #075d56;border-radius:8px}

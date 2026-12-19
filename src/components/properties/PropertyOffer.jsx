@@ -1,4 +1,5 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
+import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {viewingLocalToUtc,viewingTimeLabel,viewingZone} from '../../utils/viewingTime.js';
 
 const PropertyOffer=({enquiry,owner=false,call})=>{
@@ -6,6 +7,10 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   const [draft,setDraft]=useState({unitId:'',rent:'',deposit:'0',fees:'0',startDate:'',endDate:'',terms:'',offerUntil:'',holdUntil:''});
   const [consent,setConsent]=useState(false),[templateId,setTemplateId]=useState('');
   const alive=useRef(true),pending=useRef(null),field=useId();
+  const [reading,setReading]=useState(false);
+  const agreementId=data?.offer?.agreementId;
+  const request=useCallback((action,details)=>call({path:'/'+enquiry.id+'/lease-review',method:'POST',
+    body:{agreementId,action,data:details}}),[call,enquiry.id,agreementId]);
   const path='/'+enquiry.id+'/offer';
   const receive=value=>setData(previous=>(previous?.offer?.version??0)>(value?.offer?.version??0)?previous:value);
   const refresh=async()=>{
@@ -39,6 +44,12 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   const label=value=>zone?viewingTimeLabel(value,zone)+' ('+zone+')':new Date(value).toISOString();
   const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
   const button='border rounded px-3 py-2 disabled:opacity-50';
+  if (reading && !owner && data?.practice?.shared) {
+    return <section aria-label="Practice lease review">
+      <button type="button" className={button} onClick={()=>setReading(false)}>Back to my offer</button>
+      <LeaseCaseReview request={request} sessionKey={agreementId}/>
+    </section>;
+  }
   return <section aria-label={'Rental offer for '+enquiry.title} className="border-t pt-4 space-y-3">
     <h4 className="font-semibold">Rental offer and reservation</h4>
     {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -84,13 +95,19 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       </select>
       <button className={button} disabled={busy||!templateId} onClick={()=>run('agreement')}>{data.canReplaceAgreement?'Prepare replacement agreement':'Prepare agreement for existing account'}</button>
     </div>}
-    {offer?.agreementId&&<div className="flex flex-wrap gap-4">
+    {data?.practice && <div>
+      {owner?<a className="underline" href={'/dashboard/agreements/'+agreementId}>Open practice lease</a>:
+        data.practice.shared?<button type="button" className={button} onClick={()=>setReading(true)}>
+          Review my practice lease</button>:
+          <p>The owner is preparing your practice lease. You can review it here once it is shared.</p>}
+    </div>}
+    {!data?.practice&&offer?.agreementId&&<div className="flex flex-wrap gap-4">
       {owner?<><a className="underline" href={'/dashboard/agreements/'+offer.agreementId}>Review agreement and arrange signing</a>
         <a className="underline" href={'/dashboard/agreements/'+offer.agreementId+'/onboarding'}>Deposit, move-in checks and activation</a></>:
         <a className="underline" href="/rentee/agreements">Open my agreements and signing status</a>}
     </div>}
     <div className="flex flex-wrap gap-4">
-      {!active&&['offered','accepted','agreement'].includes(offer?.status)&&<button className={button} disabled={busy} onClick={()=>run('withdraw')}>Withdraw offer or reservation</button>}
+      {!data?.practice&&!active&&['offered','accepted','agreement'].includes(offer?.status)&&<button className={button} disabled={busy} onClick={()=>run('withdraw')}>Withdraw offer or reservation</button>}
       <button className="underline" disabled={busy} onClick={()=>{setError('');refresh();}}>Refresh rental offer</button>
     </div>
   </section>;

@@ -63,7 +63,19 @@ export const createOfferStore=({poolProvider}={})=>{
     const row=(await current(q,e.id))[0];
     const ap=(await q('SELECT status,version FROM dbo.property_applications WHERE enquiry_id=@id',{id:e.id}))[0];
     const a=row?.agreement_id?(await q('SELECT * FROM dbo.agreements WHERE id=@id AND tenant_id=@tenantId',{id:row.agreement_id,tenantId:e.tenant_id}))[0]:null;
-    return {offer:offerReceipt(row),applicationAccepted:ap?.status==='accepted',applicationVersion:ap?.version||0,
+    let practice;
+    if (a && row.status==='agreement' && a.status==='draft' && isRehearsalOffer(e)) {
+      const marker=(await q(`SELECT ev.actor_user_id FROM dbo.tenancy_lifecycle_events ev
+        WHERE ev.tenant_id=@tenant AND ev.agreement_id=@id AND ev.event_type=@marker`,
+      {tenant:e.tenant_id,id:a.id,marker:REHEARSAL_EVENT}))[0];
+      if (marker) {
+        const shared=(await q(`IF OBJECT_ID(N'dbo.lease_practice_cases',N'U') IS NOT NULL
+          SELECT serial FROM dbo.lease_practice_cases WHERE tenant_id=@tenant AND agreement_id=@id
+          AND enquiry_id=@enquiry AND state IS NOT NULL`,{tenant:e.tenant_id,id:a.id,enquiry:e.id}))[0];
+        practice={shared:Boolean(shared)};
+      }
+    }
+    return {...(practice?{practice}:{}),offer:offerReceipt(row),applicationAccepted:ap?.status==='accepted',applicationVersion:ap?.version||0,
       agreement:a?{id:a.id,status:a.status,signatureStatus:a.signature_status,signedAt:a.signature_completed_at}:null,
       canReplaceAgreement:owner&&row?.status==='agreement'&&canReplaceRentalDraft(a),
       ...(owner?await options(q,e):{})};

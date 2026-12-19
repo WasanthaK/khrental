@@ -1,0 +1,48 @@
+.case-review {
+  color:#17354b;
+  background:white;
+  max-width:44rem;
+  margin:1rem auto;
+  padding:clamp(1rem,4vw,2.25rem);
+  font:1rem/1.5 system-ui, sans-serif;
+  border-radius:1rem;
+  overflow-wrap:anywhere;
+}
+.case-review,.case-review * {box-sizing:border-box;min-width:0}
+.case-review h1 {font-size:clamp(1.45rem,4vw,1.9rem);letter-spacing:-.025em;margin:.2rem 0;line-height:1.3}
+.case-review h2,.case-review h3 {font-size:1.08rem;margin:.6rem 0 .2rem}
+.case-review p {margin:.35rem 0 .8rem;white-space:pre-line}
+.case-review header span,.case-review details li span {color:#086357;font-size:.9rem;font-weight:650}
+.case-review .property {margin:.7rem 0;font-size:.95rem;color:#344e63}
+.case-review dl {display:flex;flex-wrap:wrap;gap:.75rem;background:#edf6f4;border-radius:.75rem;padding:1rem}
+.case-review dl div {flex:1 1 7rem}
+.case-review dt,.case-review footer,.case-review .advice p {font-size:.93rem;color:#3d5569}
+.case-review dd {margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.case-review > article {white-space:pre-wrap;margin-top:1rem}
+.case-review .advice {margin:1.15rem 0 1.3rem}
+.case-review .actions {display:flex;gap:.6rem;flex-wrap:wrap}
+.case-review button {color:white;border:1px solid #006658;background:#006658;border-radius:.55rem;
+  padding:.65rem .9rem;flex:1 1 13rem;width:100%}
+.case-review button.outline {color:#006658;background:white}
+.case-review button,.case-review summary {font:inherit;cursor:pointer;min-height:44px;font-weight:650}
+.case-review button:disabled {opacity:.66}
+.case-review :focus-visible {outline:3px solid #1468ae;outline-offset:3px}
+.case-review details {border-block:1px solid #d6e1e6}
+.case-review .changes {border-bottom:0}
+.case-review summary {padding:.85rem 0;color:#075d56}
+.case-review ul {list-style:none;padding:0}
+.case-review li {display:flex;justify-content:space-between;gap:.7rem;padding:.3rem 0}
+.case-review .required {margin-bottom:1rem}
+.case-review footer {margin:1rem 0 0;font-size:.86rem}
+@media print {
+  .case-review {margin:0;padding:0;max-width:none;font-size:11pt}
+  .case-review .advice,.case-review button,.case-review details:not(.wording),.case-review summary,.case-review [role="status"] {display:none}
+  .case-review .wording::details-content {content-visibility:visible}
+  .case-review h3 {break-after:avoid}
+  .case-review article section {break-inside:avoid}
+}
+
+.case-review .review-help,.case-review .notary {background:#f4f8f9;padding:1rem;margin-bottom:.85rem;border-radius:.5rem}
+.case-review .refresh,.case-review .review-help button+button {margin-top:.75rem}
+.case-review .lease-charges {border-bottom:0}
+@media print {.case-review .notary {display:none}}

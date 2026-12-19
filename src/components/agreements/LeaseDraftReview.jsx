@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import LeaseCaseReview from './LeaseCaseReview.jsx';
+import React, { useCallback, useEffect, useState } from 'react';
 import { initialLeaseAnswers, leaseDraft, draftLimits } from '../../utils/leaseDraft.js';
 import './LeaseDraftReview.css';
 
-export function LeaseDraftReview({ source, onSave }) {
+export function LeaseDraftReview({ source, onSave, onReview }) {
   const [answers, setAnswers] = useState(() => initialLeaseAnswers(source));
   const [revision, setRevision] = useState(source.revision);
   const [status, setStatus] = useState('idle');
@@ -48,7 +49,17 @@ export function LeaseDraftReview({ source, onSave }) {
       setStatus(error.status === 409 ? 'conflict' : 'failed');
     }
   }
+  async function share() {
+    if (busy || draft.issues.length || dirty) {return;}
+    setStatus('saving');
+    try {
+      await onReview({revision,account:answers.account,confirm:true});
+    } catch (error) {
+      setStatus(error.status===409?'conflict':'shareFailed');
+    }
+  }
   const feedback = {
+    shareFailed: 'Could not open the review. Check your account and try again.',
     saved: 'Draft saved. You can come back to it later.',
     failed: 'Could not confirm the save. Your edits are still here. Try again.',
     conflict: 'The draft or offer changed. Copy your edits before reopening the draft.'
@@ -113,6 +124,10 @@ export function LeaseDraftReview({ source, onSave }) {
         {draft.changed && <p className="lease-note">Your edits are a proposal. The accepted offer stays unchanged.</p>}
         <div className="lease-next"><strong>Next step</strong><p>{draft.issues[0] || 'Review the full wording with the other party.'}</p></div>
         <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
+        {onReview && revision>0 && !dirty && !draft.issues.length && <>
+          <p>Make this version available only to you and the tenant in the app. No invitation will be sent.</p>
+          <button type="button" disabled={busy} onClick={share}>Share for practice review</button>
+        </>}
         <div role="status">{feedback[status]}</div>
       </aside>
     </div>
@@ -123,6 +138,10 @@ export function LeaseDraftReview({ source, onSave }) {
 export default function PracticeLease({ agreementId, request }) {
   const [source, setSource] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [reading,setReading]=useState(false);
+  const enquiry=source?.reviewEnquiry;
+  const command=useCallback((action,data)=>request('/api/owner-enquiries/'+enquiry+'/lease-review',
+    {method:'POST',body:{agreementId,action,data}}),[request,enquiry,agreementId]);
   const url = '/api/tenancies/' + encodeURIComponent(agreementId) + '/practice-draft';
   useEffect(() => {
     let current = true;
@@ -135,5 +154,15 @@ export default function PracticeLease({ agreementId, request }) {
     return <div role="alert">Could not open the saved draft. <button onClick={() => setAttempt(n => n + 1)}>Try again</button></div>;
   }
   if (!source) {return <p role="status">Opening your draft…</p>;}
-  return <LeaseDraftReview source={source} onSave={body => request(url, { method: 'PUT', body })} />;
+  if ((reading || source.reviewLocked) && enquiry) {
+    return <>{!source.reviewLocked && <button type="button" className="lease-back" onClick={()=>{
+      setReading(false);setAttempt(n=>n+1);
+    }}>Back to the draft</button>}<LeaseCaseReview request={command} sessionKey={agreementId}/></>;
+  }
+  const onReview=enquiry?async data=>{
+    const result=await command('share',data);
+    if (!result?.shared) {throw new Error('Share unavailable');}
+    setReading(true);
+  }:null;
+  return <LeaseDraftReview source={source} onReview={onReview} onSave={body => request(url, { method: 'PUT', body })} />;
 }

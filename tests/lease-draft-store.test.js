@@ -30,10 +30,16 @@ test('projection prevents disclosure of full payment instructions and internal I
 test('a partial save appends once, forgets bank selection and rejects a stale revision', async t => {
   let draft = null;
   let writes = 0;
+  let sealed = false;
   const context = {transaction: new sql.Transaction(), tenantId: randomUUID(), agreementId: randomUUID(), actorId: randomUUID()};
   t.mock.method(sql.Request.prototype, 'query', async function (statement) {
     assert.equal(this.parameters.tenantId.value, context.tenantId);
     assert.equal(this.parameters.agreementId.value, context.agreementId);
+    if (statement.startsWith("IF OBJECT_ID(N'dbo.lease_practice_cases'")) {
+      assert.match(statement, /UPDLOCK,HOLDLOCK/);
+      assert.match(statement, /WHERE tenant_id=@tenantId AND agreement_id=@agreementId/);
+      return {recordset: sealed ? [{sealed}] : []};
+    }
     if (statement.startsWith('SELECT')) {
       assert.match(statement, /UPDLOCK,HOLDLOCK/);
       assert.match(statement, /lease_rehearsal_started/);
@@ -50,5 +56,7 @@ test('a partial save appends once, forgets bank selection and rejects a stale re
   assert.deepEqual(JSON.parse(draft), { revision: 1, answers: {depositAmount: '', account: ''} });
   await assert.rejects(saveLeaseDraft({...context, body}), {status: 409});
   await assert.rejects(saveLeaseDraft({...context, body: {revision: 1, answers: {status: 'active'}}}), {status: 400});
+  sealed = true;
+  await assert.rejects(saveLeaseDraft({...context, body: {...body,revision:1}}), {status:409, message:/locked/});
   assert.equal(writes, 1);
 });
