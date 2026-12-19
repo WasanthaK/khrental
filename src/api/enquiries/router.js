@@ -1,3 +1,4 @@
+import {leaseCommand} from '../leaseCompletion/bridge.js';
 import express from 'express';
 import process from 'node:process';
 import {createPersonalRentalIdentityMiddleware,createTenantContextMiddleware} from '../tenant/context.js';
@@ -56,6 +57,15 @@ export const createEnquiriesRouter=({
     if(!Number.isInteger(offset)||offset<0||offset>100000){throw enquiryError(400,'INVALID_PAGE','Choose a valid page.');}
     res.json({data:await store.list(rentalActor(req),false,offset,true)});
   }));}
+  const review=professional=>asyncRoute(async(req,res)=>{
+    if (!isUuid(req.params.id) || env.NODE_ENV!=='test') {
+      throw enquiryError(404,'UNAVAILABLE','This review is unavailable.');
+    }
+    const data=await leaseCommand({store,actor:rentalActor(req),id:req.params.id,owner,professional,body:req.body,env});
+    res.json({data});
+  });
+  router.post('/:id/lease-review',rentalGate,review(false));
+  if (!owner) {router.post('/:id/lease-office',rentalGate,review(true));}
   router.get('/:id/offer',rentalGate,asyncRoute(async(req,res)=>{
     if(!isUuid(req.params.id)){throw enquiryError(404,'ENQUIRY_NOT_FOUND','Enquiry not found.');}
     res.json({data:{...await offers.get(rentalActor(req),req.params.id,owner),actionsEnabled:env.PROPERTY_RENTAL_OFFERS_ENABLED==='true'}});

@@ -62,6 +62,9 @@ export function leaseDraft(source, answers) {
   const day = Number(a.paymentDueDay);
   const correctDay = /^\d{1,2}$/.test(a.paymentDueDay) && Number.isInteger(day) && day >= 1 && day <= 31;
   const validCredit = credit !== null && rent !== null && credit <= rent;
+  const confirmed=source.confirmedCreditMinor || 0;
+  const applied=Math.max(confirmed,credit || 0);
+  const pending=applied>confirmed;
   const validRent = rent !== null && rent > 0;
   const total = validRent && security !== null ? rent + security : null;
   const account = accounts.find(item => item.key === a.account);
@@ -118,14 +121,14 @@ export function leaseDraft(source, answers) {
     ['Final documents and other terms', [a.additionalTerms, 'Keep the final signed copy and any required evidence of completion together.', inventory && 'The agreed inventory is attached below.']]
   ].map(([heading, lines]) => ({ heading, lines: lines.filter(Boolean) }));
   return {
-    fields: f, premises: f.premises, issues, clauses, inventory, changed,
+    pendingAdvance:pending, advanceMinor:validCredit ? credit : 0, fields: f, premises: f.premises, issues, clauses, inventory, changed,
     dates: [f.startDate, f.endDate].filter(Boolean).join(' – '),
     costs: [
       ['First rent', validRent ? f.monthlyRent : 'To confirm'],
       ['Security deposit', f.depositAmount],
       ['Before credits', display(total)],
-      ['Advance applied', validCredit ? display(credit) : 'To confirm'],
-      ['Rent and deposit due', display(validCredit && total !== null ? total - credit : null)],
+      [pending ? 'Advance to confirm' : confirmed ? 'Confirmed advance' : 'Advance', validCredit ? display(applied) : 'To confirm'],
+      [pending ? 'Estimated rent and deposit due' : 'Rent and deposit due', display(validCredit && applied<=rent && total !== null ? total - applied : null)],
       ['Other agreed fees', display(amount(terms.feesAmount))]
     ]
   };
