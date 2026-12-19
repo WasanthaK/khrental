@@ -65,7 +65,8 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   const open=async(person,width,caseId=id,locale='en')=>{
     const token='Bearer '+randomUUID();
     sessions.set(token,{id:caseId,locale,person:{workspace:'sample',id:person}});
-    const page=await browser.newPage();
+    const context=await browser.createBrowserContext();
+    const page=await context.newPage();
     page.on('pageerror',e=>errors.push(e.message));
     await page.setDefaultTimeout(10000);
     await page.setViewport({width,height:880});
@@ -76,6 +77,12 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
     });
     await page.goto(base);
     return page;
+  };
+  // Full Chrome can suspend intersection checks in a background tab. Switch
+  // to the participant before asking for visibility, focus or a real click.
+  const switchTo=async page=>{
+    await page.bringToFront();
+    await page.waitForFunction(()=>document.visibilityState==='visible');
   };
   const waitFor=(page,phrase)=>page.waitForFunction(str=>document.body.innerText.includes(str),{},phrase);
   const text=page=>page.evaluate(()=>document.body.innerText);
@@ -93,6 +100,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   };
   const tenant=await open('renter',320);
   const owner=await open('owner',390);
+  await switchTo(tenant);
   await waitFor(tenant,'Continue on my own');
   await fits(tenant);
   await capture(tenant,'review-320');
@@ -107,6 +115,7 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   }
   await click(tenant,'Ask for a review');
   await waitFor(tenant,'Withdraw my request');
+  await switchTo(owner);
   await owner.reload();
   await waitFor(owner,'Review in progress');
   assert.doesNotMatch(await text(owner),/Withdraw|Private test number|requested/);
@@ -114,9 +123,11 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await waitFor(owner,'Notary appointment');
   await fits(owner);
   await capture(owner,'review-390');
+  await switchTo(tenant);
   await click(tenant,'Withdraw my request');
   await click(tenant,'Approve version 1');
   await waitFor(tenant,'You approved');
+  await switchTo(owner);
   await owner.reload();
   await click(owner,'Continue on my own');
   await waitFor(owner,'Approve version 1');
@@ -133,11 +144,13 @@ test('Q61 phone and keyboard practice with two isolated sessions, stale versions
   await capture(owner,'review-change');
   await click(owner,'Approve version 2');
   await waitFor(owner,'You approved');
+  await switchTo(tenant);
   await tenant.emulateNetworkConditions({offline:false,download:180000,upload:50000,latency:140});
   await tenant.reload();
   await click(tenant,'Approve version 2');
   await waitFor(tenant,'Both people approved');
   const ms=await open('renter',320,foreign,'ms');
+  await switchTo(ms);
   await waitFor(ms,'Semakan tempatan');
   assert.doesNotMatch(await text(ms),/LKR|Palm House|Approve/);
   assert.equal((await ms.$$('button')).length,0);
