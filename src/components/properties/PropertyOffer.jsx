@@ -1,11 +1,66 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
+import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {viewingLocalToUtc,viewingTimeLabel,viewingZone} from '../../utils/viewingTime.js';
+
+// Practice alerts stay on the existing verified offer, including for a
+// renter with no workspace membership. Never retain a previous case's inbox.
+function PracticeEntry({owner,request,agreementId,practice,open}) {
+  const {shared}=practice;
+  const [item,setItem]=useState(null),[failed,setFailed]=useState(false),[saving,setSaving]=useState(false);
+  const requests=useRef({serial:0}).current;
+  const fetchNotice=useCallback(async id=>{
+    const attempt=++requests.serial;
+    setFailed(false);
+    setSaving(Boolean(id));
+    if (!id) {setItem(null);}
+    try {
+      const response=id?await request('markNoticeRead',{id}):await request('notices',{});
+      if (requests.serial===attempt) {setItem(response.items[0] || null);}
+    } catch {
+      if (requests.serial===attempt) {setItem(null);setFailed(true);}
+    } finally {if (requests.serial===attempt) {setSaving(false);}}
+  },[request,requests]);
+  useEffect(()=>{
+    if (!shared) {return;}
+    const refresh=()=>{if (!document.hidden) {void fetchNotice();}};
+    refresh();
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      requests.serial++;
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[practice,shared,fetchNotice,requests]);
+  return <section aria-label="Practice lease" className={owner?'practice-entry owner-entry':'practice-entry renter-entry'}>
+    <div className="notice-heading"><strong>{owner?'Owner view':'Renter view'}</strong>
+      {item && !item.read && <span>New alert</span>}</div>
+    {item && <div className="lease-alert" role="status">
+      <h4>Your turn · Version {item.version}</h4>
+      <p>{item.message}</p>
+    </div>}
+    {failed && <p role="status">Couldn’t check your alerts. <button type="button" className="notice-link" onClick={()=>fetchNotice()}>Try again</button></p>}
+    <div className="notice-actions">
+      {owner?<a href={'/dashboard/agreements/'+agreementId}>Open practice lease</a>:
+        shared?<button type="button" onClick={open}>Review my practice lease</button>:
+          <p>Waiting for the owner to share the lease. Check back here to review it.</p>}
+      {item && !item.read && <button type="button" className="notice-link" disabled={saving}
+        onClick={()=>fetchNotice(item.id)}>Mark as read</button>}
+    </div>
+    {item && <details key={item.id}><summary>Preview email · not sent</summary>
+      <article><strong>{item.email.subject}</strong><p>{item.email.text}</p></article></details>}
+  </section>;
+}
 
 const PropertyOffer=({enquiry,owner=false,call})=>{
   const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState({unitId:'',rent:'',deposit:'0',fees:'0',startDate:'',endDate:'',terms:'',offerUntil:'',holdUntil:''});
   const [consent,setConsent]=useState(false),[templateId,setTemplateId]=useState('');
   const alive=useRef(true),pending=useRef(null),field=useId();
+  const [reading,setReading]=useState(false);
+  const agreementId=data?.offer?.agreementId;
+  const request=useCallback((action,details)=>call({path:'/'+enquiry.id+'/lease-review',method:'POST',
+    body:{agreementId,action,data:details}}),[call,enquiry.id,agreementId]);
   const path='/'+enquiry.id+'/offer';
   const receive=value=>setData(previous=>(previous?.offer?.version??0)>(value?.offer?.version??0)?previous:value);
   const refresh=async()=>{
@@ -35,22 +90,34 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   };
   if(data?.unavailable){return null;}
   const offer=data?.offer,active=data?.agreement?.status==='active';
+  const accepted=offer && ['accepted','agreement'].includes(offer.status);
   const zone=viewingZone(enquiry.country);
   const label=value=>zone?viewingTimeLabel(value,zone)+' ('+zone+')':new Date(value).toISOString();
   const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
   const button='border rounded px-3 py-2 disabled:opacity-50';
+  if (reading && !owner && data?.practice?.shared) {
+    return <section aria-label="Practice lease review">
+      <button type="button" className="lease-back renter-back" onClick={()=>setReading(false)}>Back to my offer</button>
+      <LeaseCaseReview request={request} sessionKey={agreementId}/>
+    </section>;
+  }
   return <section aria-label={'Rental offer for '+enquiry.title} className="border-t pt-4 space-y-3">
+    {data?.practice && <PracticeEntry key={agreementId+':'+data.practice.shared+':'+owner} owner={owner} request={request}
+      agreementId={agreementId} practice={data.practice} open={()=>setReading(true)}/>}
     <h4 className="font-semibold">Rental offer and reservation</h4>
     {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!data&&!error&&<p role="status">Loading rental offer…</p>}
     {data&&!offer&&<p>No rental offer issued. An accepted application is required.</p>}
     {offer&&<div className="rounded bg-slate-50 p-3 space-y-2">
-      <p>Offer version {offer.version} · <strong>{offer.status}</strong> · {offer.unitLabel||'Whole property'}</p>
+      <p>Offer version {offer.version} · <strong>{active?'Tenancy active':accepted?'Offer accepted':offer.status}</strong> · {offer.unitLabel||'Whole property'}</p>
       <p>Monthly rent: {offer.currency} {offer.rent} · Security deposit: {offer.currency} {offer.deposit} · Other fees: {offer.currency} {offer.fees}</p>
       <p>Rental dates: {offer.startDate} to {offer.endDate} (property local dates)</p>
       <p className="whitespace-pre-wrap break-words">{offer.terms}</p>
-      <p>Accept before {label(offer.offerUntil)}. If accepted, reservation ends {label(offer.holdUntil)}.</p>
-      <p>Expiry or withdrawal releases the reservation. No automatic extension. Signature, deposit evidence, move-in checks and explicit activation are separate.</p>
+      {!active && offer.status==='offered' && <p>Accept before {label(offer.offerUntil)}. If accepted, reservation ends {label(offer.holdUntil)}.</p>}
+      {!active && accepted && <p>Reservation ends {label(offer.holdUntil)}.</p>}
+      {!active && offer.status==='expired' && <p>{offer.agreementId || offer.acceptedAt?
+        'Reservation ended '+label(offer.holdUntil):'Offer expired '+label(offer.offerUntil)}.</p>}
+      {!active && (accepted || offer.status==='offered') && <p>Expiry or withdrawal releases the reservation. No automatic extension. Signature, deposit evidence, move-in checks and explicit activation are separate.</p>}
       {data.agreement&&<p>Agreement: {data.agreement.status} · Signature: {data.agreement.signatureStatus||'not recorded'}</p>}
       {active&&<p>Tenancy activated by the owner.</p>}
     </div>}
@@ -84,13 +151,13 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       </select>
       <button className={button} disabled={busy||!templateId} onClick={()=>run('agreement')}>{data.canReplaceAgreement?'Prepare replacement agreement':'Prepare agreement for existing account'}</button>
     </div>}
-    {offer?.agreementId&&<div className="flex flex-wrap gap-4">
+    {!data?.practice&&offer?.agreementId&&<div className="flex flex-wrap gap-4">
       {owner?<><a className="underline" href={'/dashboard/agreements/'+offer.agreementId}>Review agreement and arrange signing</a>
         <a className="underline" href={'/dashboard/agreements/'+offer.agreementId+'/onboarding'}>Deposit, move-in checks and activation</a></>:
         <a className="underline" href="/rentee/agreements">Open my agreements and signing status</a>}
     </div>}
     <div className="flex flex-wrap gap-4">
-      {!active&&['offered','accepted','agreement'].includes(offer?.status)&&<button className={button} disabled={busy} onClick={()=>run('withdraw')}>Withdraw offer or reservation</button>}
+      {!data?.practice&&!active&&['offered','accepted','agreement'].includes(offer?.status)&&<button className={button} disabled={busy} onClick={()=>run('withdraw')}>Withdraw offer or reservation</button>}
       <button className="underline" disabled={busy} onClick={()=>{setError('');refresh();}}>Refresh rental offer</button>
     </div>
   </section>;

@@ -1,0 +1,73 @@
+.owner-entry,.case-review[data-viewer="owner"],.case-review [data-actor="owner"] {--ink:#006658;--tint:#e4f4f0}
+.renter-entry,.case-review[data-viewer="renter"],.case-review [data-actor="renter"] {--ink:#234eac;--tint:#eaf1ff}
+.practice-entry {background:var(--tint);padding:1rem;border-radius:10px;color:#17354b;border-left:4px solid var(--ink);overflow-wrap:anywhere}
+.practice-entry .notice-heading,.practice-entry .notice-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .8rem}
+.practice-entry .notice-heading {justify-content:space-between;margin-bottom:.5rem}
+.practice-entry .notice-heading strong {margin:0}
+.practice-entry .notice-heading span {font-size:.82rem;line-height:1.5;font-weight:700;border-radius:16px;background:var(--ink);padding:.2rem .65rem;color:white}
+.practice-entry .lease-alert h4 {font-weight:750;font-size:1.125rem}
+.practice-entry .lease-alert p {margin:.25rem 0 .9rem}
+.practice-entry button.notice-link {background:none;color:var(--ink);text-decoration:underline;text-underline-offset:.22rem;padding:0}
+.practice-entry details {margin-top:.8rem;border-top:1px solid #bccbd7}
+.practice-entry summary {cursor:pointer;color:var(--ink);font-weight:650;font-size:.92rem;min-height:44px;padding-top:.7rem}
+.practice-entry article {background:white;padding:1rem;border-radius:8px;font-size:.95rem}
+.practice-entry :focus-visible {outline:3px solid #183956;outline-offset:3px}
+.practice-entry strong {display:block;margin-bottom:.35rem;color:var(--ink)}
+.practice-entry button,.practice-entry a {background:var(--ink);color:white;display:inline-flex;align-items:center;min-height:44px;border-radius:7px;padding:.6rem .8rem}
+.lease-back.renter-back {display:block;margin:1rem auto;min-height:44px;padding:.6rem 1rem;color:#234eac;background:white;border:1px solid currentColor;border-radius:8px}
+.case-review [data-actor="neutral"] {--ink:#45566b;--tint:#f0f3f7}
+.case-review {
+  --ink:#45566b;
+  --tint:#f0f3f7;
+  color:#17354b;
+  background:white;
+  max-width:44rem;
+  margin:1rem auto;
+  padding:clamp(1rem,4vw,2.25rem);
+  font:1rem/1.5 system-ui, sans-serif;
+  border-radius:1rem;
+  overflow-wrap:anywhere;
+}
+.case-review,.case-review * {box-sizing:border-box;min-width:0}
+.case-review h1 {font-size:clamp(1.45rem,4vw,1.9rem);letter-spacing:-.025em;margin:.2rem 0;line-height:1.3}
+.case-review h2,.case-review h3 {font-size:1.08rem;margin:.6rem 0 .2rem}
+.case-review p {margin:.35rem 0 .8rem;white-space:pre-line}
+.case-review .case-heading {display:flex;flex-wrap:wrap;gap:.45rem .8rem;align-items:center;font-size:.87rem;color:#40556a;font-weight:600;margin-bottom:.65rem}
+.case-review .case-heading strong {color:white;background:var(--ink);border-radius:6px;padding:.25rem .7rem}
+.case-review .lease-turn {padding:.8rem 1rem;border-radius:6px;background:var(--tint);border-left:4px solid var(--ink);margin:.9rem 0}
+.case-review .lease-turn strong {display:block;color:var(--ink);font-size:1.04rem;font-weight:750}
+.case-review .lease-turn p {font-size:.95rem;line-height:1.45;margin:.12rem 0 0}
+.case-review details li span {color:var(--ink);font-size:.9rem;font-weight:650}
+.case-review .property {margin:.7rem 0;font-size:.95rem;color:#344e63}
+.case-review dl {display:flex;flex-wrap:wrap;gap:.75rem;background:#f4f7fa;border-radius:.75rem;padding:1rem}
+.case-review dl div {flex:1 1 7rem}
+.case-review dt,.case-review footer,.case-review .advice p {font-size:.93rem;color:#3d5569}
+.case-review dd {margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.case-review > article {white-space:pre-wrap;margin-top:1rem}
+.case-review .advice {margin:1.15rem 0 1.3rem}
+.case-review .actions {display:flex;gap:.6rem;flex-wrap:wrap}
+.case-review button {color:white;border:1px solid var(--ink);background:var(--ink);border-radius:.55rem;
+  padding:.65rem .9rem;flex:1 1 13rem;width:100%}
+.case-review button.outline {color:var(--ink);background:white}
+.case-review button,.case-review summary {font:inherit;cursor:pointer;min-height:44px;font-weight:650}
+.case-review button:disabled {opacity:.66}
+.case-review :focus-visible {outline:3px solid #1468ae;outline-offset:3px}
+.case-review details {border-block:1px solid #d6e1e6}
+.case-review .changes {border-bottom:0}
+.case-review summary {padding:.85rem 0;color:var(--ink)}
+.case-review ul {list-style:none;padding:0}
+.case-review li {display:flex;justify-content:space-between;gap:.7rem;padding:.3rem 0}
+.case-review .required {margin-bottom:1rem}
+.case-review footer {margin:1rem 0 0;font-size:.86rem}
+@media print {
+  .case-review {margin:0;padding:0;max-width:none;font-size:11pt}
+  .case-review .advice,.case-review button,.case-review details:not(.wording),.case-review summary,.case-review [role="status"] {display:none}
+  .case-review .wording::details-content {content-visibility:visible}
+  .case-review h3 {break-after:avoid}
+  .case-review article section {break-inside:avoid}
+}
+
+.case-review .review-help,.case-review .notary {background:#f4f8f9;padding:1rem;margin-bottom:.85rem;border-radius:.5rem}
+.case-review .refresh,.case-review .review-help button+button {margin-top:.75rem}
+.case-review .lease-charges {border-bottom:0}
+@media print {.case-review .notary,.case-review .case-heading strong {display:none}}

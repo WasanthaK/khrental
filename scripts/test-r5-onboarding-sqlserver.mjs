@@ -388,6 +388,8 @@ try {
   console.log('R5_TENANCY_WRITER_EXPIRY_SQL=PASS renewal_draft settlement_item_review manual_signature cross_org_404 foreign_session_403 renter_403 expired_403_no_writes active_success signature_replay retained_reads');
   console.log('R5_MANAGEMENT_WRITES_SQL=PASS database_expiry tenancy_mutation_matrix no_partial_writes billing_day_audit_rollback retained_reads scoped_complimentary');
   console.log('R5_EXIT_SQL=PASS notice_ack isolation inspection settlement refund_reference closure_race stock_release history renter_readback');
+  const {verifyLeaseApp}=await import('./test-lease-app-sql.mjs');
+  await verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,denyExpired});
   console.log('R5_ONBOARDING_SQL=PASS empty_denial repair concurrency deposits replay conflict rollback isolation activation readback retained_inspection renter_access');
 } finally {
   await new Promise(r=>server?server.close(r):r());await closeMssqlPool?.();await pool?.close();if(started){docker(['rm','-f',name]);}

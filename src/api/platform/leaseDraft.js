@@ -97,6 +97,11 @@ export async function saveLeaseDraft({ tenantId, agreementId, actorId, body, tra
   params, transaction);
   if (!row) {throw problem(404, 'Practice draft unavailable.');}
   checkedTerms(row, row.country_code);
+  // An existing signature survives removal of the host's test configuration.
+  const lock=await runSingleQuery(`IF OBJECT_ID(N'dbo.lease_practice_cases',N'U') IS NOT NULL
+    SELECT sealed FROM dbo.lease_practice_cases WITH (UPDLOCK,HOLDLOCK)
+    WHERE tenant_id=@tenantId AND agreement_id=@agreementId`,params,transaction);
+  if (lock?.sealed) {throw problem(409,'Signing has started. The approved draft is locked.');}
   if (body.revision !== JSON.parse(row.draft || '{"revision":0}').revision) {
     throw problem(409, 'Another edit was saved. Reopen the draft before continuing.');
   }

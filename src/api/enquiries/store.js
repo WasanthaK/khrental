@@ -50,6 +50,21 @@ export const createEnquiryStore = ({poolProvider=getMssqlPool}={}) => {
     (enquiry_id,actor_user_id,from_status,to_status,version,response) VALUES(@id,@actorId,@from,@to,@version,@response)`,
   {id:row.id,actorId,from,to:row.status,version:row.version,response:row.owner_response||null});
   return {
+    // Assigned professionals use verified personal sessions. The assignment
+    // is confined to one synthetic case and never creates tenant membership.
+    withPracticeAssignment:(actor,id,work)=>transaction(async(query,tx)=>{
+      await requireActor(query,actor,false,true);
+      const row=(await query(`SELECT e.* FROM dbo.property_enquiries e WITH(UPDLOCK,HOLDLOCK)
+        JOIN dbo.lease_practice_cases c ON c.tenant_id=e.tenant_id AND c.enquiry_id=e.id
+        JOIN dbo.lease_practice_assignments r ON r.tenant_id=c.tenant_id AND r.agreement_id=c.agreement_id
+        JOIN dbo.property_rental_offers o ON o.enquiry_id=e.id AND o.agreement_id=c.agreement_id
+        WHERE e.id=@id AND r.actor_id=@actorId AND r.session_id=@sessionId
+          AND r.revoked_at IS NULL AND r.expires_at>SYSUTCDATETIME()`,
+      {id,actorId:actor.actorId,sessionId:actor.sessionId}))[0];
+      if (!row) {throw enquiryError(404,'UNAVAILABLE','This review is unavailable.');}
+      await assertManagementWrite({tenantId:row.tenant_id,transaction:tx});
+      return work(query,row);
+    }),
     withEnquiry:(actor,id,owner,work,journey=false,managementWrite=false) => transaction(async (query,tx) => {
       if(owner && managementWrite) {await assertManagementWrite({tenantId:actor.tenantId,transaction:tx});}
       await requireActor(query,actor,owner,journey);
