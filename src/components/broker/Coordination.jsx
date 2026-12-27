@@ -1,0 +1,179 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import PropertyViewing from '../properties/PropertyViewing.jsx';
+import {choose,progressNotes} from './lettingText.js';
+import {roles,tasks,labels,outcomes,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
+import './letting.css';
+
+const enabled=import.meta.env.VITE_LK_BROKER_COORDINATION==='true';
+const t=text=>choose(text,document.documentElement.lang.startsWith('si'));
+const day=86400000;
+const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);
+
+function Action({action,view,busy,close,send}) {
+  const appoint=['invite','replace'].includes(action);
+  const field=fields[action];
+  const [district,filter]=useState('');
+  const directory=(view.directory||[]).filter(p=>!district||p.district===district);
+  const submit=e=>{
+    e.preventDefault();
+    const values=new FormData(e.currentTarget);
+    const data={};
+    if (appoint) {
+      Object.assign(data,{broker:values.get('broker'),start:values.get('start')?fromInput(values.get('start')):null,
+        end:fromInput(values.get('end')),fee:Number(values.get('fee'))});
+    }
+    if (appoint || action==='acceptWork') {data.agree=values.has('agree');}
+    if (action==='schedule') {data.at=fromInput(values.get('at'));}
+    if (action==='counter') {data.rent=Number(values.get('rent'));}
+    if (field) {data[field.key]=values.get(field.key);}
+    send(action,data);
+  };
+  return <form className="lk-form" onSubmit={submit}>
+    <h4>{t(labels[action])}</h4>
+    {appoint&&<>
+      <label>{t('District|දිස්ත්‍රික්කය')}
+        <select value={district} onChange={e=>filter(e.target.value)}>
+          <option value="">{t('All districts|සියලු දිස්ත්‍රික්ක')}</option>
+          {[...new Set(view.directory.map(p=>p.district))].map(d=><option key={d}>{d}</option>)}
+        </select>
+      </label>
+      <label>{t('Approved broker|අනුමත තැරැව්කරු')}
+        <select key={district} name="broker" required defaultValue="">
+          <option value="">{t('Choose a broker|තැරැව්කරුවෙකු තෝරන්න')}</option>
+          {directory.map(p=><option key={p.id} value={p.id}>{p.name} · {p.district}</option>)}
+        </select>
+      </label>
+      {!directory.length&&<p>{t('No matching broker. You can continue yourself.|ගැළපෙන තැරැව්කරුවෙකු නැහැ. ඔබටම ඉදිරියට යා හැකියි.')}</p>}
+      <label>{t('Start in Sri Lanka time · leave blank for now|ආරම්භය · දැන් නම් හිස්ව තබන්න')}<input type="datetime-local" name="start"/></label>
+      <label>{t('End in Sri Lanka time|අවසන් වේලාව')}<input type="datetime-local" name="end" required defaultValue={toInput(Date.now()+30*day)}/></label>
+      <label>{t('Agreed fee in rupees|එකඟ වූ ගාස්තුව රුපියල්වලින්')}<input type="number" name="fee" required min="1" max="99999999"/></label>
+    </>}
+    {(appoint||action==='acceptWork')&&<>
+      <p>{t('This appointment covers this enquiry through signing. Only the owner issues offers. Both parties sign for themselves.|මෙම විමසීමේ වැඩ අත්සන් කරන තෙක් පමණයි. යෝජනා යවන්නේ හිමිකරු පමණයි. දෙදෙනාම තමන් වෙනුවෙන් අත්සන් කරනවා.')}</p>
+      <label className="lk-check"><input type="checkbox" required name="agree"/>{t('I agree to one fee after both confirm key handover. Pay by bank transfer or deposit and provide proof.|දෙදෙනාම යතුරු භාරදීම තහවුරු කළ පසු එක් ගාස්තුවකට එකඟයි. බැංකු මාරුවකින් හෝ තැන්පතුවකින් ගෙවා සාක්ෂි දෙන්න.')}</label>
+    </>}
+    {['replace','takeOver'].includes(action)&&<p>{t('Current access ends immediately. The original fee history stays on file.|දැනට ඇති අවසරය වහාම අවසන් වෙනවා. මුල් ගාස්තු වාර්තාව ඉතිරි වෙනවා.')}</p>}
+    {field&&<label>{t('Choose the update|දැනුම්දීම තෝරන්න')}<select required name={field.key} defaultValue="">
+      <option value="">{t('Choose one|එකක් තෝරන්න')}</option>
+      {field.choices.map(c=><option key={c} value={c}>{t(outcomes[c]||progressNotes[c])}</option>)}
+    </select></label>}
+    {action==='schedule'&&<label>{t('Suggested time in Sri Lanka · confirm separately with the notary|යෝජිත වේලාව · නොතාරිස් සමඟ වෙනම තහවුරු කරන්න')}<input name="at" type="datetime-local" required/></label>}
+    {action==='counter'&&<label>{t('Monthly rent requested in rupees|ඉල්ලන මාසික කුලිය රුපියල්වලින්')}<input name="rent" type="number" min="1" max="99999999" required/></label>}
+    <button className="lk-primary" type="submit" disabled={busy}>{t('Confirm|තහවුරු කරන්න')}</button>
+    <button type="button" onClick={close} disabled={busy}>{t('Cancel|අවලංගු කරන්න')}</button>
+  </form>;
+}
+
+export function Coordination({id,call}) {
+  const [view,setView]=useState(null),[busy,setBusy]=useState(false),[action,select]=useState(null);
+  const [warning,warn]=useState('');
+  const seq=useRef(0),writing=useRef(false);
+  const path='/'+id+'/coordination';
+  const refresh=useCallback(async()=>{
+    if (writing.current) {return;}
+    const ticket=++seq.current;
+    try {
+      const result=await call({path});
+      if (ticket===seq.current) {setView(result.view);}
+    } catch (error) {
+      if (ticket===seq.current) {setView(null);select(null);warn(error.status===404?'':t('Unable to check access. Refresh to try again.|අවසරය බලන්න බැහැ. නැවත උත්සාහ කරන්න.'));}
+    }
+  },[call,path]);
+  const invalidate=useCallback(()=>{seq.current++;},[]);
+  useEffect(()=>{
+    if (!enabled) {return undefined;}
+    refresh();
+    const resume=()=>{if (!document.hidden) {refresh();}};
+    document.addEventListener('visibilitychange',resume);
+    const timer=setInterval(resume,15000);
+    return ()=>{invalidate();clearInterval(timer);document.removeEventListener('visibilitychange',resume);};
+  },[refresh,invalidate]);
+  if (!enabled || (!view&&!warning)) {return null;}
+  if (!view) {return <p role="status">{warning}</p>;}
+  const send=async (key,data)=>{
+    if (writing.current) {return null;}
+    writing.current=true;setBusy(true);warn('');
+    const ticket=++seq.current;
+    try {
+      const updated=await call({path,method:'POST',body:{action:key,data,revision:view.revision}});
+      if (ticket===seq.current) {setView(updated.view);select(null);}
+      return updated.view;
+    } catch (error) {
+      if (ticket===seq.current) {
+        select(null);setView(null);
+        warn(error.status===400?t('Check the values and dates.|අගයන් හා දින නැවත බලන්න.'):t('Access or task changed. Review the latest step.|අවසරය හෝ වැඩය වෙනස් වී ඇත. අලුත්ම පියවර බලන්න.'));
+        writing.current=false;await refresh();
+      }
+      return null;
+    } finally {writing.current=false;setBusy(false);}
+  };
+  const viewing=async opts=>{
+    if (opts.method!=='POST') {return view.viewing;}
+    const next=await send('viewing',opts.body);
+    if (!next) {throw new Error(t('Check the latest appointment.|අලුත්ම වේලාව බලන්න.'));}
+    return next.viewing;
+  };
+  const mine=view.turn===view.role || (view.turn==='both' && view.role!=='broker');
+  const current=action?.revision===view.revision?action.key:null;
+  return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
+    <div className="lk-body">
+      {view.role==='broker'&&<h3>{view.title}</h3>}
+      <div role="status" aria-atomic="true">
+        <div className="lk-role">{mine?t('Your turn|ඔබේ වාරයයි'):t('For your information|ඔබේ දැනගැනීමට')}{view.turn&&!mine?' · '+t(roles[view.turn]):''}</div>
+        <h3>{t(tasks[view.phase])}</h3>
+        {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
+        {view.latest&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
+      </div>
+      {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
+      {view.question&&<p>{t('Owner requested a progress update.|හිමිකරු ප්‍රගතිය විමසුවා.')}</p>}
+      {view.fee&&<details open={view.phase==='invitation'}><summary>{t('Appointment and fee|පත්වීම හා ගාස්තුව')}</summary>
+        <p>{view.broker} · {rupees(view.fee)}</p>
+        <p>{sriTime(view.start)} – {sriTime(view.end)} · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p></details>}
+      {view.rent&&<p>{t('Rent|කුලිය')} {rupees(view.rent)} · {t('Deposit|තැන්පතුව')} {rupees(view.deposit)}</p>}
+      {view.requested&&<p>{t('Requested rent|ඉල්ලූ කුලිය')} · {rupees(view.requested)}</p>}
+      {view.deadline&&<p>{t('Current deadline|අවසන් වේලාව')} · {sriTime(view.deadline)}</p>}
+      {view.visit&&<p>{t('Viewing|නිවස බලන වේලාව')} · {sriTime(view.visit)}</p>}
+      {view.meeting&&<p>{t('Suggested time only|යෝජිත වේලාව පමණයි')} · {sriTime(view.meeting)}</p>}
+      {warning&&<p role="alert">{warning}</p>}
+      {action&&!current&&<p role="status">{t('The task changed. Review it before continuing.|වැඩය වෙනස් වී ඇත. නැවත බලන්න.')}</p>}
+      {current?<Action action={current} busy={busy} view={view} close={()=>select(null)} send={send}/>:
+        <div className="lk-buttons">{view.actions.filter(k=>k!=='viewing').map((key,i)=>
+          <button type="button" key={key} data-task={key} className={i===0&&mine?'lk-primary':'lk-secondary'}
+            disabled={busy} onClick={()=>select({key,revision:view.revision})}>{t(labels[key])}</button>)}
+          <button type="button" disabled={busy} data-refresh onClick={()=>{warn('');refresh();}}>{t('Refresh|නැවත බලන්න')}</button>
+        </div>}
+      {view.actions.includes('viewing')&&<PropertyViewing key={view.revision} owner call={viewing} enquiry={{id,country:'LK',status:'pending'}}/>}
+    </div>
+  </section>;
+}
+
+export function BrokerDesk({call}) {
+  const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
+  const load=useCallback(async body=>{
+    setBusy(true);warn('');
+    try {setDesk(await call({path:'/broker-desk',...(body?{method:'POST',body}:{})}));}
+    catch (e) {setDesk(null);warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
+    finally {setBusy(false);}
+  },[call]);
+  useEffect(()=>{if (enabled) {load();}},[load]);
+  if (!enabled||(!desk&&!warning)) {return null;}
+  return <details className="lk-flow" data-role="broker" open={!!desk?.profile}>
+    <summary>{t('Broker work|තැරැව්කරුගේ වැඩ')}</summary>
+    <div className="lk-body">
+      {warning&&<p role="alert">{warning}</p>}
+      {desk&&!desk.profile&&<form className="lk-form" onSubmit={e=>{
+        e.preventDefault();const f=new FormData(e.currentTarget);
+        load({displayName:f.get('name'),district:f.get('district'),consent:f.has('agree')});
+      }}>
+        <h3>{t('Join as a broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</h3>
+        <label>{t('Public name|පෙන්වන නම')}<input required name="name" maxLength="80"/></label>
+        <label>{t('District|දිස්ත්‍රික්කය')}<input required name="district" maxLength="60"/></label>
+        <label className="lk-check"><input name="agree" type="checkbox" required/>{t('Show my name and district to owners after review.|පරීක්ෂාවෙන් පසු හිමිකරුවන්ට මගේ නම සහ දිස්ත්‍රික්කය පෙන්වන්න.')}</label>
+        <button className="lk-primary" disabled={busy}>{t('Request review|පරීක්ෂාව ඉල්ලන්න')}</button>
+      </form>}
+      {desk?.profile&&desk.profile.status!=='approved'&&<p>{desk.profile.status==='pending'?t('Waiting for profile review.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):t('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
+      {desk?.items.map(item=><Coordination key={item.id} id={item.id} call={call}/>)}
+      <button type="button" disabled={busy} onClick={()=>load()}>{t('Refresh my work|මගේ වැඩ නැවත බලන්න')}</button>
+    </div>
+  </details>;
+}

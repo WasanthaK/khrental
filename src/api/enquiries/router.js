@@ -1,5 +1,6 @@
 import {leaseCommand} from '../leaseCompletion/bridge.js';
 import express from 'express';
+import {brokerCommand} from './brokerPractice.js';
 import process from 'node:process';
 import {createPersonalRentalIdentityMiddleware,createTenantContextMiddleware} from '../tenant/context.js';
 import {resolvePersonalRentalContext} from '../auth/seekerContext.js';
@@ -10,7 +11,8 @@ import {createOfferStore} from './offerStore.js';
 import {parseOfferAction} from './offerContract.js';
 import {createApplicationStore} from './applicationStore.js';
 import {parseApplicationAction} from './applicationContract.js';
-import {createViewingStore} from './viewingStore.js';
+import {brokerDesk,coordinationCommand} from './coordinationStore.js';
+import {createViewingStore,writeViewing} from './viewingStore.js';
 import {parseViewingAction} from './viewingContract.js';
 import {isUuid,parseEnquiry,parseOwnerAction,enquiryError} from './contract.js';
 
@@ -57,6 +59,31 @@ export const createEnquiriesRouter=({
     if(!Number.isInteger(offset)||offset<0||offset>100000){throw enquiryError(400,'INVALID_PAGE','Choose a valid page.');}
     res.json({data:await store.list(rentalActor(req),false,offset,true)});
   }));}
+  if (env.LK_BROKER_COORDINATION_ENABLED==='true' && env.LK_BROKER_SCHEMA_READY==='true') {
+    const coordination=asyncRoute(async(req,res)=>{
+      const body=req.method==='POST'?(req.body??null):undefined;
+      const data=await coordinationCommand({store,actor:rentalActor(req),owner,env,id:req.params.id,body,writeViewing});
+      res.json({data});
+    });
+    router.get('/:id/coordination',rentalGate,coordination);
+    router.post('/:id/coordination',rentalGate,coordination);
+    if (!owner) {
+      const desk=asyncRoute(async(req,res)=>{
+        const body=req.method==='POST'?(req.body??null):undefined;
+        res.json({data:await brokerDesk({store,actor:rentalActor(req),body,env})});
+      });
+      router.get('/broker-desk',rentalGate,desk);
+      router.post('/broker-desk',rentalGate,desk);
+    }
+  }
+  if (env.NODE_ENV==='test' && env.LK_BROKER_PRACTICE==='true') {
+    const coordinate=professional=>asyncRoute(async(req,res)=>{
+      if (!isUuid(req.params.id)) {throw enquiryError(404,'UNAVAILABLE','This practice task is unavailable.');}
+      res.json({data:await brokerCommand({store,actor:rentalActor(req),id:req.params.id,owner,professional,body:req.body,env})});
+    });
+    router.post('/:id/broker-journey',rentalGate,coordinate(false));
+    if (!owner) {router.post('/:id/broker-office',rentalGate,coordinate(true));}
+  }
   const review=professional=>asyncRoute(async(req,res)=>{
     if (!isUuid(req.params.id) || env.NODE_ENV!=='test') {
       throw enquiryError(404,'UNAVAILABLE','This review is unavailable.');

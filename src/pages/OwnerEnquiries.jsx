@@ -1,3 +1,5 @@
+import {Coordination} from '../components/broker/Coordination.jsx';
+import BrokerPractice from '../components/broker/BrokerPractice.jsx';
 import PropertyOffer from '../components/properties/PropertyOffer';
 import PropertyApplication from '../components/properties/PropertyApplication';
 import PropertyViewing from '../components/properties/PropertyViewing';
@@ -12,7 +14,7 @@ const viewingCall=async({path,method='GET',body})=>{
   return result?.data===null?null:result;
 };
 const OwnerEnquiries=()=>{
-  const {activeTenantId}=useAuth();
+  const {activeTenantId,user}=useAuth();
   const [snapshot,setSnapshot]=useState(null),[error,setError]=useState('');
   const [drafts,setDrafts]=useState({}),[busy,setBusy]=useState(false),[offset,setOffset]=useState(0);
   const [notice,setNotice]=useState('');
@@ -40,6 +42,7 @@ const OwnerEnquiries=()=>{
   // A response for a previous workspace must never be painted in the new one.
   const current=snapshot?.tenantId===activeTenantId?snapshot:null;
   return <section className="max-w-4xl mx-auto p-4 space-y-5">
+    {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}
     <h1 className="text-3xl font-semibold">Property enquiries</h1>
     <p>Messages from verified seekers about your publicly listed properties. Enquiries do not reserve properties or confirm viewings.</p>
     {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -59,6 +62,7 @@ const OwnerEnquiries=()=>{
         <div className="flex gap-4"><button disabled={busy||!(drafts[item.id]??item.response??'').trim()} onClick={()=>save(item,'responded')} className="bg-blue-900 text-white rounded px-4 py-2 disabled:opacity-50">Save response</button>
           <button disabled={busy} onClick={()=>save(item,'closed')} className="border rounded px-4 py-2">Close enquiry</button></div>
       </>:item.response&&<p className="whitespace-pre-wrap">{item.response}</p>}
+      {user?.id&&item.country==='LK'&&<Coordination key={user.id+':'+activeTenantId+':'+item.id} id={item.id} call={viewingCall}/>}
       <PropertyViewing key={activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyApplication key={'application:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyOffer key={'offer:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />

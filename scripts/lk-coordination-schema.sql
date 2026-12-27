@@ -1,0 +1,38 @@
+-- Apply explicitly to a disposable database in the onboarding suite.
+-- No startup DDL, automatic migration, public listing or billing changes.
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+IF OBJECT_ID(N'dbo.lk_broker_profiles',N'U') IS NULL
+ CREATE TABLE dbo.lk_broker_profiles(
+  actor_id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY REFERENCES dbo.app_users(id),
+  public_id UNIQUEIDENTIFIER NOT NULL UNIQUE DEFAULT NEWID(),
+  display_name NVARCHAR(80) NOT NULL, district NVARCHAR(60) NOT NULL,
+  review_status VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending','approved','paused','rejected')),
+  reviewed_by UNIQUEIDENTIFIER NULL REFERENCES dbo.app_users(id),
+  reviewed_at DATETIME2 NULL, submitted_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  CHECK(review_status<>'approved' OR (reviewed_by IS NOT NULL AND reviewed_by<>actor_id AND reviewed_at IS NOT NULL))
+ );
+IF OBJECT_ID(N'dbo.lk_broker_cases',N'U') IS NULL
+ CREATE TABLE dbo.lk_broker_cases(
+  enquiry_id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY REFERENCES dbo.property_enquiries(id),
+  tenant_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.tenants(id),
+  property_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.properties(id),
+  principal UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.app_users(id),
+  broker_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_broker_profiles(actor_id),
+  revision INT NOT NULL CHECK(revision>=1),
+  details NVARCHAR(MAX) NOT NULL CHECK(ISJSON(details)=1),
+  updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  CHECK(principal<>broker_id)
+ );
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.lk_broker_cases') AND name='IX_lk_broker_desk')
+ CREATE INDEX IX_lk_broker_desk ON dbo.lk_broker_cases(broker_id,updated_at DESC,enquiry_id);
+IF OBJECT_ID(N'dbo.lk_broker_history',N'U') IS NULL
+ CREATE TABLE dbo.lk_broker_history(
+  enquiry_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_broker_cases(enquiry_id),
+  revision INT NOT NULL, actor_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.app_users(id),
+  broker_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_broker_profiles(actor_id),
+  event_kind VARCHAR(32) NOT NULL, event_time DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  summary NVARCHAR(1000) NOT NULL CHECK(ISJSON(summary)=1),
+  PRIMARY KEY(enquiry_id,revision)
+ );
+COMMIT TRANSACTION;

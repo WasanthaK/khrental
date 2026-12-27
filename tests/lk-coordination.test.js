@@ -1,0 +1,103 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {change,project} from '../src/api/enquiries/coordination.js';
+import {brokerDesk,coordinationCommand,progressFromLease} from '../src/api/enquiries/coordinationStore.js';
+import {labels,roles,tasks} from '../src/components/broker/coordinationText.js';
+
+const day=86400000,now=Date.parse('2026-12-27T10:00:00Z');
+const offer={enquiry:'pending',authorised:true,offer:'offered',offerVersion:3,offerEnd:now+day,hold:now+day*5,rent:50000,deposit:100000,document:null};
+const terms={broker:randomUUID(),start:null,end:now+10*day,agree:true,fee:50000};
+const act=(f,s,role,action,data={},at=now)=>change(f,s,role,{action,revision:project(f,s,role,at).revision,data},at).state;
+const invitation=act(offer,null,'owner','invite',terms);
+const appointed=act(offer,invitation,'broker','acceptWork',{agree:true});
+const lease={...offer,offer:'agreement',agreement:'draft',document:'current'};
+test('One assignment, separate consent, future start, end and expiry without automatic acceptance',()=>{
+  const future=act(offer,null,'owner','invite',{...terms,start:now+day/2});
+  assert.equal(project(offer,future,'broker',now).rent,undefined);
+  assert.throws(()=>act(offer,future,'broker','acceptWork',{agree:false}),{status:400});
+  const accepted=act(offer,future,'broker','acceptWork',{agree:true});
+  assert.equal(project(offer,accepted,'owner',now).phase,'scheduled');
+  assert.deepEqual(project(offer,accepted,'broker',now).actions,[]);
+  assert.equal(project(offer,accepted,'renter',now+day/2).lead,'broker');
+  assert.throws(()=>project(offer,accepted,'broker',now+day),{status:404});
+  assert.throws(()=>project({...offer,authorised:false},accepted,'broker',now),{status:404});
+});
+test('Only the assigned broker may coordinate. Owner and renter actions stay with them',()=>{
+  for (const key of ['sign','approve','accept','acceptOffer','issue','share','activate','giveKeys','confirmKeys','switch','transfer']) {
+    assert.throws(()=>act(offer,appointed,'broker',key),{status:404});
+  }
+  const requested=act(offer,appointed,'renter','counter',{rent:48000});
+  assert.equal(project(offer,requested,'broker',now).phase,'relay');
+  const relayed=act(offer,requested,'broker','relay');
+  const owner=project(offer,relayed,'owner',now);
+  assert.equal(owner.turn,'owner');assert.equal(owner.rent,50000);assert.equal(owner.requested,48000);
+  const newer={...offer,offerVersion:4,rent:49000};
+  assert.equal(project(newer,relayed,'owner',now).requested,undefined);
+  assert.equal(project(newer,relayed,'renter',now).fee,undefined);
+  assert.throws(()=>change(newer,relayed,'owner',{action:'takeOver',data:{},revision:owner.revision},now),{status:409});
+});
+test('A changed application invalidates a recommendation. No application content goes to the broker',()=>{
+  const f={enquiry:'responded',authorised:true,application:'submitted',applicationVersion:2,privateNote:'never return'};
+  const s=act(f,appointed,'broker','recommend',{result:'check'});
+  assert.equal(project(f,s,'owner',now).phase,'choose');
+  const next=project({...f,applicationVersion:3},s,'broker',now);
+  assert.equal(next.recommendation,undefined);assert.equal(next.phase,'recommend');
+  assert.doesNotMatch(JSON.stringify(next),/never return/);
+  assert.throws(()=>project({...f,application:'withdrawn'},s,'broker',now),{status:404});
+});
+test('One appointment at a time. Revocation removes old work, messages and fee access',()=>{
+  const requested=act(offer,appointed,'owner','ask');
+  const answered=act(offer,requested,'broker','update',{note:'delayed'});
+  const replacement=act(offer,answered,'owner','replace',{...terms,broker:randomUUID(),fee:35000});
+  assert.equal(project(offer,replacement,'broker',now).latest,undefined);
+  const closed=act(offer,replacement,'owner','takeOver');
+  assert.throws(()=>project(offer,closed,'broker',now),{status:404});
+  assert.equal(project(offer,closed,'renter',now).lead,'owner');
+  assert.equal(project(offer,closed,'renter',now).broker,undefined);
+});
+test('Approved terms are fixed. A revised draft cancels the old checklist and proposed meeting',()=>{
+  const checked=act(lease,appointed,'broker','prepare',{checklist:'ready'});
+  assert.equal(project(lease,checked,'owner',now).phase,'checkDraft');
+  assert.equal(project({...lease,document:'changed'},checked,'broker',now).phase,'prepare');
+  const ready={...lease,approved:true};
+  const meeting=act(ready,checked,'broker','schedule',{at:now+day});
+  assert.equal(project(ready,meeting,'owner',now).meeting,now+day);
+  assert.equal(project({...ready,document:'changed'},meeting,'renter',now).meeting,undefined);
+  assert.throws(()=>act(ready,meeting,'broker','schedule',{at:offer.hold}),{status:400});
+});
+test('Review and both signatures come from the current lease version. Handover is never authorised by a broker',()=>{
+  const v={approvals:[],signatures:[]},c={versions:[{signatures:[{person:'owner'}]},v],files:['private advice']};
+  const db={starts:true,cases:[c],sharedRevision:2};
+  const read=()=>({...lease,...progressFromLease(db,2)});
+  assert.deepEqual(progressFromLease(db,1),{});
+  assert.equal(read().waiting,'both');v.approvals.push({actor:'owner'});
+  assert.equal(read().waiting,'renter');v.approvals.push({actor:'renter'});assert.equal(read().approved,true);
+  c.exceptions=[{resolved:false}];assert.equal(read().paused,true);c.exceptions[0].resolved=true;
+  v.signatures.push({person:'owner',evidence:'test evidence'});
+  const reminder=act(read(),appointed,'broker','remind');
+  assert.equal(project(read(),reminder,'renter',now).reminder,true);
+  assert.throws(()=>act(read(),reminder,'broker','remind'),{status:404});
+  v.signatures.push({person:'renter'});
+  assert.throws(()=>project(read(),reminder,'broker',now),{status:404});
+  const owner=project(read(),reminder,'owner',now);
+  assert.equal(owner.phase,'handover');assert.deepEqual(owner.actions,[]);
+  assert.doesNotMatch(JSON.stringify(owner),/private advice|test evidence/);
+});
+test('Quotas, deadlines, roles and action fields are enforced independently of the browser',()=>{
+  for (const item of [{...terms,fee:0},{...terms,end:now},{...terms,agree:false},{...terms,tenant:randomUUID()}]) {
+    assert.throws(()=>act(offer,null,'owner','invite',item),{status:400});
+  }
+  for (const key of [...Object.values(roles),...Object.values(tasks),...Object.values(labels)]) {
+    assert.match(key,/^[^|]+\|.*[\u0D80-\u0DFF]/u);
+  }
+  const v={enquiry:'pending',authorised:true,viewingsEnabled:true,viewing:'requested'};
+  assert.throws(()=>act(v,appointed,'broker','viewing',{action:'confirm',version:1,requestId:randomUUID(),role:'owner'}),{status:400});
+  assert.throws(()=>act({...v,viewingsEnabled:false},appointed,'broker','viewing',{}),{status:404});
+});
+test('Disabled or incomplete install cannot query any broker data',async()=>{
+  for (const env of [{},{LK_BROKER_COORDINATION_ENABLED:'true'},{LK_BROKER_SCHEMA_READY:'true'}]) {
+    await assert.rejects(brokerDesk({env}),{status:404});
+    assert.throws(()=>coordinationCommand({env,id:randomUUID()}),{status:404});
+  }
+});

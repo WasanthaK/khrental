@@ -50,6 +50,12 @@ export const createEnquiryStore = ({poolProvider=getMssqlPool}={}) => {
     (enquiry_id,actor_user_id,from_status,to_status,version,response) VALUES(@id,@actorId,@from,@to,@version,@response)`,
   {id:row.id,actorId,from,to:row.status,version:row.version,response:row.owner_response||null});
   return {
+    // Same verified actor and serializable enquiry lock as viewing and offer writes.
+    withCoordination:(actor,owner,work)=>transaction(async(query,tx)=>{
+      await requireActor(query,actor,owner,true);
+      const checkWrite=tenantId=>assertManagementWrite({tenantId,transaction:tx});
+      return work(query,checkWrite);
+    }),
     // Assigned professionals use verified personal sessions. The assignment
     // is confined to one synthetic case and never creates tenant membership.
     withPracticeAssignment:(actor,id,work)=>transaction(async(query,tx)=>{
