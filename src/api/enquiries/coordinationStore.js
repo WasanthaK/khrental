@@ -1,3 +1,4 @@
+import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
 import {mayReview} from './brokerReview.js';
@@ -19,7 +20,8 @@ export async function brokerDesk({store,actor,body,env}) {
   return store.withCoordination(actor,false,async q=>{
     const actorId=actor.actorId;
     const canReview=await mayReview(q,actor,env);
-    if (body!==undefined) {
+    const practice=body?.action==='privateTest';
+    if (!practice && body!==undefined) {
       exact(body,['displayName','district','consent']);
       guard(body.consent===true && valid(body.displayName,80) && valid(body.district,60),400);
       const row=await one(q,'SELECT * FROM dbo.lk_broker_profiles WITH(UPDLOCK,HOLDLOCK) WHERE actor_id=@actorId',{actorId});
@@ -33,6 +35,8 @@ export async function brokerDesk({store,actor,body,env}) {
       } else {guard(row.display_name===name && row.district===district,409);}
     }
     const profile=await one(q,'SELECT review_status AS status,display_name AS name,district FROM dbo.lk_broker_profiles WHERE actor_id=@actorId',{actorId});
+    const privateTest=await privateDesk(q,actorId,profile,practice?body:undefined);
+    if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
     const rows=await q("SELECT enquiry_id AS id FROM dbo.lk_broker_cases WHERE broker_id=@actorId AND JSON_VALUE(details,'$.status') IN ('invited','accepted') ORDER BY updated_at DESC,enquiry_id",{actorId});
     // Recheck all eligibility and signing state. Never list closed enquiries or former clients.

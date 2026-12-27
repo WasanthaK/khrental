@@ -1,3 +1,4 @@
+import {reservedProfile} from './privateBrokerTest.js';
 import {createHash} from 'node:crypto';
 import {isPlatformAdmin} from '../mssql/platformAdminRouter.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
@@ -23,11 +24,11 @@ const list=`SELECT p.actor_id,p.public_id AS id,p.display_name AS name,p.distric
 function card(row) {
   const {id,name,district,status,account,email,verified,review_revision}=row;
   const revision=createHash('sha256').update(JSON.stringify([id,name,district,status,account,email,verified,review_revision])).digest('hex');
-  return {id,name,district,status,account,email,verified:!!verified,revision};
+  return {id,name,district,status,account,email,verified:!!verified,revision,...(reservedProfile(row)?{privateOnly:true}:{})};
 }
 
 export function decision(row,reviewer,body) {
-  guard(row && !sameId(row.actor_id,reviewer));
+  guard(row && !reservedProfile(row) && !sameId(row.actor_id,reviewer));
   const current=card(row);
   guard(current.revision===body.revision,409);
   const {action,identityChecked,districtChecked}=body;

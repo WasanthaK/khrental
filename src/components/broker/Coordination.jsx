@@ -1,3 +1,4 @@
+import PrivateBrokerTest from './PrivateBrokerTest.jsx';
 import MediaKit,{kitsEnabled} from './MediaKit.jsx';
 import BrokerReview from './BrokerReview.jsx';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -172,6 +173,7 @@ export function BrokerDesk({call}) {
   },[call]);
   useEffect(()=>{if (enabled) {load();}},[load]);
   if (!enabled||(!desk&&!warning)) {return null;}
+  if (desk?.privateTest) {return <PrivateBrokerTest test={desk.privateTest} busy={busy} load={load}/>;}
   const correction=desk?.profile?.status==='rejected';
   return <>
     {desk?.canReview&&<BrokerReview call={call}/>}
