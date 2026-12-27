@@ -1,3 +1,4 @@
+import {advertHandler} from './brokerAdvert.js';
 import express from 'express';
 import {createTenantContextMiddleware} from '../tenant/context.js';
 import {hasActiveTenantMembership,isAdminRole} from '../platform/permissionEngine.js';
@@ -63,6 +64,7 @@ export const createPublicListingsRouter=({
     const data=rows.map(toPublicDTO).filter(item=>item&&item.country===country&&allowedInPilot(item.id));
     return res.json({country,data:await attachPublicImages(data)});
   }));
+  router.get('/ad/:code',asyncRoute(advertHandler({env,rateLimit})));
   router.get('/:publicId/media/:mediaId',asyncRoute(async(req,res)=>{
     // Separate release gate: even an enabled public listing feed returns NO photos
     // until trusted metadata stripping, rights review and public storage are attested.

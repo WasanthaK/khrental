@@ -73,7 +73,8 @@ const INTEGRATION_TESTED_MIGRATION_IDS = new Set([
   '20261204_03_annual_payment_destinations',
   '20261205_01_owner_enrollment_preferences',
   '20261205_02_commercial_annual_rates',
-  '20261205_03_customer_complimentary_access'
+  '20261205_03_customer_complimentary_access',
+  '20261227_01_lk_broker_coordination'
 ]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1052,6 +1053,20 @@ const main = async () => {
     assert.equal((await testPool.request().query('SELECT COUNT(*) AS n FROM dbo.property_enquiries')).recordset[0].n,0);
     assert.equal((await testPool.request().query('SELECT COUNT(*) AS n FROM dbo.property_enquiry_events')).recordset[0].n,0);
     console.log('PASS: governed enquiry migration double apply, strict metadata inspection, zero enquiry/contact/audit fixture writes');
+    const {inspectBrokerSchema}=await import('./inspect-lk-broker-schema.mjs');
+    assert.equal((await inspectBrokerSchema(testPool)).satisfied,false);
+    const brokerSql=fs.readFileSync(path.resolve('migrations/20261227_01_lk_broker_coordination.sql'),'utf8');
+    await testPool.request().batch(brokerSql);
+    await testPool.request().batch(brokerSql);
+    assert.equal((await inspectBrokerSchema(testPool)).satisfied,true);
+    await testPool.request().batch('ALTER INDEX UX_lk_current_advert ON dbo.lk_broker_adverts DISABLE');
+    assert.equal((await inspectBrokerSchema(testPool)).satisfied,false);
+    await testPool.request().batch('ALTER INDEX UX_lk_current_advert ON dbo.lk_broker_adverts REBUILD');
+    assert.equal((await inspectBrokerSchema(testPool)).satisfied,true);
+    for(const table of ['profiles','reviews','cases','history','adverts']){
+      assert.equal((await testPool.request().query(`SELECT COUNT(*) AS n FROM dbo.lk_broker_${table}`)).recordset[0].n,0);
+    }
+    console.log('PASS: LK broker migration double apply, zero seed records, disabled uniqueness guard rejected');
     const viewingSql=fs.readFileSync(path.resolve('migrations/20261028_02_property_viewings.sql'),'utf8');
     await testPool.request().batch(viewingSql);
     await testPool.request().batch(viewingSql);

@@ -1,0 +1,141 @@
+name: Sri Lanka broker release controls
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check, enable or close Sri Lanka broker tools only
+        required: true
+        type: choice
+        options: [preflight, public, rollback]
+        default: preflight
+      expected_build:
+        description: Exact accepted serving application SHA (not needed for rollback)
+        required: false
+        type: string
+      confirmation:
+        description: CHECK-LK-BROKERS, ENABLE-LK-BROKERS or CLOSE-LK-BROKERS
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: khrental-production
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      MODE: ${{ inputs.mode }}
+      EXPECTED_BUILD: ${{ inputs.expected_build }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - name: Validate explicit release request
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$MODE:$CONFIRMATION" in
+            preflight:CHECK-LK-BROKERS|public:ENABLE-LK-BROKERS|rollback:CLOSE-LK-BROKERS) ;;
+            *) echo 'Exact release confirmation is required.' >&2; exit 1 ;;
+          esac
+          if [ "$MODE" != rollback ]; then [[ "$EXPECTED_BUILD" = "$GITHUB_SHA" ]]; fi
+  schema:
+    permissions:
+      contents: read
+      id-token: write
+    needs: validate
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'rollback'
+    uses: ./.github/workflows/verify-production-db-migration-executor.yml
+    with:
+      mode: strict
+      confirmation: VERIFY-MIGRATION-EXECUTOR
+    secrets: inherit
+  release:
+    permissions:
+      contents: read
+      id-token: write
+    needs: [validate, schema]
+    if: always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (inputs.mode == 'rollback' || needs.schema.result == 'success')
+    environment: Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODE: ${{ inputs.mode }}
+      EXPECTED_BUILD: ${{ inputs.expected_build }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      AZURE_RESOURCE_GROUP: khrental-prod-rg
+      AZURE_CONTAINER_APP_NAME: khrental-app
+    steps:
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: 3d42a180-fda5-4013-afcc-fdba10266f9b
+      - name: Check the serving revision, switch only broker flags and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade --only-show-errors >/dev/null
+          app=(-g "$AZURE_RESOURCE_GROUP" -n "$AZURE_CONTAINER_APP_NAME")
+          site=https://app.quixo.homes
+          folder=$(mktemp -d)
+          trap 'rm -rf "$folder"' EXIT
+          snapshot() {
+            az containerapp show "${app[@]}" --query 'properties.{ready:latestReadyRevisionName,latest:latestRevisionName,mode:configuration.activeRevisionsMode,image:template.containers[0].image}' -o json > "$folder/app"
+            jq -e '.ready != null and .ready==.latest and .mode=="Single"' "$folder/app" >/dev/null
+          }
+          check_build() {
+            test "$(jq -r '.image | split(":") | last' "$folder/app")" = "$EXPECTED_BUILD"
+            curl -fsS --max-time 30 --retry 4 "$site/build-info.json" | jq -e --arg sha "$EXPECTED_BUILD" '.buildSha==$sha' >/dev/null
+          }
+          verify_switch() {
+            for attempt in $(seq 1 60); do
+              if snapshot && curl -fsS --max-time 15 "$site/env-config.js" > "$folder/browser" &&
+                grep -Fq "VITE_LK_BROKER_COORDINATION: '$1'" "$folder/browser" &&
+                grep -Fq "VITE_LK_BROKER_MEDIA: '$1'" "$folder/browser"; then
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          switch_brokers() {
+            az containerapp update "${app[@]}" --set-env-vars LK_BROKER_SCHEMA_READY="$1" \
+              LK_BROKER_COORDINATION_ENABLED="$1" LK_BROKER_MEDIA_ENABLED="$1" -o none
+            verify_switch "$1"
+          }
+          if [ "$MODE" = rollback ]; then
+            switch_brokers false
+            echo LK_BROKERS=CLOSED
+            exit 0
+          fi
+          snapshot
+          check_build
+          ready=$(jq -r '.ready' "$folder/app")
+          [[ "$ready" =~ ^[a-z0-9-]+$ ]]
+          script -q -e -c "az containerapp exec -g '$AZURE_RESOURCE_GROUP' -n '$AZURE_CONTAINER_APP_NAME' --revision '$ready' --command 'node /app/scripts/check-lk-broker-release-readiness.mjs'" /dev/null > "$folder/result" 2>&1
+          grep -Eo 'LK_BROKER_(READINESS=PASS|PHOTOS=(WITHHELD|REVIEWED_ONLY))' "$folder/result"
+          grep -Fq 'LK_BROKER_READINESS=PASS' "$folder/result"
+          if [ "$MODE" = preflight ]; then exit 0; fi
+          snapshot
+          test "$ready" = "$(jq -r '.ready' "$folder/app")"
+          close_failed_release() {
+            trap - ERR
+            echo 'Broker acceptance failed. Closing the broker flags.'
+            switch_brokers false
+            echo LK_BROKERS=CLOSED
+            exit 1
+          }
+          set -E
+          trap close_failed_release ERR
+          switch_brokers true
+          check_build
+          for path in api/health api/mssql/health; do
+            curl -fsS --max-time 30 --retry 4 "$site/$path" -o /dev/null
+          done
+          for path in property-enquiries/broker-desk property-enquiries/media-kit owner-enquiries/media-kit; do
+            test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$site/api/$path")" = 401
+          done
+          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$site/api/public-listings/ad/invalid")" = 404
+          trap - ERR
+          echo LK_BROKERS=OPEN

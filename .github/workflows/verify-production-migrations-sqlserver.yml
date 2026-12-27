@@ -6,6 +6,7 @@ on:
     paths:
       - 'migrations/**'
       - 'scripts/run-production-migrations.mjs'
+      - 'scripts/inspect-lk-broker-schema.mjs'
       - 'scripts/inspect-property-enquiries-schema.mjs'
       - 'scripts/inspect-property-viewings-schema.mjs'
       - 'scripts/inspect-property-applications-schema.mjs'
@@ -32,6 +33,7 @@ on:
     paths:
       - 'migrations/**'
       - 'scripts/run-production-migrations.mjs'
+      - 'scripts/inspect-lk-broker-schema.mjs'
       - 'scripts/inspect-property-enquiries-schema.mjs'
       - 'scripts/inspect-property-viewings-schema.mjs'
       - 'scripts/inspect-property-applications-schema.mjs'

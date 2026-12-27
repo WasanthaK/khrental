@@ -1,3 +1,4 @@
+import {inspectBrokerSchema} from './inspect-lk-broker-schema.mjs';
 import {inspectRentalOffers} from './inspect-rental-offers-schema.mjs';
 import {inspectManagementBilling,inspectManagementInventoryStaging,inspectManagementCessation,inspectManagementRecovery,inspectManagementRestoration,inspectManagementSplits} from './inspect-management-billing-schema.mjs';
 import fs from 'node:fs';
@@ -711,6 +712,12 @@ const MIGRATIONS = [
     file:'migrations/20261205_03_customer_complimentary_access.sql',
     inspect:inspectCustomerComp,
     verify:async pool=>assertSatisfied(inspectCustomerComp(pool),'Customer complimentary access verification failed.')
+  },
+  {
+    id:'20261227_01_lk_broker_coordination',
+    file:'migrations/20261227_01_lk_broker_coordination.sql',
+    inspect:inspectBrokerSchema,
+    verify:async pool=>assertSatisfied(inspectBrokerSchema(pool),'Sri Lanka broker schema verification failed.')
   }
 ];
 

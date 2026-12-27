@@ -1,5 +1,6 @@
 // This script generates env-config.js from .env variables
 import fs from 'fs';
+import {brokerBrowserFlags} from './lk-broker-config.mjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -36,6 +37,10 @@ envVars.forEach(varName => {
   // Add to the config file with proper escaping
   envConfigContent += `  ${varName}: '${value.replace(/'/g, "\\'")}',\n`;
 });
+
+for(const [key,value] of Object.entries(brokerBrowserFlags(process.env))){
+  envConfigContent += `  ${key}: '${value}',\n`;
+}
 
 envConfigContent += '};\n\n';
 
