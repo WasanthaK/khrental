@@ -136,6 +136,9 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     const {status,json}=await share(1);
     return {status,json:{error:json}};
   });
+  for (const side of ['owner','broker','renter']) {
+    users[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:users[side].id});
+  }
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
   const coordination=await coordinationChecks({origin,id,users,tenantId,one,q,screens});
   await screens('share');
@@ -375,7 +378,9 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     import {createRoot} from 'react-dom/client';
     import {MemoryRouter,Routes,Route} from 'react-router-dom';
     import './src/index.css';
-    import {Coordination,BrokerDesk} from './src/components/broker/Coordination.jsx';
+    import {AuthProvider} from './src/hooks/useAuth';
+    import OwnerEnquiries from './src/pages/OwnerEnquiries.jsx';
+    import RentalJourney from './src/pages/RentalJourney.jsx';
     import Form from './src/pages/AgreementFormPage.jsx';
     import Offer from './src/components/properties/PropertyOffer.jsx';
     import {getPlatformClient} from './src/services/platformClient.js';
@@ -388,11 +393,12 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const owner=location.search==='?inbox';
     const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
     const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
-    const native=location.search==='?principal'||location.search==='?applicant';
+    const principal=location.search==='?principal';
+    const native=principal || location.search==='?applicant' || location.search==='?broker';
     if (location.search==='?broker') {document.documentElement.lang='si';}
-    const coordination=h(Coordination,{id:${JSON.stringify(id)},call:location.search==='?principal'?ownerCall:call});
-    createRoot(document.querySelector('main')).render(native?coordination:location.search==='?broker'?
-      h(BrokerDesk,{call}):location.search==='?owner'?form:offer);
+    const actualPage=h(MemoryRouter,{initialEntries:[principal?'/dashboard/enquiries':'/rental-journey']},
+      h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
+    createRoot(document.querySelector('main')).render(native?actualPage:location.search==='?owner'?form:offer);
   `;
   const bundle=await build({define:{'import.meta.env.VITE_LK_BROKER_COORDINATION':JSON.stringify('true')},configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
     plugins:[{name:'lease-app',resolveId:s=>s===entry?s:null,load:s=>s===entry?source:null}],
@@ -420,11 +426,11 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     });
     await page.setViewport({width,height:900});
     await page.goto(origin+'/lease-app-test?'+who);
-    await page.evaluate(({token,tenant})=>{
+    await page.evaluate(({token,tenant,user})=>{
       window._env_={VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
-      localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token}));
+      localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token,user}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
-    },{token:users[identity].token,tenant:identity==='owner'?tenantId:null});
+    },{token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }

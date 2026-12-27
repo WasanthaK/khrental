@@ -28,7 +28,7 @@ export function progress(f,s,now) {
   const closed=f.signed || f.agreement==='active';
   const expired=f.hold && f.hold<=now && ['accepted','agreement'].includes(f.offer);
   const stopped=!['pending','responded'].includes(f.enquiry) ||
-    ['declined','withdrawn'].includes(f.application) || ['withdrawn','declined','expired'].includes(f.offer) ||
+    ['declined','withdrawn'].includes(f.application) || ['withdrawn','declined','expired','invalidated'].includes(f.offer) ||
     f.agreement==='cancelled' || expired || (f.offer==='offered' && f.offerEnd<=now);
   const eligible=!!s && f.authorised && s.end>now && !stopped && !closed;
   const invited=eligible && s.status==='invited';
@@ -45,7 +45,7 @@ export function progress(f,s,now) {
     else if (f.signer) {[phase,turn]=['signature',f.signer];}
     else if (f.waiting) {[phase,turn]=['review',f.waiting];}
     else if (f.approved || f.sent) {[phase,turn]=['signing',lead];}
-    else if (s?.draft===f.document) {[phase,turn]=['checkDraft','owner'];}
+    else if (s && s.draft===f.document) {[phase,turn]=['checkDraft','owner'];}
     else {[phase,turn]=['prepare',lead];}
   } else if (f.offer==='accepted') {[phase,turn]=['draft','owner'];}
   else if (f.offer==='offered') {
@@ -98,16 +98,28 @@ export function project(f,s,role,now) {
     if (s) {Object.assign(view,{fee:s.fee,start:s.start,end:s.end,status:s.status});}
     if (broker && !p.active) {return view;}
     if (s?.question && p.active) {view.question=true;}
-    if (s?.latest && !p.stopped && !p.closed) {view.latest=s.latest;}
-    if (s?.recommendation?.version===f.applicationVersion && f.application==='submitted') {
+    if (s?.latest && !p.stopped && !p.closed &&
+        (!['counter','relay'].includes(s.latest.action) || ['relay','respond'].includes(p.phase)) &&
+        (!['prepare','schedule','remind','recommend'].includes(s.latest.action) ||
+          (s.latest.action==='prepare' && p.phase==='checkDraft') ||
+          (s.latest.action==='schedule' && s.appointment?.document===f.document) ||
+          (s.latest.action==='recommend' && s.recommendation?.version===f.applicationVersion) ||
+          (s.latest.action==='remind' && s.reminder?.phase===p.phase && s.reminder.document===f.document))) {
+      view.latest=s.latest;
+    }
+    if (s?.recommendation && s.recommendation.version===f.applicationVersion && f.application==='submitted') {
       view.recommendation=s.recommendation.result;
     }
     if (s && s.draft===f.document && p.phase==='checkDraft') {view.checklist=s.checklist;}
   }
   if (p.active || owner) {view.broker=f.name;}
+  if (s?.question && p.active && (owner || broker)) {
+    view.replyBy=s.question+day;
+    view.late=now>=view.replyBy;
+  }
   if (s?.request && s.request.offer===f.offerVersion && ['relay','respond'].includes(p.phase)) {view.requested=s.request.rent;}
-  if (s?.appointment && s.appointment.document===f.document && ['signing','signature'].includes(p.phase)) {view.meeting=s.appointment.at;}
-  if (p.active && s?.reminder?.turn===role && s.reminder.phase===p.phase && s.reminder.document===f.document) {view.reminder=true;}
+  if (p.active && s?.appointment && s.appointment.document===f.document && ['signing','signature'].includes(p.phase)) {view.meeting=s.appointment.at;}
+  if (p.active && (s?.reminder?.turn===role || (s?.reminder?.turn==='both' && !broker)) && s.reminder.phase===p.phase && s.reminder.document===f.document) {view.reminder=true;}
   if (!p.closed && !p.stopped) {
     if (f.offer==='offered') {view.deadline=f.offerEnd;}
     if (['agreement','accepted'].includes(f.offer)) {view.deadline=f.hold;}

@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import PropertyViewing from '../properties/PropertyViewing.jsx';
 import {choose,progressNotes} from './lettingText.js';
-import {roles,tasks,labels,outcomes,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
+import {roles,tasks,labels,outcomes,timeline,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
 import './letting.css';
 
 const enabled=import.meta.env.VITE_LK_BROKER_COORDINATION==='true';
@@ -126,6 +126,9 @@ export function Coordination({id,call}) {
       </div>
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
       {view.question&&<p>{t('Owner requested a progress update.|හිමිකරු ප්‍රගතිය විමසුවා.')}</p>}
+      {view.replyBy&&<p className={view.late?'lk-warning':''}>{view.late?
+        t('Reply overdue. No automatic approval.|පිළිතුර ප්‍රමාදයි. ඉබේ අනුමැතිය ලැබෙන්නේ නැහැ.'):
+        t('Next update expected|ඊළඟ දැනුම්දීම බලාපොරොත්තු වන්නේ')} · {sriTime(view.replyBy)}</p>}
       {view.fee&&<details open={view.phase==='invitation'}><summary>{t('Appointment and fee|පත්වීම හා ගාස්තුව')}</summary>
         <p>{view.broker} · {rupees(view.fee)}</p>
         <p>{sriTime(view.start)} – {sriTime(view.end)} · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p></details>}
@@ -142,6 +145,10 @@ export function Coordination({id,call}) {
             disabled={busy} onClick={()=>select({key,revision:view.revision})}>{t(labels[key])}</button>)}
           <button type="button" disabled={busy} data-refresh onClick={()=>{warn('');refresh();}}>{t('Refresh|නැවත බලන්න')}</button>
         </div>}
+      {view.history?.length>0&&<details data-history><summary>{t('Recent activity|මෑත කටයුතු')}</summary>
+        <ol>{view.history.map((event,index)=><li key={index}>
+          {t(timeline[event.kind]||'Status changed|තත්ත්වය වෙනස් වුණා')} · {sriTime(event.at)}
+        </li>)}</ol></details>}
       {view.actions.includes('viewing')&&<PropertyViewing key={view.revision} owner call={viewing} enquiry={{id,country:'LK',status:'pending'}}/>}
     </div>
   </section>;

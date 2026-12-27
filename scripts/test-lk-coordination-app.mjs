@@ -40,13 +40,13 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   const owner=await read('owner');
   assert.equal(owner.directory.length,2);
   const terms={broker:owner.directory.find(p=>p.name==='Sample Broker').id,start:null,end:Date.now()+86400000,fee:75000,agree:true};
-  await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   const retry=()=>command('owner','invite',terms,owner.revision);
   assert.deepEqual((await Promise.all([retry(),retry()])).map(r=>r.status).sort(),[200,409]);
   assert.equal((await read('broker')).phase,'invitation');
   assert.equal((await read('broker')).rent,undefined);
   assert.equal((await request('relief')).status,404);
   await screens('coordination');
+  await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');
   const prior=(await read('broker')).revision;
   await ok(command('owner','replace',{...terms,broker:owner.directory.find(p=>p.name==='Second Broker').id,fee:40000}));
@@ -98,7 +98,8 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
 export async function runCoordinationScreens(open,errors) {
   const stage=async(page,phase)=>{
     const css='.lk-flow[data-stage="'+phase+'"]';
-    await page.waitForSelector(css,{visible:true});
+    try {await page.waitForSelector(css,{visible:true});}
+    catch {throw new Error('Missing coordination stage '+phase+' '+JSON.stringify(errors).slice(0,200));}
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   };
   const click=async(page,action,choice)=>{
@@ -114,12 +115,16 @@ export async function runCoordinationScreens(open,errors) {
   };
   const owner=await open('principal',1180);
   await stage(owner,'invitation');
+  assert.match(await owner.$eval('h1',e=>e.innerText),/Property enquiries/);
   const broker=await open('broker',360);
   await stage(broker,'invitation');
+  assert.match(await broker.$eval('h1',e=>e.innerText),/Offers & agreements/);
   assert.equal(await broker.$eval('html',e=>e.lang),'si');
   await click(broker,'acceptWork');await stage(broker,'prepare');
   await owner.bringToFront();await owner.click('[data-refresh]');await stage(owner,'prepare');
   await click(owner,'ask');
+  await owner.waitForSelector('[data-history]');
+  assert.match(await owner.$eval('[data-history]',e=>e.textContent),/Update requested/);
   await broker.bringToFront();await broker.click('[data-refresh]');
   await click(broker,'update','waiting');
   await click(broker,'prepare','ready');await stage(broker,'checkDraft');
@@ -127,7 +132,7 @@ export async function runCoordinationScreens(open,errors) {
   const renter=await open('applicant',320);
   await stage(renter,'checkDraft');
   assert.equal(await renter.$('[data-task="replace"]'),null);
-  assert.doesNotMatch(await renter.$eval('main',e=>e.innerText),/fee|Bank account|@/i);
+  assert.doesNotMatch(await renter.$eval('[data-stage]',e=>e.innerText),/fee|Bank account|@/i);
   assert.deepEqual(errors,[]);
   console.log('LK_BROKER_BROWSER=PASS real_sessions inbox English Sinhala keyboard owner_1180 broker_360 renter_320');
 }
@@ -184,6 +189,13 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   assert.equal((await accept(1)).status,409);
   await ok(accept(2));
   assert.equal((await current('broker')).phase,'draft');
+  assert.equal((await current('broker')).history,undefined);
+  assert.equal((await current('renter')).history,undefined);
+  const history=(await current('owner')).history;
+  for (const key of ['view_confirmed','apply_submitted','offer_issue','offer_accept']) {
+    assert.ok(history.some(event=>event.kind===key && Number.isFinite(event.at)),key);
+  }
+  assert.doesNotMatch(JSON.stringify(history),/Private|Example entrance|@/);
   const held=await one('SELECT status,rent FROM dbo.property_rental_offers WHERE enquiry_id=@id',{id});
   assert.equal(held.status,'accepted');assert.equal(Number(held.rent),48000);
   await act('owner','takeOver');

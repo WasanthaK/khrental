@@ -101,3 +101,15 @@ test('Disabled or incomplete install cannot query any broker data',async()=>{
     assert.throws(()=>coordinationCommand({env,id:randomUUID()}),{status:404});
   }
 });
+
+test('An overdue update never creates approval. Invalidation removes broker work immediately',()=>{
+  const requested=act(lease,appointed,'owner','ask');
+  const overdue=project(lease,requested,'owner',now+day);
+  assert.equal(overdue.late,true);
+  assert.equal(overdue.phase,'prepare');
+  assert.equal(overdue.turn,'broker');
+  assert.equal(project(lease,requested,'renter',now+day).replyBy,undefined);
+  assert.throws(()=>project({...lease,offer:'invalidated'},requested,'broker',now),{status:404});
+  const changed=act(lease,requested,'broker','update',{note:'waiting'});
+  assert.equal(project(lease,changed,'owner',now+day).late,undefined);
+});

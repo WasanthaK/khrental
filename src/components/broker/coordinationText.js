@@ -52,3 +52,29 @@ export const sriTime=value=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colo
 export const toInput=value=>new Date(value+19800000).toISOString().slice(0,16);
 export const fromInput=value=>Date.parse(value+':00+05:30');
 export const rupees=n=>'Rs. '+n.toLocaleString('en-LK');
+
+export const timeline={
+  ...outcomes,
+  update:'Broker replied|තැරැව්කරු පිළිතුරු දුන්නා',
+  prepare:'Draft checks sent|කෙටුම්පතේ පරීක්ෂාව යැව්වා',
+  recommend:'Recommendation sent|නිර්දේශය යැව්වා',
+  view_requested:'Viewing requested|නිවස බලන්න ඉල්ලුවා',
+  view_proposed:'Viewing time proposed|නිවස බලන්න වේලාවක් යෝජනා කළා',
+  view_confirmed:'Viewing confirmed|නිවස බලන වේලාව තහවුරු කළා',
+  view_cancelled:'Viewing cancelled|නිවස බැලීම අවලංගු කළා',
+  view_completed:'Viewing completed|නිවස බලා අවසන්',
+  view_no_show:'Viewing missed|නිවස බලන්න පැමිණියේ නැහැ',
+  apply_submitted:'Application received|අයදුම්පත ලැබුණා',
+  apply_needs_information:'Details requested|තව විස්තර ඉල්ලුවා',
+  apply_accepted:'Applicant chosen|අයදුම්කරු තෝරා ගත්තා',
+  apply_declined:'Application declined|අයදුම්පත ප්‍රතික්ෂේප කළා',
+  apply_withdrawn:'Application withdrawn|අයදුම්පත ඉවත් කළා',
+  offer_issue:'Offer sent|යෝජනාව යැව්වා',
+  offer_accept:'Renter accepted. Home reserved.|කුලී නිවැසියා පිළිගත්තා. නිවස වෙන් කළා.',
+  offer_agreement:'Agreement draft created|ගිවිසුමේ කෙටුම්පත සකස් කළා',
+  offer_withdraw:'Offer withdrawn|යෝජනාව ඉවත් කළා',
+  offer_decline:'Offer declined|යෝජනාව ප්‍රතික්ෂේප කළා',
+  offer_expired:'Offer expired|යෝජනාව කල් ඉකුත් වුණා',
+  offer_invalidated:'Offer no longer available|යෝජනාව තවදුරටත් වලංගු නැහැ',
+  offer_tenancy_closed:'Tenancy ended|කුලී කාලය අවසන්'
+};

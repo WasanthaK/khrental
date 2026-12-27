@@ -155,6 +155,18 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     view.viewing=viewingReceipt(viewing);
     if (view.viewing) {view.viewing.instructions=null;}
   }
+  if (owner && s) {
+    // The history contains labels and timestamps only. Never join the contents of
+    // an application, private instructions, bank details or a document snapshot.
+    const history=await q(`SELECT TOP (12) kind,at_time FROM (
+      SELECT event_kind AS kind,event_time AS at_time,revision AS ordinal FROM dbo.lk_broker_history
+        WHERE enquiry_id=@id AND event_kind<>'viewing'
+      UNION ALL SELECT 'view_'+status,created_at,version FROM dbo.property_viewing_events WHERE enquiry_id=@id
+      UNION ALL SELECT 'apply_'+status,created_at,version FROM dbo.property_application_events WHERE enquiry_id=@id
+      UNION ALL SELECT 'offer_'+event_type,created_at,version FROM dbo.property_rental_offer_events WHERE enquiry_id=@id
+    ) AS timeline ORDER BY at_time DESC,ordinal DESC,kind`,{id});
+    view.history=history.map(item=>({kind:item.kind,at:stamp(item.at_time)}));
+  }
   if (owner && (view.actions.includes('invite') || view.actions.includes('replace'))) {
     const list=await q(approved+' ORDER BY p.district,p.display_name,p.public_id',params);
     view.directory=list.map(r=>({id:r.public_id,name:r.display_name,district:r.district}));
