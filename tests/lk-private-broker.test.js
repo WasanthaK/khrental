@@ -42,3 +42,41 @@ test('the practice profile cannot be approved as a real broker',()=>{
   assert.throws(()=>decision({name:'Saman Quixo Test',district:'Colombo',status:'pending'},'admin',{}),
     {code:'COORDINATION_UNAVAILABLE'});
 });
+
+test('A private advert needs the assigned renter to enquire and closes on acceptance',()=>{
+  const p=emptyPractice();
+  const state=()=>practiceView(p).simple.group;
+  const act=who=>advancePractice(p,{action:'privateTest',route:'simple',mode:'act',version:1},who,1);
+  assert.equal(state().advertOpen,false);
+  for (const actor of ['owner','broker','broker','broker']) {act(actor);}
+  assert.equal(state().advertOpen,true);
+  assert.deepEqual(state().next,{actor:'renter',action:'enquire'});
+  assert.throws(()=>act('broker'));
+  assert.throws(()=>act('owner'));
+  act('renter');
+  assert.equal(state().next.action,'bookVisit');
+  for (const actor of ['broker','broker','renter','broker','owner','renter','broker','owner']) {act(actor);}
+  assert.equal(state().next.action,'acceptOffer');
+  assert.equal(state().advertOpen,true);
+  act('renter');
+  assert.equal(state().advertOpen,false);
+});
+
+test('Existing group turns and previous examples remain intact when testing the advert link',()=>{
+  const p={simple:4,notary:0,examples:{simple:26,notary:30}};
+  for (const route of ['simple','notary']) {
+    const play=mode=>advancePractice(p,{action:'privateTest',mode,version:1,route},'broker',1);
+    const read=()=>practiceView(p)[route].example;
+    assert.ok(read().legacy&&!read().next);
+    play('withLink');
+    assert.throws(()=>play('withLink'));
+    for(let i=0;i<4;i++) {play('step');}
+    assert.equal(read().next.action,'enquire');
+    play('finish');
+    assert.equal(read().advertOpen,false);
+    assert.deepEqual(read().confirmed,['renter','owner']);
+    assert.deepEqual(p.examples,{simple:26,notary:30});
+    assert.equal(practiceView(p).simple.group.next.action,'bookVisit');
+    assert.equal(practiceView(p).notary.group.next.action,'invite');
+  }
+});
