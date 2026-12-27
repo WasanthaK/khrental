@@ -1,4 +1,4 @@
--- Apply explicitly to a disposable database in the onboarding suite.
+-- Apply through the managed migration executor or a disposable SQL Server test.
 -- No startup DDL, automatic migration, public listing or billing changes.
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;

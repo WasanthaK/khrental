@@ -6,7 +6,7 @@ import {choose,progressNotes} from './lettingText.js';
 import {guidance,labels,outcomes,timeline,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
 import './letting.css';
 
-const enabled=import.meta.env.VITE_LK_BROKER_COORDINATION==='true';
+const enabled=globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true';
 const t=text=>choose(text,document.documentElement.lang.startsWith('si'));
 const day=86400000;
 const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);

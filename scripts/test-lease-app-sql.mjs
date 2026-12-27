@@ -1,3 +1,4 @@
+import {brokerBrowserFlags} from './lk-broker-config.mjs';
 import {mediaScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
 // Mounted by the disposable R5 onboarding suite after its ordinary cases.
@@ -21,7 +22,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   }
   await pool.request().batch(fs.readFileSync('scripts/lease-practice-schema.sql','utf8'));
   for (let i=0;i<2;i++) {
-    await pool.request().batch(fs.readFileSync('scripts/lk-coordination-schema.sql','utf8'));
+    await pool.request().batch(fs.readFileSync('migrations/20261227_01_lk_broker_coordination.sql','utf8'));
   }
   const person=async name=>{
     const email=randomUUID()+'@example.invalid',authId=randomUUID();
@@ -403,7 +404,7 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
       h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
     createRoot(document.querySelector('main')).render(native?actualPage:location.search==='?owner'?form:offer);
   `;
-  const bundle=await build({define:{'import.meta.env.VITE_LK_BROKER_MEDIA':JSON.stringify('true'),'import.meta.env.VITE_LK_BROKER_COORDINATION':JSON.stringify('true')},configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
+  const bundle=await build({configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
     plugins:[{name:'lease-app',resolveId:s=>s===entry?s:null,load:s=>s===entry?source:null}],
     build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
   app.get('/lease-app-test',(_req,res)=>res.send('<!doctype html><meta charset="utf-8"><main></main>'));
@@ -429,11 +430,11 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     });
     await page.setViewport({width,height:900});
     await page.goto(origin+'/lease-app-test?'+who);
-    await page.evaluate(({token,tenant,user})=>{
-      window._env_={VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
+    await page.evaluate(({token,tenant,user,brokerFlags})=>{
+      window._env_={...brokerFlags,VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
       localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token,user}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
-    },{token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
+    },{brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }

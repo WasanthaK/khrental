@@ -4,7 +4,7 @@ import {sriTime} from './coordinationText.js';
 import {artwork,caption,languages,publicLink,rentText,saveArtwork} from './mediaArt.js';
 import './media.css';
 
-export const kitsEnabled=import.meta.env.VITE_LK_BROKER_COORDINATION==='true'&&import.meta.env.VITE_LK_BROKER_MEDIA==='true';
+export const kitsEnabled=globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true'&&globalThis.window?._env_?.VITE_LK_BROKER_MEDIA==='true';
 const t=pair=>choose(pair,document.documentElement.lang.startsWith('si'));
 const language=()=>document.documentElement.lang.split('-')[0];
 
