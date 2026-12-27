@@ -164,6 +164,7 @@ export async function runCoordinationScreens(open,errors) {
   };
   const owner=await open('principal',1180);
   await stage(owner,'invitation');
+  assert.match(await owner.$eval('[data-stage] [role=status]',e=>e.innerText),/Waiting for the broker/);
   assert.match(await owner.$eval('h1',e=>e.innerText),/Property enquiries/);
   const broker=await open('broker',360);
   await stage(broker,'invitation');
@@ -179,8 +180,15 @@ export async function runCoordinationScreens(open,errors) {
   await click(broker,'update','waiting');
   await click(broker,'prepare','ready');await stage(broker,'checkDraft');
   await owner.bringToFront();await owner.click('[data-refresh]');await stage(owner,'checkDraft');
+  const link=await owner.$eval('[data-stage] a.lk-draft',el=>el.pathname);
+  assert.match(link,/^\/dashboard\/agreements\/[0-9a-f-]{36}$/i);
+  assert.equal(link.toLowerCase(),(await owner.$eval('a[href^="/dashboard/agreements/"]:not(.lk-draft)',e=>e.pathname)).toLowerCase());
+  assert.equal(await owner.$('[data-stage] button.lk-primary'),null);
+  assert.equal(await broker.$('[data-stage] a.lk-draft'),null);
   const renter=await open('applicant',320);
   await stage(renter,'checkDraft');
+  assert.match(await renter.$eval('[data-stage] [role=status]',e=>e.innerText),/Waiting for the owner[\s\S]*No action needed from you/);
+  assert.equal(await renter.$('[data-stage] a.lk-draft'),null);
   assert.equal(await renter.$('[data-task="replace"]'),null);
   assert.doesNotMatch(await renter.$eval('[data-stage]',e=>e.innerText),/fee|Bank account|@/i);
   assert.deepEqual(errors,[]);

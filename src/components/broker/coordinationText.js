@@ -78,3 +78,41 @@ export const timeline={
   offer_invalidated:'Offer no longer available|යෝජනාව තවදුරටත් වලංගු නැහැ',
   offer_tenancy_closed:'Tenancy ended|කුලී කාලය අවසන්'
 };
+
+// Observers hear who is acting and what is happening. Only the responsible
+// party gets an instruction, even when two different accounts view one case.
+export const waitingFor={
+  owner:'Waiting for the owner|හිමිකරුගේ වාරයයි',
+  broker:'Waiting for the broker|තැරැව්කරුගේ වාරයයි',
+  renter:'Waiting for the renter|කුලී නිවැසියාගේ වාරයයි',
+  both:'Waiting for the owner and renter|හිමිකරු සහ කුලී නිවැසියාගේ වාරයයි'
+};
+export const updates={
+  invitation:'The broker needs to accept the appointment.|තැරැව්කරු පත්වීම පිළිගත යුතුයි.',
+  scheduled:tasks.scheduled,
+  viewing:'The viewing time needs confirmation.|නිවස බලන වේලාව තහවුරු කළ යුතුයි.',
+  apply:'The rental application is due in Quixo.|කුලී අයදුම්පත Quixo වෙත ඉදිරිපත් කළ යුතුයි.',
+  recommend:'The broker will send a recommendation to the owner.|තැරැව්කරු හිමිකරුට නිර්දේශයක් යවයි.',
+  choose:'The owner will review the application.|හිමිකරු අයදුම්පත පරීක්ෂා කරයි.',
+  terms:'The owner will decide whether to make an offer.|යෝජනාවක් එවනවාදැයි හිමිකරු තීරණය කරයි.',
+  offer:'The renter needs to reply to the offer.|කුලී නිවැසියා යෝජනාවට පිළිතුරු දිය යුතුයි.',
+  relay:'The broker will pass the rent request to the owner.|තැරැව්කරු කුලිය ගැන ඉල්ලීම හිමිකරුට යවයි.',
+  respond:'The owner will consider the requested rent.|හිමිකරු ඉල්ලූ කුලිය ගැන සලකා බලයි.',
+  draft:'The owner will prepare the lease.|හිමිකරු ගිවිසුම සකස් කරයි.',
+  prepare:'The agreed amounts need checking.|එකඟ වූ මුදල් පරීක්ෂා කළ යුතුයි.',
+  checkDraft:'The owner will check the draft. No action needed from you.|හිමිකරු කෙටුම්පත බලයි. දැන් ඔබට කළ යුතු දෙයක් නැහැ.',
+  review:'The latest lease needs review.|අලුත්ම ගිවිසුම පරීක්ෂා කළ යුතුයි.',
+  signing:'A signing time needs to be arranged.|අත්සන් කරන වේලාව සකස් කළ යුතුයි.',
+  signature:'One signature is still needed.|තවත් එක් අත්සනක් අවශ්‍යයි.',
+  handover:'Both have signed. The owner will check the final copy, deposit and first month’s rent before handing over keys.|දෙදෙනාම අත්සන් කළා. යතුරු දීමට පෙර හිමිකරු අවසන් පිටපත, තැන්පතුව හා පළමු මාසයේ කුලිය බලයි.',
+  paused:tasks.paused,stopped:tasks.stopped
+};
+export function guidance(view) {
+  const mine=view.turn===view.role || (view.turn==='both' && view.role!=='broker');
+  const reply=view.role==='broker' && view.actions.includes('update') && !mine;
+  return {
+    heading:mine||reply?'Your turn|ඔබේ වාරයයි':waitingFor[view.turn]||'For your information|ඔබේ දැනගැනීමට',
+    detail:reply?labels.update:mine?tasks[view.phase]:updates[view.phase],
+    primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
+  };
+}

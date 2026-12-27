@@ -81,6 +81,7 @@ async function facts(q,e,row,env) {
     guard(agreement);
     const signature=(agreement.signature_status||'').toLowerCase();
     f.agreement=agreement.status;
+    f.agreementId=agreement.id;
     f.signed=!!(agreement.signature_completed_at || agreement.signeddate || ['fully_signed','completed','signed'].includes(signature));
     f.sent=!!agreement.signature_sent_at;
     let revision=null;
@@ -161,6 +162,9 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
   }
   const view=project(f,s,role,now);
   view.title=e.listing_title;
+  if (owner && view.turn==='owner' && ['prepare','checkDraft'].includes(view.phase) && isUuid(f.agreementId)) {
+    view.draftId=f.agreementId;
+  }
   if (view.actions.includes('viewing')) {
     view.viewing=viewingReceipt(viewing);
     if (view.viewing) {view.viewing.instructions=null;}

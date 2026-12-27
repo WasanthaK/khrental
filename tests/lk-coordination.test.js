@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {change,project} from '../src/api/enquiries/coordination.js';
 import {brokerDesk,coordinationCommand,progressFromLease} from '../src/api/enquiries/coordinationStore.js';
-import {labels,roles,tasks} from '../src/components/broker/coordinationText.js';
+import {guidance,labels,roles,tasks,updates,waitingFor} from '../src/components/broker/coordinationText.js';
 
 const day=86400000,now=Date.parse('2026-12-27T10:00:00Z');
 const offer={enquiry:'pending',authorised:true,offer:'offered',offerVersion:3,offerEnd:now+day,hold:now+day*5,rent:50000,deposit:100000,document:null};
@@ -132,4 +132,18 @@ test('A verified address without a global staff role cannot open the review list
   for (const body of [undefined,{action:'approve',role:'admin'}]) {
     await assert.rejects(reviewProfiles({env,actor,store,body,params:{status:'pending',offset:'0'}}),{status:404});
   }
+});
+
+test('Everyone sees whose turn it is, with separate instructions and updates in both languages',()=>{
+  assert.deepEqual(Object.keys(updates).sort(),Object.keys(tasks).sort());
+  assert.deepEqual(Object.keys(waitingFor).sort(),Object.keys(roles).sort());
+  for (const line of [...Object.values(updates),...Object.values(waitingFor)]) {
+    assert.match(line,/^[^|]+\|.*[\u0D80-\u0DFF]/u);
+  }
+  const view={role:'renter',turn:'owner',phase:'checkDraft',actions:[]};
+  assert.equal(guidance(view).detail,updates.checkDraft);
+  assert.equal(guidance({...view,role:'owner'}).detail,tasks.checkDraft);
+  assert.equal(guidance({...view,role:'broker',actions:['update']}).primary,'update');
+  assert.equal(guidance({...view,turn:'both',phase:'review'}).detail,tasks.review);
+  assert.equal(guidance({...view,role:'broker',turn:'both',phase:'review'}).detail,updates.review);
 });

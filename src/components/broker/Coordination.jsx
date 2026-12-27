@@ -2,7 +2,7 @@ import BrokerReview from './BrokerReview.jsx';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import PropertyViewing from '../properties/PropertyViewing.jsx';
 import {choose,progressNotes} from './lettingText.js';
-import {roles,tasks,labels,outcomes,timeline,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
+import {guidance,labels,outcomes,timeline,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
 import './letting.css';
 
 const enabled=import.meta.env.VITE_LK_BROKER_COORDINATION==='true';
@@ -114,17 +114,19 @@ export function Coordination({id,call}) {
     if (!next) {throw new Error(t('Check the latest appointment.|අලුත්ම වේලාව බලන්න.'));}
     return next.viewing;
   };
-  const mine=view.turn===view.role || (view.turn==='both' && view.role!=='broker');
+  const {heading,detail,primary}=guidance(view);
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
     <div className="lk-body">
       {view.role==='broker'&&<h3>{view.title}</h3>}
       <div role="status" aria-atomic="true">
-        <div className="lk-role">{mine?t('Your turn|ඔබේ වාරයයි'):t('For your information|ඔබේ දැනගැනීමට')}{view.turn&&!mine?' · '+t(roles[view.turn]):''}</div>
-        <h3>{t(tasks[view.phase])}</h3>
+        <div className="lk-role">{t(heading)}</div>
+        <h3>{t(detail)}</h3>
         {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
         {view.latest&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
       </div>
+      {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
+        {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
       {view.question&&<p>{t('Owner requested a progress update.|හිමිකරු ප්‍රගතිය විමසුවා.')}</p>}
       {view.replyBy&&<p className={view.late?'lk-warning':''}>{view.late?
@@ -141,8 +143,8 @@ export function Coordination({id,call}) {
       {warning&&<p role="alert">{warning}</p>}
       {action&&!current&&<p role="status">{t('The task changed. Review it before continuing.|වැඩය වෙනස් වී ඇත. නැවත බලන්න.')}</p>}
       {current?<Action action={current} busy={busy} view={view} close={()=>select(null)} send={send}/>:
-        <div className="lk-buttons">{view.actions.filter(k=>k!=='viewing').map((key,i)=>
-          <button type="button" key={key} data-task={key} className={i===0&&mine?'lk-primary':'lk-secondary'}
+        <div className="lk-buttons">{view.actions.filter(k=>k!=='viewing').map(key=>
+          <button type="button" key={key} data-task={key} className={key===primary?'lk-primary':'lk-secondary'}
             disabled={busy} onClick={()=>select({key,revision:view.revision})}>{t(labels[key])}</button>)}
           <button type="button" disabled={busy} data-refresh onClick={()=>{warn('');refresh();}}>{t('Refresh|නැවත බලන්න')}</button>
         </div>}
