@@ -55,6 +55,11 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   await q("UPDATE dbo.app_users SET status='inactive' WHERE id=@id",{id:users.ravi.id});
   assert.equal((await desk('maya')).privateTest,undefined);
   await q("UPDATE dbo.app_users SET status='active' WHERE id=@id",{id:users.ravi.id});
+  await q('UPDATE dbo.lk_private_broker_tests SET approved_at=DATEADD(day,-8,SYSUTCDATETIME()),expires_at=DATEADD(day,-1,SYSUTCDATETIME()) WHERE broker_id=@id',{id});
+  assert.equal((await desk('maya')).privateTest,undefined);
+  await desk('ravi',act('simple',view.version),404);
+  await q('UPDATE dbo.lk_private_broker_tests SET approved_at=SYSUTCDATETIME(),expires_at=DATEADD(day,7,SYSUTCDATETIME()) WHERE broker_id=@id',{id});
+  assert.equal((await desk('maya')).privateTest.role,'owner');
   await control('stop');
   assert.equal((await desk('maya')).privateTest,undefined);
   await desk('ravi',act('simple',view.version),404);
@@ -81,6 +86,8 @@ export async function privateScreens(open,wait,click,errors) {
   await click(renter,'Run all remaining example steps');
   await wait(renter,'The corrected paper copy was accepted.');
   await click(renter,'Back to my group');
+  await wait(renter,'Agree and invite Saman');
+  await renter.select('[data-private-practice] select','simple');
   await wait(renter,'Prepare the agreed advert');
   for (const page of [owner,broker,renter]) {
     assert.equal(await page.$eval('[data-private-practice]',el=>el.scrollWidth<=el.clientWidth+1),true);
