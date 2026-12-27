@@ -1,3 +1,4 @@
+import MediaKit,{kitsEnabled} from './MediaKit.jsx';
 import BrokerReview from './BrokerReview.jsx';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import PropertyViewing from '../properties/PropertyViewing.jsx';
@@ -51,6 +52,7 @@ function Action({action,view,busy,close,send}) {
     </>}
     {(appoint||action==='acceptWork')&&<>
       <p>{t('This appointment covers this enquiry through signing. Only the owner issues offers. Both parties sign for themselves.|මෙම විමසීමේ වැඩ අත්සන් කරන තෙක් පමණයි. යෝජනා යවන්නේ හිමිකරු පමණයි. දෙදෙනාම තමන් වෙනුවෙන් අත්සන් කරනවා.')}</p>
+      {kitsEnabled&&<p>{t('The broker can share the public listing, rent and photos while the home is available.|නිවස කුලියට දීමට තිබෙන විට තැරැව්කරුට පොදු දැන්වීම, කුලිය සහ ඡායාරූප බෙදා ගන්න පුළුවන්.')}</p>}
       <label className="lk-check"><input type="checkbox" required name="agree"/>{t('I agree to one fee after both confirm key handover. Pay by bank transfer or deposit and provide proof.|දෙදෙනාම යතුරු භාරදීම තහවුරු කළ පසු එක් ගාස්තුවකට එකඟයි. බැංකු මාරුවකින් හෝ තැන්පතුවකින් ගෙවා සාක්ෂි දෙන්න.')}</label>
     </>}
     {['replace','takeOver'].includes(action)&&<p>{t('Current access ends immediately. The original fee history stays on file.|දැනට ඇති අවසරය වහාම අවසන් වෙනවා. මුල් ගාස්තු වාර්තාව ඉතිරි වෙනවා.')}</p>}
@@ -98,6 +100,9 @@ export function Coordination({id,call}) {
     try {
       const updated=await call({path,method:'POST',body:{action:key,data,revision:view.revision}});
       if (ticket===seq.current) {setView(updated.view);select(null);}
+      if (kitsEnabled&&['acceptWork','takeOver','replace'].includes(key)) {
+        window.dispatchEvent(new Event('quixo-broker-media-change'));
+      }
       return updated.view;
     } catch (error) {
       if (ticket===seq.current) {
@@ -170,6 +175,7 @@ export function BrokerDesk({call}) {
   const correction=desk?.profile?.status==='rejected';
   return <>
     {desk?.canReview&&<BrokerReview call={call}/>}
+    {desk?.profile?.status==='approved'&&<MediaKit call={call}/>}
     <details className="lk-flow" data-role="broker" open={!!desk?.profile}>
     <summary>{t('Broker work|තැරැව්කරුගේ වැඩ')}</summary>
     <div className="lk-body">

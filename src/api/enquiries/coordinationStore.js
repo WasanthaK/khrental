@@ -1,3 +1,4 @@
+import {syncMedia} from './brokerMedia.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
 import {mayReview} from './brokerReview.js';
 import {createHash} from 'node:crypto';
@@ -157,6 +158,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     guard(changed,409);
     await q('INSERT dbo.lk_broker_history(enquiry_id,revision,actor_id,broker_id,event_kind,summary) VALUES(@id,@revision,@actor,@broker,@kind,@summary)',
       {id,revision:state.revision,actor:who,broker,kind:event.action,summary:JSON.stringify(event)});
+    await syncMedia(q,env,body.action,e,params.owner,broker,row?.broker_id,state,now);
     if (body.action==='declineWork') {return {view:null};}
     return coordinate(q,null,{actor,id,owner,env});
   }

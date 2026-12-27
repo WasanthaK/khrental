@@ -48,4 +48,25 @@ IF OBJECT_ID(N'dbo.lk_broker_history',N'U') IS NULL
   summary NVARCHAR(1000) NOT NULL CHECK(ISJSON(summary)=1),
   PRIMARY KEY(enquiry_id,revision)
  );
+-- Public media permission is part of handover. It never grants access to a
+-- renter, the owner's workspace, payments or signing. Codes rotate on replacement.
+IF OBJECT_ID(N'dbo.lk_broker_adverts',N'U') IS NULL
+BEGIN
+ CREATE TABLE dbo.lk_broker_adverts(
+  code CHAR(24) NOT NULL PRIMARY KEY,
+  listing UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.public_listing_preferences(public_id),
+  tenant_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.tenants(id),
+  principal UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.app_users(id),
+  broker_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_broker_profiles(actor_id),
+  profile_id UNIQUEIDENTIFIER NOT NULL,
+  enquiry_id UNIQUEIDENTIFIER NULL REFERENCES dbo.property_enquiries(id),
+  issued DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  starts DATETIME2 NOT NULL, expires DATETIME2 NOT NULL,
+  accepted DATETIME2 NULL, stopped DATETIME2 NULL,
+  CHECK(principal<>broker_id AND expires>starts)
+ );
+ CREATE UNIQUE INDEX UX_lk_current_advert ON dbo.lk_broker_adverts(listing,broker_id) WHERE stopped IS NULL;
+ CREATE INDEX IX_lk_broker_adverts_by_actor ON dbo.lk_broker_adverts(broker_id,issued);
+ CREATE INDEX IX_lk_broker_adverts_by_owner ON dbo.lk_broker_adverts(tenant_id,principal,issued);
+END;
 COMMIT TRANSACTION;

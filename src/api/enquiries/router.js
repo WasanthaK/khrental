@@ -1,3 +1,4 @@
+import {mediaDesk} from './brokerMedia.js';
 import {reviewProfiles} from './brokerReview.js';
 import {leaseCommand} from '../leaseCompletion/bridge.js';
 import express from 'express';
@@ -61,6 +62,12 @@ export const createEnquiriesRouter=({
     res.json({data:await store.list(rentalActor(req),false,offset,true)});
   }));}
   if (env.LK_BROKER_COORDINATION_ENABLED==='true' && env.LK_BROKER_SCHEMA_READY==='true') {
+    const kits=asyncRoute(async(req,res)=>{
+      const body=req.method==='POST'?(req.body??null):undefined;
+      res.json({data:await mediaDesk({store,actor:rentalActor(req),owner,body,env})});
+    });
+    router.get('/media-kit',rentalGate,kits);
+    router.post('/media-kit',rentalGate,kits);
     const coordination=asyncRoute(async(req,res)=>{
       const body=req.method==='POST'?(req.body??null):undefined;
       const data=await coordinationCommand({store,actor:rentalActor(req),owner,env,id:req.params.id,body,writeViewing});

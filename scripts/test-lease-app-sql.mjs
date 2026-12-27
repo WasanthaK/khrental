@@ -1,3 +1,4 @@
+import {mediaScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
 // Mounted by the disposable R5 onboarding suite after its ordinary cases.
 import assert from 'node:assert/strict';
@@ -60,9 +61,10 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const {id:templateId}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
     VALUES(@tenantId,'Practice home','Practice only')`,{tenantId});
   Object.assign(process.env,{NODE_ENV:'test',LK_BROKER_PRACTICE:'true',
-    LK_BROKER_COORDINATION_ENABLED:'true',LK_BROKER_SCHEMA_READY:'true',PROPERTY_VIEWINGS_ENABLED:'true',PROPERTY_APPLICATIONS_ENABLED:'true',LEASE_REHEARSAL_TENANT_ID:tenantId,LEASE_REHEARSAL_ENQUIRY_ID:id,
+    LK_BROKER_MEDIA_ENABLED:'true',LK_BROKER_COORDINATION_ENABLED:'true',LK_BROKER_SCHEMA_READY:'true',PROPERTY_VIEWINGS_ENABLED:'true',PROPERTY_APPLICATIONS_ENABLED:'true',LEASE_REHEARSAL_TENANT_ID:tenantId,LEASE_REHEARSAL_ENQUIRY_ID:id,
     PROPERTY_ENQUIRIES_ENABLED:'true',PROPERTY_RENTAL_OFFERS_ENABLED:'true',PROPERTY_RENTAL_OFFERS_SCHEMA_READY:'true',
     PUBLIC_LISTING_READ_ENABLED:'true',PUBLIC_LISTING_SHARED_RATE_LIMIT_READY:'true'});
+  await mountPublicMedia(app);
   app.use('/api/property-enquiries',createEnquiriesRouter({allowedOrigin:origin}));
   app.use('/api/owner-enquiries',createEnquiriesRouter({owner:true,allowedOrigin:origin}));
   const call=async(who,path,body,headers={})=>{
@@ -395,13 +397,13 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
     const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
     const principal=location.search==='?principal';
-    const native=principal || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
+    const native=principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
     if (location.search==='?broker') {document.documentElement.lang='si';}
     const actualPage=h(MemoryRouter,{initialEntries:[principal?'/dashboard/enquiries':'/rental-journey']},
       h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
     createRoot(document.querySelector('main')).render(native?actualPage:location.search==='?owner'?form:offer);
   `;
-  const bundle=await build({define:{'import.meta.env.VITE_LK_BROKER_COORDINATION':JSON.stringify('true')},configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
+  const bundle=await build({define:{'import.meta.env.VITE_LK_BROKER_MEDIA':JSON.stringify('true'),'import.meta.env.VITE_LK_BROKER_COORDINATION':JSON.stringify('true')},configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
     plugins:[{name:'lease-app',resolveId:s=>s===entry?s:null,load:s=>s===entry?source:null}],
     build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
   app.get('/lease-app-test',(_req,res)=>res.send('<!doctype html><meta charset="utf-8"><main></main>'));
@@ -413,7 +415,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   const errors=[];
   const open=async(who,width)=>{
-    const identity=({inbox:'owner',principal:'owner',applicant:'renter'})[who]||who;
+    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker'})[who]||who;
     const context=await browser.createBrowserContext();
     const page=await context.newPage();
     page.setDefaultTimeout(12000);
@@ -463,6 +465,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
   };
   try {
+    if (phase==='media') {await mediaScreens(open,errors);return;}
     if (phase==='profile') {
       const staff=await open('staff',360);
       const panel='[data-broker-review] ';

@@ -1,3 +1,6 @@
+import {mediaFixtures} from './test-lk-media.mjs';
+import {publicAdvert} from '../src/api/enquiries/brokerMedia.js';
+import process from 'node:process';
 // One real HTTP service, one disposable SQL database and independent sign-ins.
 // The fixture grants one Global Admin account. Review actions go through the application.
 import assert from 'node:assert/strict';
@@ -81,6 +84,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await read('broker')).phase,'invitation');
   assert.equal((await read('broker')).rent,undefined);
   assert.equal((await request('relief')).status,404);
+  await mediaFixtures({q,tenantId,screens});
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');
@@ -212,8 +216,42 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   const api=(who,path,body)=>request(who,body,'/'+id+'/'+path);
   const current=async who=>(await ok(api(who,'coordination'))).view;
   const act=async(who,action,data={})=>(await ok(api(who,'coordination',{action,data,revision:(await current(who)).revision}))).view;
+  const kits=(who,body)=>request(who,body,'/media-kit');
+  await q(`UPDATE dbo.properties SET rentalvalues='{"rent":50000,"bankName":"Private bank"}' WHERE id=@home;
+    UPDATE dbo.public_listing_preferences SET public_headline='Sample home',location_label='Colombo' WHERE property_id=@home`,{home});
+  const {homes}=await ok(kits('owner'));
+  const listing=homes.find(h=>h.title==='Sample home').id;
+  const send={action:'handover',listing,broker:terms.broker,days:30};
+  assert.equal((await kits('other')).status,404);
+  assert.equal((await kits('broker',send)).status,400);
+  assert.equal((await kits('owner',{...send,photo:'private'})).status,400);
+  await ok(kits('owner',send));
+  assert.equal((await kits('owner',send)).status,409);
+  const invite=(await ok(kits('broker'))).kits.find(k=>k.home?.id===listing);
+  assert.equal(invite.status,'invited');
+  const readAd=code=>publicAdvert(q,process.env,code);
+  assert.equal(await readAd(invite.code),null);
+  assert.equal((await kits('relief',{action:'accept',code:invite.code})).status,404);
+  await ok(kits('broker',{action:'accept',code:invite.code}));
+  const published=await readAd(invite.code);
+  assert.equal(published.home.monthlyRent,50000);
+  assert.doesNotMatch(JSON.stringify(published),/Private|Example address|@|tenant_id|seeker/i);
+  await q(`UPDATE dbo.properties SET rentalvalues='{"rent":52000}' WHERE id=@home`,{home});
+  assert.equal((await readAd(invite.code)).home.monthlyRent,52000);
+  await q('UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE property_id=@home',{home});
+  assert.equal(await readAd(invite.code),null);
+  await q('UPDATE dbo.public_listing_preferences SET opted_out=0 WHERE property_id=@home',{home});
+  await ok(kits('owner',{action:'stop',code:invite.code}));
+  assert.equal(await readAd(invite.code),null);
+  const renew=(await ok(kits('owner',send))).kits.find(k=>k.home?.id===listing);
+  await ok(kits('broker',{action:'accept',code:renew.code}));
   await act('owner','invite',terms);
   await act('broker','acceptWork',{agree:true});
+  const kit=(await ok(kits('broker'))).kits.find(k=>k.home?.id===listing);
+  assert.equal(kit.status,'ready');
+  assert.notEqual(kit.code,invite.code);
+  assert.equal(kit.code,renew.code);
+  assert.equal((await readAd(kit.code)).broker,'Sample Broker');
   const proposal={action:'propose',version:0,requestId:randomUUID(),startsAt:future(1),endsAt:future(1.04),instructions:'Example entrance'};
   await act('broker','viewing',proposal);
   assert.equal((await current('renter')).turn,'renter');
@@ -255,6 +293,8 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   }
   assert.doesNotMatch(JSON.stringify(history),/Private|Example entrance|@/);
   const held=await one('SELECT status,rent FROM dbo.property_rental_offers WHERE enquiry_id=@id',{id});
+  assert.equal(await readAd(kit.code),null);
+  console.log('LK_MEDIA_SQL=PASS instant_handover no_channel_approval privacy changed_rent removed_link reservation');
   assert.equal(held.status,'accepted');assert.equal(Number(held.rent),48000);
   await act('owner','takeOver');
   assert.equal((await api('broker','coordination')).status,404);

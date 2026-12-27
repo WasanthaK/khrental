@@ -1,3 +1,4 @@
+import MediaKit from '../components/broker/MediaKit.jsx';
 import {Coordination} from '../components/broker/Coordination.jsx';
 import BrokerPractice from '../components/broker/BrokerPractice.jsx';
 import PropertyOffer from '../components/properties/PropertyOffer';
@@ -45,6 +46,7 @@ const OwnerEnquiries=()=>{
     {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}
     <h1 className="text-3xl font-semibold">Property enquiries</h1>
     <p>Messages from verified seekers about your publicly listed properties. Enquiries do not reserve properties or confirm viewings.</p>
+    {current&&user?.id&&<MediaKit key={'media:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!current&&!error&&<p role="status">Loading enquiries…</p>}
