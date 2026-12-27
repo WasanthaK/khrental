@@ -1,3 +1,4 @@
+import BrokerReview from './BrokerReview.jsx';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import PropertyViewing from '../properties/PropertyViewing.jsx';
 import {choose,progressNotes} from './lettingText.js';
@@ -164,23 +165,27 @@ export function BrokerDesk({call}) {
   },[call]);
   useEffect(()=>{if (enabled) {load();}},[load]);
   if (!enabled||(!desk&&!warning)) {return null;}
-  return <details className="lk-flow" data-role="broker" open={!!desk?.profile}>
+  const correction=desk?.profile?.status==='rejected';
+  return <>
+    {desk?.canReview&&<BrokerReview call={call}/>}
+    <details className="lk-flow" data-role="broker" open={!!desk?.profile}>
     <summary>{t('Broker work|තැරැව්කරුගේ වැඩ')}</summary>
     <div className="lk-body">
       {warning&&<p role="alert">{warning}</p>}
-      {desk&&!desk.profile&&<form className="lk-form" onSubmit={e=>{
+      {desk&&(!desk.profile||correction)&&<form className="lk-form" onSubmit={e=>{
         e.preventDefault();const f=new FormData(e.currentTarget);
         load({displayName:f.get('name'),district:f.get('district'),consent:f.has('agree')});
       }}>
-        <h3>{t('Join as a broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</h3>
-        <label>{t('Public name|පෙන්වන නම')}<input required name="name" maxLength="80"/></label>
-        <label>{t('District|දිස්ත්‍රික්කය')}<input required name="district" maxLength="60"/></label>
+        <h3>{correction?t('Check your name and district and submit again.|නම සහ දිස්ත්‍රික්කය පරීක්ෂා කර නැවත ඉදිරිපත් කරන්න.'):t('Join as a broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</h3>
+        <label>{t('Public name|පෙන්වන නම')}<input required name="name" defaultValue={desk.profile?.name} maxLength="80"/></label>
+        <label>{t('District|දිස්ත්‍රික්කය')}<input required name="district" defaultValue={desk.profile?.district} maxLength="60"/></label>
         <label className="lk-check"><input name="agree" type="checkbox" required/>{t('Show my name and district to owners after review.|පරීක්ෂාවෙන් පසු හිමිකරුවන්ට මගේ නම සහ දිස්ත්‍රික්කය පෙන්වන්න.')}</label>
         <button className="lk-primary" disabled={busy}>{t('Request review|පරීක්ෂාව ඉල්ලන්න')}</button>
       </form>}
-      {desk?.profile&&desk.profile.status!=='approved'&&<p>{desk.profile.status==='pending'?t('Waiting for profile review.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):t('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
+      {desk?.profile&&!correction&&desk.profile.status!=='approved'&&<p>{desk.profile.status==='pending'?t('Waiting for profile review.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):t('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
       {desk?.items.map(item=><Coordination key={item.id} id={item.id} call={call}/>)}
       <button type="button" disabled={busy} onClick={()=>load()}>{t('Refresh my work|මගේ වැඩ නැවත බලන්න')}</button>
     </div>
-  </details>;
+    </details>
+  </>;
 }

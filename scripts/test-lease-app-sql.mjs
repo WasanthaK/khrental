@@ -14,7 +14,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   const now=Date.now();
   const future=(days=0)=>new Date(now+days*86400000).toISOString();
   const until=future(10);
-  for (const name of ['20261023_01_create_public_signup_challenges','20261026_01_public_listing_preferences',
+  for (const name of ['20260920_02_create_platform_admins','20261023_01_create_public_signup_challenges','20261026_01_public_listing_preferences',
     '20261028_01_property_enquiries','20261028_02_property_viewings','20261028_03_property_applications','20261029_01_rental_offers_and_holds']) {
     await pool.request().batch(fs.readFileSync('migrations/'+name+'.sql','utf8'));
   }
@@ -136,7 +136,8 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     const {status,json}=await share(1);
     return {status,json:{error:json}};
   });
-  for (const side of ['owner','broker','renter']) {
+  users.staff=await person('Profile reviewer');
+  for (const side of ['owner','broker','renter','staff']) {
     users[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:users[side].id});
   }
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
@@ -394,7 +395,7 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
     const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
     const principal=location.search==='?principal';
-    const native=principal || location.search==='?applicant' || location.search==='?broker';
+    const native=principal || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
     if (location.search==='?broker') {document.documentElement.lang='si';}
     const actualPage=h(MemoryRouter,{initialEntries:[principal?'/dashboard/enquiries':'/rental-journey']},
       h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
@@ -421,7 +422,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await page.setRequestInterception(true);
     page.on('request',req=>{
       if(new URL(req.url()).origin!==origin){void req.abort();return;}
-      if(['renter','broker','applicant'].includes(who) && req.headers()['x-tenant-id']){errors.push('Unexpected organization header');}
+      if(['renter','broker','applicant','staff'].includes(who) && req.headers()['x-tenant-id']){errors.push('Unexpected organization header');}
       void req.continue();
     });
     await page.setViewport({width,height:900});
@@ -462,6 +463,24 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
   };
   try {
+    if (phase==='profile') {
+      const staff=await open('staff',360);
+      const panel='[data-broker-review] ';
+      await staff.waitForSelector(panel+'[data-group=pending]');
+      await staff.click(panel+'[data-group=pending]');
+      await staff.waitForSelector(panel+'[data-decision=approve]');
+      await staff.focus(panel+'[data-decision=approve]');await staff.keyboard.press('Enter');
+      await staff.waitForSelector(panel+'input[name=identity]');
+      assert.equal(await staff.$eval(panel+'form',form=>form.checkValidity()),false);
+      await staff.click(panel+'input[name=identity]');
+      await staff.click(panel+'input[name=district]');
+      assert.ok(await staff.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await staff.click(panel+'button[type=submit]');
+      await wait(staff,'Decision saved.');
+      assert.deepEqual(errors,[]);
+      console.log('LK_REVIEW_BROWSER=PASS verified_global_admin private_queue mobile_confirmation');
+      return;
+    }
     if (phase==='coordination') {await runCoordinationScreens(open,errors);return;}
     if (phase==='new-advice' || phase==='booked' || phase==='disputed') {
       const page=await open('renter',320);

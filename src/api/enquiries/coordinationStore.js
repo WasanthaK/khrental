@@ -1,3 +1,5 @@
+import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
+import {mayReview} from './brokerReview.js';
 import {createHash} from 'node:crypto';
 import {change,exact,guard,project,sameId} from './coordination.js';
 import {isUuid} from './contract.js';
@@ -15,6 +17,7 @@ export async function brokerDesk({store,actor,body,env}) {
   guard(flag(env));
   return store.withCoordination(actor,false,async q=>{
     const actorId=actor.actorId;
+    const canReview=await mayReview(q,actor,env);
     if (body!==undefined) {
       exact(body,['displayName','district','consent']);
       guard(body.consent===true && valid(body.displayName,80) && valid(body.district,60),400);
@@ -22,10 +25,14 @@ export async function brokerDesk({store,actor,body,env}) {
       const name=body.displayName.trim(),district=body.district.trim();
       if (!row) {
         await q('INSERT dbo.lk_broker_profiles(actor_id,display_name,district) VALUES(@actorId,@name,@district)',{actorId,name,district});
+      } else if (row.review_status==='rejected') {
+        await q(`UPDATE dbo.lk_broker_profiles SET display_name=@name,district=@district,review_status='pending',
+          review_revision=review_revision+1,submitted_at=SYSUTCDATETIME(),reviewed_at=NULL,reviewed_by=NULL
+          WHERE actor_id=@actorId`,{actorId,name,district});
       } else {guard(row.display_name===name && row.district===district,409);}
     }
     const profile=await one(q,'SELECT review_status AS status,display_name AS name,district FROM dbo.lk_broker_profiles WHERE actor_id=@actorId',{actorId});
-    if (profile?.status!=='approved') {return {profile:profile||null,items:[]};}
+    if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
     const rows=await q("SELECT enquiry_id AS id FROM dbo.lk_broker_cases WHERE broker_id=@actorId AND JSON_VALUE(details,'$.status') IN ('invited','accepted') ORDER BY updated_at DESC,enquiry_id",{actorId});
     // Recheck all eligibility and signing state. Never list closed enquiries or former clients.
     const items=[];
@@ -36,7 +43,7 @@ export async function brokerDesk({store,actor,body,env}) {
       } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
       if (items.length===50) {break;}
     }
-    return {profile,items};
+    return {canReview,profile,items};
   });
 }
 
@@ -96,8 +103,11 @@ async function facts(q,e,row,env) {
 
 const approved=String.raw`SELECT p.actor_id,p.public_id,p.display_name,p.district
  FROM dbo.lk_broker_profiles p WITH(HOLDLOCK)
- JOIN dbo.app_users u ON u.id=p.actor_id AND COALESCE(u.status,'active')='active'
- WHERE p.review_status='approved' AND p.actor_id<>@owner AND p.actor_id<>@renter
+ JOIN dbo.app_users au ON au.id=p.actor_id AND au.status='active'
+ JOIN dbo.auth_users auth ON auth.app_user_id=au.id AND auth.auth_id=au.auth_id AND LOWER(auth.email)=LOWER(au.email)
+ WHERE JSON_VALUE(CASE WHEN ISJSON(auth.metadata)=1 THEN auth.metadata ELSE N'{}' END,'$.global_email_verified')='true'
+ AND ${PERSONAL_RENTAL_EMAIL_PROOF_SQL}
+ AND p.review_status='approved' AND p.actor_id<>@owner AND p.actor_id<>@renter
  AND NOT EXISTS(SELECT 1 FROM dbo.tenant_memberships m WHERE m.tenant_id=@tenant AND m.app_user_id=p.actor_id AND m.status='active')`;
 
 async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {

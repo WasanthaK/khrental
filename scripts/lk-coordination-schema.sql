@@ -12,6 +12,19 @@ IF OBJECT_ID(N'dbo.lk_broker_profiles',N'U') IS NULL
   reviewed_at DATETIME2 NULL, submitted_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
   CHECK(review_status<>'approved' OR (reviewed_by IS NOT NULL AND reviewed_by<>actor_id AND reviewed_at IS NOT NULL))
  );
+IF COL_LENGTH('dbo.lk_broker_profiles','review_revision') IS NULL
+ ALTER TABLE dbo.lk_broker_profiles ADD review_revision INT NOT NULL DEFAULT 1;
+IF OBJECT_ID(N'dbo.lk_broker_reviews',N'U') IS NULL
+ CREATE TABLE dbo.lk_broker_reviews(
+  broker_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_broker_profiles(actor_id),
+  review_revision INT NOT NULL, reviewer UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.app_users(id),
+  reviewed_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  previous_status VARCHAR(12) NOT NULL,new_status VARCHAR(12) NOT NULL,
+  identity_checked BIT NOT NULL,district_checked BIT NOT NULL,
+  CHECK(reviewer<>broker_id),
+  CHECK(new_status<>'approved' OR (identity_checked=1 AND district_checked=1)),
+  PRIMARY KEY(broker_id,review_revision)
+ );
 IF OBJECT_ID(N'dbo.lk_broker_cases',N'U') IS NULL
  CREATE TABLE dbo.lk_broker_cases(
   enquiry_id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY REFERENCES dbo.property_enquiries(id),

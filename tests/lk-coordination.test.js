@@ -1,3 +1,4 @@
+import {reviewProfiles} from '../src/api/enquiries/brokerReview.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -98,6 +99,7 @@ test('Quotas, deadlines, roles and action fields are enforced independently of t
 test('Disabled or incomplete install cannot query any broker data',async()=>{
   for (const env of [{},{LK_BROKER_COORDINATION_ENABLED:'true'},{LK_BROKER_SCHEMA_READY:'true'}]) {
     await assert.rejects(brokerDesk({env}),{status:404});
+    await assert.rejects(reviewProfiles({env}),{status:404});
     assert.throws(()=>coordinationCommand({env,id:randomUUID()}),{status:404});
   }
 });
@@ -112,4 +114,22 @@ test('An overdue update never creates approval. Invalidation removes broker work
   assert.throws(()=>project({...lease,offer:'invalidated'},requested,'broker',now),{status:404});
   const changed=act(lease,requested,'broker','update',{note:'waiting'});
   assert.equal(project(lease,changed,'owner',now+day).late,undefined);
+});
+
+test('A verified address without a global staff role cannot open the review list or write a decision',async()=>{
+  const env={LK_BROKER_COORDINATION_ENABLED:'true',LK_BROKER_SCHEMA_READY:'true'};
+  const actor={actorId:randomUUID(),authId:randomUUID()};
+  const store={withCoordination:async(target,owner,work)=>{
+    assert.equal(target,actor);assert.equal(owner,false);
+    return work(async statement=>{
+      assert.doesNotMatch(statement,/lk_broker/);
+      if (statement.includes('SELECT id,auth_id,email')) {return [{id:actor.actorId,auth_id:actor.authId,email:'user@example.invalid'}];}
+      if (statement.includes('AS email_proof')) {return [{metadata:{global_email_verified:true},email_proof:1}];}
+      if (statement.includes('AS exists_value')) {return [{exists_value:1}];}
+      return [];
+    });
+  }};
+  for (const body of [undefined,{action:'approve',role:'admin'}]) {
+    await assert.rejects(reviewProfiles({env,actor,store,body,params:{status:'pending',offset:'0'}}),{status:404});
+  }
 });

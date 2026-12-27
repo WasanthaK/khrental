@@ -1,3 +1,4 @@
+import {reviewProfiles} from './brokerReview.js';
 import {leaseCommand} from '../leaseCompletion/bridge.js';
 import express from 'express';
 import {brokerCommand} from './brokerPractice.js';
@@ -72,6 +73,12 @@ export const createEnquiriesRouter=({
         const body=req.method==='POST'?(req.body??null):undefined;
         res.json({data:await brokerDesk({store,actor:rentalActor(req),body,env})});
       });
+      const reviews=asyncRoute(async(req,res)=>{
+        const body=req.method==='POST'?(req.body??null):undefined;
+        res.json({data:await reviewProfiles({store,actor:rentalActor(req),params:req.query,body,env})});
+      });
+      router.get('/broker-reviews',rentalGate,reviews);
+      router.post('/broker-reviews',rentalGate,reviews);
       router.get('/broker-desk',rentalGate,desk);
       router.post('/broker-desk',rentalGate,desk);
     }

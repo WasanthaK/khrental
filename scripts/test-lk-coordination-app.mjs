@@ -1,5 +1,5 @@
 // One real HTTP service, one disposable SQL database and independent sign-ins.
-// Review approval below is a fixture operation. No public self-approval endpoint exists.
+// The fixture grants one Global Admin account. Review actions go through the application.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 
@@ -25,6 +25,22 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await request('owner',undefined,'/'+randomUUID()+'/coordination')).status,404);
   assert.equal((await request('owner',{action:'invite'},undefined,{Origin:'https://invalid.invalid'})).status,403);
   assert.equal((await request('broker',undefined,desk,{'x-tenant-id':tenantId})).status,403);
+  const reviews='/broker-reviews';
+  const list=status=>reviews+'?status='+status+'&offset=0';
+  const queue=async status=>(await ok(request('staff',undefined,list(status)))).items;
+  const decide=(item,action)=>({id:item.id,revision:item.revision,action,identityChecked:action==='approve',districtChecked:action==='approve'});
+  const save=body=>request('staff',body,reviews);
+  for (const who of ['other','staff','reviewer','broker']) {
+    assert.equal((await request(who,undefined,list('pending'))).status,404);
+  }
+  const admin={staff:users.staff.id};
+  await q('INSERT dbo.platform_admins(app_user_id) VALUES(@staff)',admin);
+  assert.equal((await request('staff',undefined,list('pending'),{'x-tenant-id':tenantId})).status,403);
+  const self={displayName:'Review Staff',district:'Colombo',consent:true};
+  await ok(request('staff',self,desk));
+  assert.deepEqual(await queue('pending'),[]);
+  const selfId=await one('SELECT public_id AS id FROM dbo.lk_broker_profiles WHERE actor_id=@staff',admin);
+  assert.equal((await save(decide({...selfId,revision:'self'},'approve'))).status,404);
   for (const [role,displayName] of [['broker','Sample Broker'],['relief','Second Broker']]) {
     const registration={displayName,district:'Colombo',consent:true};
     assert.equal((await request(role,{...registration,review_status:'approved'},desk)).status,400);
@@ -34,8 +50,28 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
       assert.deepEqual(card.items,[]);
     }
     assert.equal((await read('owner')).directory.some(p=>p.name===displayName),false);
-    await q("UPDATE dbo.lk_broker_profiles SET review_status='approved',reviewed_by=@reviewer,reviewed_at=SYSUTCDATETIME() WHERE actor_id=@actor",
-      {actor:users[role].id,reviewer:users.reviewer.id});
+    const [item]=await queue('pending');
+    assert.equal(item.name,displayName);
+    assert.equal(item.verified,true);
+    const approval=decide(item,'approve');
+    assert.equal((await request(role,approval,reviews)).status,404);
+    assert.equal((await request('staff',approval,reviews,{Origin:'https://invalid.invalid'})).status,403);
+    assert.equal((await save({...approval,identityChecked:false})).status,400);
+    assert.equal((await save({...approval,districtChecked:false})).status,400);
+    assert.equal((await save({...approval,reviewer:users.staff.id})).status,400);
+    if (role==='broker') {
+      await ok(save(decide(item,'return')));
+      assert.equal((await ok(request(role,undefined,desk))).profile.status,'rejected');
+      await ok(request(role,registration,desk));
+      assert.equal((await save(approval)).status,409);
+      await screens('profile');
+    } else {
+      await q("UPDATE dbo.platform_admins SET status='inactive' WHERE app_user_id=@staff",admin);
+      assert.equal((await save(approval)).status,404);
+      await q("UPDATE dbo.platform_admins SET status='active' WHERE app_user_id=@staff",admin);
+      assert.deepEqual((await Promise.all([save(approval),save(approval)])).map(r=>r.status).sort(),[200,409]);
+    }
+    assert.equal((await ok(request(role,undefined,desk))).profile.status,'approved');
   }
   const owner=await read('owner');
   assert.equal(owner.directory.length,2);
@@ -57,13 +93,26 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await command('relief','sign')).status,404);
   assert.equal((await command('relief','issue')).status,404);
   assert.equal((await read('renter')).fee,undefined);
-  const old=(await read('relief')).revision;
-  await q("UPDATE dbo.lk_broker_profiles SET review_status='paused' WHERE actor_id=@actor",{actor:users.relief.id});
+  const current=(await queue('approved')).find(r=>r.name==='Second Broker');
+  await ok(save(decide(current,'pause')));
   assert.equal((await request('relief')).status,404);
   assert.equal((await read('renter')).lead,'owner');
-  await q("UPDATE dbo.lk_broker_profiles SET review_status='approved' WHERE actor_id=@actor",{actor:users.relief.id});
+  assert.equal((await read('owner')).directory.some(r=>r.name==='Second Broker'),false);
+  const [paused]=await queue('paused');
+  await ok(save(decide(paused,'approve')));
+  assert.equal((await request('relief')).status,404);
+  const renewed=(await read('owner')).directory.find(r=>r.name==='Second Broker');
+  assert.notEqual(renewed.id,current.id);
+  assert.equal((await command('owner','invite',{...terms,broker:current.id})).status,404);
+  await ok(command('owner','invite',{...terms,broker:renewed.id,fee:40000}));
+  assert.equal((await read('relief')).phase,'invitation');
+  await ok(command('relief','acceptWork',{agree:true}));
+  const old=(await read('relief')).revision;
+  const audit=await one('SELECT COUNT(*) AS n FROM dbo.lk_broker_reviews WHERE reviewer=@staff AND previous_status<>new_status',admin);
+  assert.equal(audit.n,5);
+  console.log('LK_REVIEW_SQL=PASS admin_revocation self_denied corrections concurrent_review suspension fresh_appointment');
   const h=await one("SELECT COUNT(*) AS n FROM dbo.lk_broker_history WHERE enquiry_id=@id AND event_kind='invite'",{id});
-  assert.equal(h.n,1);
+  assert.equal(h.n,2);
   console.log('LK_BROKER_SQL=PASS profile_review retry_scope approval assignment replacement stale_screen separation');
   return async stage=>{
     if (stage==='review') {
@@ -118,6 +167,7 @@ export async function runCoordinationScreens(open,errors) {
   assert.match(await owner.$eval('h1',e=>e.innerText),/Property enquiries/);
   const broker=await open('broker',360);
   await stage(broker,'invitation');
+  assert.equal(await broker.$('[data-broker-review]'),null);
   assert.match(await broker.$eval('h1',e=>e.innerText),/Offers & agreements/);
   assert.equal(await broker.$eval('html',e=>e.lang),'si');
   await click(broker,'acceptWork');await stage(broker,'prepare');
