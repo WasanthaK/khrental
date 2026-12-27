@@ -53,6 +53,7 @@ on:
           - 20261205_02_commercial_annual_rates
           - 20261205_03_customer_complimentary_access
           - 20261227_01_lk_broker_coordination
+          - 20261228_01_lk_private_broker_tests
       confirmation:
         description: For apply mode, type APPLY-PRODUCTION exactly
         required: false

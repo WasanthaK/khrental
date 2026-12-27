@@ -1,3 +1,4 @@
+import {inspectPrivateBrokerTests} from './inspect-private-broker-tests.mjs';
 import {inspectBrokerSchema} from './inspect-lk-broker-schema.mjs';
 import {inspectRentalOffers} from './inspect-rental-offers-schema.mjs';
 import {inspectManagementBilling,inspectManagementInventoryStaging,inspectManagementCessation,inspectManagementRecovery,inspectManagementRestoration,inspectManagementSplits} from './inspect-management-billing-schema.mjs';
@@ -718,6 +719,12 @@ const MIGRATIONS = [
     file:'migrations/20261227_01_lk_broker_coordination.sql',
     inspect:inspectBrokerSchema,
     verify:async pool=>assertSatisfied(inspectBrokerSchema(pool),'Sri Lanka broker schema verification failed.')
+  },
+  {
+    id:'20261228_01_lk_private_broker_tests',
+    file:'migrations/20261228_01_lk_private_broker_tests.sql',
+    inspect:inspectPrivateBrokerTests,
+    verify:async pool=>assertSatisfied(inspectPrivateBrokerTests(pool),'Private broker test schema verification failed.')
   }
 ];
 

@@ -1,3 +1,4 @@
+import {privateChecks,privateScreens} from './test-private-broker.mjs';
 import {brokerBrowserFlags} from './lk-broker-config.mjs';
 import {mediaScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
@@ -23,9 +24,10 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   await pool.request().batch(fs.readFileSync('scripts/lease-practice-schema.sql','utf8'));
   for (let i=0;i<2;i++) {
     await pool.request().batch(fs.readFileSync('migrations/20261227_01_lk_broker_coordination.sql','utf8'));
+    await pool.request().batch(fs.readFileSync('migrations/20261228_01_lk_private_broker_tests.sql','utf8'));
   }
-  const person=async name=>{
-    const email=randomUUID()+'@example.invalid',authId=randomUUID();
+  const person=async(name,email=randomUUID()+'@example.invalid')=>{
+    const authId=randomUUID();
     const {id}=await one(`INSERT app_users(name,email,role,user_type,auth_id)
       OUTPUT inserted.id VALUES(@name,@email,'authenticated','seeker',@authId)`,{name,email,authId});
     const record=await createAuthRecord({authId,appUserId:id,email,role:'authenticated',
@@ -370,6 +372,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   await q('UPDATE auth_sessions SET revoked_at=SYSUTCDATETIME() WHERE id=@session',{session:users.renter.sessionId});
   assert.equal((await raw('renter','copy')).status,401);
   assert.equal((await raw('renter','notices')).status,401);
+  await privateChecks({origin,users,person,q,one,screens});
   console.log('LEASE_APP_HANDOVER_SQL=PASS attestation freeze filing_return race retained_copies session_revoked no_real_activation');
 }
 
@@ -398,7 +401,7 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
     const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
     const principal=location.search==='?principal';
-    const native=principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
+    const native=['?saman','?maya','?ravi'].includes(location.search) || principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
     if (location.search==='?broker') {document.documentElement.lang='si';}
     const actualPage=h(MemoryRouter,{initialEntries:[principal?'/dashboard/enquiries':'/rental-journey']},
       h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
@@ -485,6 +488,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       console.log('LK_REVIEW_BROWSER=PASS verified_global_admin private_queue mobile_confirmation');
       return;
     }
+    if (phase==='private') {await privateScreens(open,wait,click,errors);return;}
     if (phase==='coordination') {await runCoordinationScreens(open,errors);return;}
     if (phase==='new-advice' || phase==='booked' || phase==='disputed') {
       const page=await open('renter',320);

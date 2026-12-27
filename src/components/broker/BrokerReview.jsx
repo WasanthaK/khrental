@@ -15,6 +15,7 @@ const decisions={
 
 function ReviewCard({item,save,busy}) {
   const [action,select]=useState('');
+  if (item.privateOnly) {return <p>{item.name} · {t('Private test only. Public approval is disabled.|පෞද්ගලික පරීක්ෂණයක් පමණි. ප්‍රසිද්ධ අනුමැතිය ලබා දිය නොහැක.')}</p>;}
   const approved=item.status==='approved';
   return <article className="lk-form" data-profile-review>
     <h3>{item.name} · {item.district}</h3>

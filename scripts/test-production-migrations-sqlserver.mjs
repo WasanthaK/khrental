@@ -74,7 +74,8 @@ const INTEGRATION_TESTED_MIGRATION_IDS = new Set([
   '20261205_01_owner_enrollment_preferences',
   '20261205_02_commercial_annual_rates',
   '20261205_03_customer_complimentary_access',
-  '20261227_01_lk_broker_coordination'
+  '20261227_01_lk_broker_coordination',
+  '20261228_01_lk_private_broker_tests'
 ]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1067,6 +1068,16 @@ const main = async () => {
       assert.equal((await testPool.request().query(`SELECT COUNT(*) AS n FROM dbo.lk_broker_${table}`)).recordset[0].n,0);
     }
     console.log('PASS: LK broker migration double apply, zero seed records, disabled uniqueness guard rejected');
+    const {inspectPrivateBrokerTests}=await import('./inspect-private-broker-tests.mjs');
+    const privateSql=fs.readFileSync(path.resolve('migrations/20261228_01_lk_private_broker_tests.sql'),'utf8');
+    assert.equal((await inspectPrivateBrokerTests(testPool)).satisfied,false);
+    for(let i=0;i<2;i++){await testPool.request().batch(privateSql);}
+    assert.equal((await inspectPrivateBrokerTests(testPool)).satisfied,true);
+    assert.equal((await testPool.request().query('SELECT COUNT(*) AS n FROM dbo.lk_private_broker_tests')).recordset[0].n,0);
+    await testPool.request().batch('ALTER TABLE dbo.lk_private_broker_tests NOCHECK CONSTRAINT CK_lk_private_roles');
+    assert.equal((await inspectPrivateBrokerTests(testPool)).satisfied,false);
+    await testPool.request().batch('ALTER TABLE dbo.lk_private_broker_tests WITH CHECK CHECK CONSTRAINT CK_lk_private_roles');
+    console.log('PRIVATE_BROKER_MIGRATION=PASS double_apply empty role_constraint');
     const viewingSql=fs.readFileSync(path.resolve('migrations/20261028_02_property_viewings.sql'),'utf8');
     await testPool.request().batch(viewingSql);
     await testPool.request().batch(viewingSql);
