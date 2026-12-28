@@ -27,3 +27,9 @@
 .lk-flow .lk-status:empty,.lk-flow .lk-status:not(:empty):has(+ .lk-body h2){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
 @media(prefers-reduced-motion:reduce){.lk-flow *{scroll-behavior:auto}}
 .lk-flow .lk-draft{display:block;text-align:center;padding:12px 14px;border-radius:10px;font-weight:700;margin:16px 0;text-decoration:underline}
+.lk-commission{border-top:1px solid #d7e3e8;margin-top:20px;padding-top:6px}
+.lk-commission h3{font-size:1.15rem}
+.lk-commission .lk-evidence{border-left:3px solid var(--accent);background:#f4f7fa;padding:12px 15px;font-size:.9rem}
+.lk-commission .lk-evidence p{margin:.45rem 0}
+.lk-commission details ol{list-style:decimal;padding-left:1.5rem;font-size:.95rem}
+.lk-commission details li{margin-bottom:8px}

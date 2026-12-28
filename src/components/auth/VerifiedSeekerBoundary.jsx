@@ -68,7 +68,6 @@ export const VerifiedSeekerBoundary = ({ redirectOnly = false }) => {
         <p>You can browse available rentals. We could not verify access to personal enquiries for this account.</p>
         <nav aria-label="Browse rentals" className="flex flex-wrap gap-5 text-blue-700 underline">
           <a href="https://quixo.homes/lk/search/">Browse Sri Lanka</a>
-          <a href="https://quixo.homes/bn/search/">Browse Brunei</a>
         </nav>
         {membership && <Link className="inline-block text-blue-700 underline" to={getDefaultLandingPath({user,membership})}>Return to workspace</Link>}
       </main>

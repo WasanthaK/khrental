@@ -50,6 +50,33 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
     assert.equal(result.copyAccepted,route==='notary');
   }
   assert.equal((await desk('saman')).profile.status,'pending');
+  const fee=(route,kind,task,stars=null)=>({...act(route,view.version,'fee'),kind,task,stars});
+  const advance=async(who,task,stars=null,route='simple')=>{
+    view=(await desk(who,fee(route,'group',task,stars))).privateTest;
+    return view.routes[route].group.commissions.group;
+  };
+  await desk('ravi',fee('simple','group','transfer'),404);
+  await desk('saman',fee('simple','group','credit'),404);
+  const stale=fee('simple','group','transfer');
+  assert.equal((await advance('maya','transfer')).stage,'checking');
+  await desk('maya',stale,409);
+  await desk('maya',fee('simple','group','credit'),404);
+  assert.equal((await advance('saman','credit')).stage,'rating');
+  assert.equal((await advance('maya','rateBroker',4)).scores,null);
+  assert.equal((await desk('saman')).privateTest.routes.simple.group.commissions.group.scores,null);
+  assert.deepEqual((await advance('saman','rateOwner',5)).scores,{owner:5,broker:4});
+  await desk('saman',fee('simple','group','rateOwner',1),404);
+  for (const [who,task,stage] of [['maya','late','overdue'],['saman','claim','claim'],['maya','challenge','finding'],
+    ['maya','appeal','unpaid'],['maya','deposit','checking'],['saman','credit','rating']]) {
+    const current=await advance(who,task,null,'notary');
+    assert.equal(current.stage,stage);
+    assert.equal(current.paused,['unpaid','checking'].includes(stage));
+  }
+  await advance('saman','rateOwner',3,'notary');
+  assert.equal((await advance('maya','rateBroker',5,'notary')).dispute,'resolved');
+  assert.equal((await desk('ravi')).privateTest.routes.notary.group.commissions,undefined);
+  await screens('commission');
+  console.log('PRIVATE_FEE_SQL=PASS receipt_match two_way_blind_rating same_session_replay_denied appeal settlement private_only');
   const id=users.saman.id;
   assert.equal((await one('SELECT COUNT(*) AS n FROM dbo.lk_broker_reviews WHERE broker_id=@id',{id})).n,0);
   await q("UPDATE dbo.app_users SET status='inactive' WHERE id=@id",{id:users.ravi.id});
@@ -100,6 +127,7 @@ export async function privateScreens(open,wait,click,errors) {
   await wait(renter,'The corrected paper copy was accepted.');
   await click(renter,'Back to my group');
   await wait(renter,'Agree and invite Saman');
+  assert.equal(new URL(renter.url()).hash,'#practice-group-notary-journey');
   await renter.select('[data-private-practice] select','simple');
   await wait(renter,'Arrange a visit');
   for (const page of [owner,broker,renter]) {
@@ -107,4 +135,40 @@ export async function privateScreens(open,wait,click,errors) {
   }
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_BROKER_BROWSER=PASS independent_contexts owner_invite broker_accept private_advert renter_enquiry renter_waits playback_separate mobile');
+}
+
+export async function commissionScreens(open,wait,click,errors) {
+  const owner=await open('maya',320);
+  await wait(owner,'Fee settled');
+  await click(owner,'Watch a separate example');
+  await wait(owner,'Payment example');
+  assert.equal(new URL(owner.url()).hash,'#practice-example-simple-journey');
+  const select=async(label,value,hash)=>{
+    await owner.select(label,value);
+    await owner.waitForFunction(dest=>window.location.hash===dest,{},hash);
+  };
+  const run=async steps=>{
+    for(let i=1;i<=steps;i++){
+      await owner.waitForSelector('[data-fee-stage] button.lk-primary:enabled');
+      await owner.click('[data-fee-stage] button.lk-primary');
+      await wait(owner,'Fee history ('+i+')');
+    }
+    await wait(owner,'Fee settled');
+    assert.equal(await owner.$eval('[data-fee-stage]',el=>el.scrollWidth<=el.clientWidth+1),true);
+  };
+  await run(4);
+  await select('[data-private-practice] select','notary','#practice-example-notary-journey');
+  await wait(owner,'The corrected paper copy was accepted.');
+  await select('[data-fee-stage] select','unpaid','#practice-example-notary-unpaid');
+  await run(10);
+  await wait(owner,'Complaint resolved');
+  const broker=await open('saman',1120);
+  await wait(broker,'Fee settled');
+  await click(broker,'Watch a separate example');
+  await wait(broker,'Fee history (4)');
+  const renter=await open('ravi',390);
+  await wait(renter,'Both confirmed key handover');
+  assert.equal(await renter.$('[data-fee-stage]'),null);
+  assert.deepEqual(errors,[]);
+  console.log('PRIVATE_FEE_BROWSER=PASS mobile desktop role_isolation example_group_route_switches both_fee_paths');
 }
