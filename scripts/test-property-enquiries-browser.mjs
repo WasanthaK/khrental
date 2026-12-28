@@ -244,15 +244,48 @@ try {
   await fs.mkdir(uxOutput,{recursive:true});
   await page.click('nav[aria-label="Your rental search"] a[href="/seeker?purpose=rental"]');
   await page.waitForSelector('#browse-rentals');
-  const verifyAccount=async()=>{
-    assert.match(await page.$eval('.seeker-header .seeker-account',el=>el.innerText),/Signed in as Ravi\s+ravi@example\.invalid/);
+  const toggle='.seeker-account-toggle',panel='.seeker-account-panel',showEmail=panel+' input[type=checkbox]';
+  const verifyAccount=async(emailVisible=false)=>{
+    assert.equal(await page.$eval(toggle,el=>el.getAttribute('aria-expanded')),'false');
+    assert.equal(await page.$eval(toggle+' strong',el=>el.innerText),'Ravi');
+    assert.equal(await page.$eval(toggle,el=>el.innerText.includes('ravi@example.invalid')),emailVisible);
     assert.ok(await page.$eval('.seeker-header',el=>el.scrollWidth<=el.clientWidth));
+    assert.equal(await page.$(panel),null,'A closed menu removes account details and controls');
+  };
+  const openAccount=async()=>{
+    await page.focus(toggle);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(panel,{visible:true});
+    assert.ok(await page.$eval(toggle,el=>el.getAttribute('aria-expanded')==='true'&&
+      document.getElementById(el.getAttribute('aria-controls'))?.matches('.seeker-account-panel')));
+    assert.equal(await page.$eval(panel+' .seeker-email',el=>el.innerText),'ravi@example.invalid');
+    assert.match(await page.$eval(panel,el=>el.innerText),/My profile[\s\S]+Signed in[\s\S]+Account settings/);
+    assert.ok(await page.$eval(panel,el=>{
+      const {left,right}=el.getBoundingClientRect();
+      return left>=0&&right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1;
+    }),'Account panel fits the screen');
   };
   await verifyAccount();
-  for(const width of [320,768,1024,1280]){
+  for(const width of [320,390,768,1024,1280]){
     await page.setViewport({width,height:900});
     await verifyAccount();
+    await openAccount();
+    if([320,390,1280].includes(width)){
+      await page.screenshot({path:path.join(uxOutput,'seeker-profile-'+width+'.png')});
+    }
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$eval(showEmail,el=>el===document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval(toggle,el=>el===document.activeElement));
+    await verifyAccount();
   }
+  await openAccount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.ok(await page.$eval('.seeker-signout',el=>el===document.activeElement));
+  await page.keyboard.press('Tab');
+  await verifyAccount();
+  await page.click(toggle);await page.click('h1');await verifyAccount();
   assert.equal(await page.$eval('a[href="https://quixo.homes/lk/search/"]',e=>e.textContent),'Browse Sri Lanka');
   assert.equal(await page.$('a[href*="/bn/"]'),null);
   assert.doesNotMatch(await page.$eval('body',e=>e.innerText),/Brunei/i);
@@ -261,11 +294,18 @@ try {
   await page.setViewport({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Overview fits mobile');
   await page.screenshot({path:path.join(uxOutput,'seeker-overview-mobile.png'),fullPage:true});
+  await page.click(toggle);
+  await page.click(showEmail);
+  await page.keyboard.press('Escape');
+  await verifyAccount(true);
   await page.click('nav[aria-label="Your rental search"] a[href="/enquire"]');
   await page.waitForSelector('.seeker-empty');
   assert.equal(await page.$eval('.seeker-empty a',e=>e.getAttribute('href')),'/seeker?purpose=rental#browse-rentals');
   assert.equal(await page.$('.seeker-pagination'),null,'An empty first page has no paging controls');
+  await verifyAccount(true);
+  await openAccount();await page.click(showEmail);await page.click(toggle);
   await verifyAccount();
+  console.log('SEEKER_PROFILE=PASS keyboard focus_return outside_click mobile email_preference navigation');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Empty inbox fits mobile');
   await page.screenshot({path:path.join(uxOutput,'seeker-empty-enquiries-mobile.png'),fullPage:true});
   await page.click('nav[aria-label="Your rental search"] a[href="/rental-journey"]');
@@ -404,7 +444,7 @@ try {
   await ownerPage.bringToFront();
   await ownerPage.screenshot({path:path.join(output,'owner-inbox.png'),fullPage:true});
   await page.bringToFront();
-  await page.click('::-p-text(Sign out)');
+  await page.click(toggle);await page.click('.seeker-signout');
   await page.waitForSelector('a[href^="/login?listingId="]');
   assert.equal(await page.$('.seeker-account'),null);
   assert.ok(!(await page.$eval('body',e=>e.innerText)).includes('Please suggest a convenient time.'));
@@ -435,7 +475,7 @@ try {
 
   // A new prospect crosses an email/browser boundary. Only the validated
   // public listing pointer survives; the verification token is scrubbed.
-  await page.click('::-p-text(Sign out)');await page.waitForSelector('a[href^="/login?listingId="]');
+  await page.click(toggle);await page.click('.seeker-signout');await page.waitForSelector('a[href^="/login?listingId="]');
   await page.click('a[href^="/login?listingId="]');
   await page.waitForSelector('a[href^="/seeker-sign-up?listingId="]');
   await page.click('a[href^="/seeker-sign-up?listingId="]');
