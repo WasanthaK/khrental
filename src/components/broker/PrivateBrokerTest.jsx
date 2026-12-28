@@ -3,6 +3,8 @@ import {useEffect,useState} from 'react';
 import {actions,choose,people} from './lettingText.js';
 
 const t=label=>choose(label,document.documentElement.lang.startsWith('si'));
+const money=rent=>t('Rs. |රු. ')+rent.toLocaleString('en-US');
+const perMonth=rent=>t(`Rs. ${rent.toLocaleString('en-US')} a month|මසකට රු. ${rent.toLocaleString('en-US')}`);
 const task=key=>t({
   enquire:'Ask Saman for a viewing|නිවස බැලීමට සමන්ගෙන් වෙලාවක් ඉල්ලන්න',
   prepareAdvert:'Prepare the agreed advert · Rs. 50,000|එකඟ වූ දැන්වීම සකසන්න · රු. 50,000',
@@ -11,6 +13,32 @@ const task=key=>t({
   checkDeposit:'Confirm the Rs. 100,000 deposit|රු. 100,000ක තැන්පතුව තහවුරු කරන්න',
   checkRent:'Confirm the first Rs. 48,000 rent|පළමු මාසයේ රු. 48,000ක කුලිය තහවුරු කරන්න'
 }[key]||actions[key]);
+
+function rentMessage(action,waiting,revised) {
+  if (action==='relay') {
+    return waiting?t('Saman needs to pass Ravi’s request to Maya.|සමන් රවිගේ ඉල්ලීම මායාට යැවිය යුතුයි.'):task(action);
+  }
+  if (action==='issue') {
+    if (waiting) {return t('Maya needs to send the offer to Ravi.|මායා රවිට යෝජනාව යැවිය යුතුයි.');}
+    if (revised) {return t('Review the new monthly rent before sending.|යැවීමට පෙර නව මාසික කුලිය බලන්න.');}
+  }
+  if (action==='acceptOffer'&&waiting) {
+    return t('Ravi needs to review the offer before reserving the home.|නිවස වෙන් කිරීමට පෙර රවි යෝජනාව පරීක්ෂා කළ යුතුයි.');
+  }
+  return task(action);
+}
+
+function practiceButton(action,flow) {
+  if (action==='issue') {
+    const amount=perMonth(flow.requestedRent??flow.rent);
+    return t(`Send Ravi an offer of ${amount}|${amount}ක යෝජනාව රවිට යවන්න`);
+  }
+  if (action==='acceptOffer') {
+    const amount=perMonth(flow.rent);
+    return t(`Accept ${amount} and reserve|${amount} බැගින් ගෙවීමට එකඟ වී වෙන් කරන්න`);
+  }
+  return action==='enquire'?t('Send practice enquiry|ආදර්ශ විමසීම යවන්න'):t('Do my practice step|මගේ පුහුණු පියවර කරන්න');
+}
 
 export default function PrivateBrokerTest({test,busy,load}) {
   // A fragment selects the view, never the signed-in person or their permissions.
@@ -34,6 +62,9 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const reading=anchor===link;
   const flow=test.routes?.[route][example?'example':'group'];
   const next=flow?.next;
+  const revising=next?.action==='issue'&&flow.history.at(-1)?.action==='relay';
+  const comparing=revising||next?.action==='relay';
+  const missingRent=comparing&&!(Number.isSafeInteger(flow.requestedRent)&&flow.requestedRent>0);
   const waiting=!example&&next&&next.actor!==test.role;
   const commission=flow?.commissions?.[kind];
   const mine=next?.actor===test.role;
@@ -54,7 +85,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <option value="notary">{t('External notary|බාහිර නොතාරිස්')}</option>
           </select>
         </label>
-        <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')} · {t('Monthly rent|මාසික කුලිය')} Rs. {flow.rent.toLocaleString('en-US')}</p>
+        <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')}{!comparing&&<> · {t('Monthly rent|මාසික කුලිය')} {money(flow.rent)}</>}</p>
         {flow.advertOpen&&!reading&&<a className="lk-draft" href={link}>{t('Open Saman’s private advert|සමන්ගේ පෞද්ගලික දැන්වීම බලන්න')}</a>}
         {reading&&flow.advertOpen&&<article className="lk-form" aria-label={t('Private advert|පෞද්ගලික දැන්වීම')}>
           <h3>{t('Saman · Colombo house for rent|සමන් · කොළඹ නිවසක් කුලියට')}</h3>
@@ -67,10 +98,14 @@ export default function PrivateBrokerTest({test,busy,load}) {
           <p className="lk-role">{example?t('Automated example|ස්වයංක්‍රීය උදාහරණය'):t('Your group|ඔබේ කණ්ඩායම')} · {flow.history.length} / {flow.total}</p>
           {next?<>
             <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|රැඳී සිටින්නේ')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
-            <p className="lk-next">{waiting&&next.action==='relay'
-              ?t('Saman needs to send Ravi’s request for Rs. 48,000 a month to Maya.|මාසික කුලිය රු. 48,000ක් කරන ලෙස රවි කළ ඉල්ලීම සමන් මායාට යැවිය යුතුයි.')
-              :task(next.action)}</p>
-            {waiting&&<p className="lk-wait">{t('You don’t need to do anything right now.|දැනට ඔබට කිසිවක් කිරීමට අවශ්‍ය නැහැ.')}</p>}
+            {missingRent?<p className="lk-warning">{t('Refresh progress to see Ravi’s requested rent.|රවි ඉල්ලූ කුලිය බැලීමට ප්‍රගතිය නැවත බලන්න.')}</p>:<>
+              <p className="lk-next">{rentMessage(next.action,waiting,revising)}</p>
+              {comparing&&<dl className="lk-rent-comparison">
+                <dt>{t('Previous monthly offer|කලින් යෝජනා කළ මාසික කුලිය')}</dt><dd>{money(flow.rent)}</dd>
+                <dt>{t('Ravi’s requested rent|රවි ඉල්ලූ මාසික කුලිය')}</dt><dd>{money(flow.requestedRent)}</dd>
+              </dl>}
+              {waiting&&<p className="lk-wait">{t('You don’t need to do anything right now.|දැනට ඔබට කිසිවක් කිරීමට අවශ්‍ය නැහැ.')}</p>}
+            </>}
           </>:<>
             <h3>{t('Both confirmed key handover|දෙදෙනාම යතුරු භාරදීම තහවුරු කළා')}</h3>
             <p>{t('Two practice signatures. Deposit of Rs. 100,000 and first rent of Rs. 48,000 checked separately.|ආදර්ශ අත්සන් දෙකයි. රු. 100,000ක තැන්පතුව සහ රු. 48,000ක පළමු මාසයේ කුලිය වෙන වෙනම බැලුවා.')}</p>
@@ -82,7 +117,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
           send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars})}/>}
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with Ravi’s enquiry|රවිගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
-          {!example&&mine&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{next.action==='enquire'?t('Send practice enquiry|ආදර්ශ විමසීම යවන්න'):t('Do my practice step|මගේ පුහුණු පියවර කරන්න')}</button>}
+          {!example&&mine&&!missingRent&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{practiceButton(next.action,flow)}</button>}
           {example&&next&&(next.action!=='enquire'||reading)&&<>
             <button className="lk-primary" disabled={busy} onClick={()=>send('step')}>{t('Play one step|එක් පියවරක් බලන්න')}</button>
             <button disabled={busy} onClick={()=>send('finish')}>{t('Run all remaining example steps|ඉතිරි ආදර්ශ පියවර සියල්ල බලන්න')}</button>
@@ -91,7 +126,9 @@ export default function PrivateBrokerTest({test,busy,load}) {
         </div>
         {flow.history.length>0&&<details>
           <summary>{t('Review completed steps|කළ පියවර බලන්න')}</summary>
-          <ol>{flow.history.map((event,i)=><li key={i}>{t(people[event.actor])} · {task(event.action)} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
+          <ol>{flow.history.map((event,i)=><li key={i}>{t(people[event.actor])} · {event.action==='issue'&&event.rent
+            ?t(`Offered Ravi ${perMonth(event.rent)}|රවිට ${perMonth(event.rent)}ක කුලියක් යෝජනා කළා`)
+            :task(event.action)} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
         </details>}
         <p>{t('Access ends|අවසරය අවසන් වන දිනය')} {new Date(test.expiresAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'})} · Sri Lanka</p>
       </>}

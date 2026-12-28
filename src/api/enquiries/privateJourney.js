@@ -46,7 +46,10 @@ function replay(route,track,example,role) {
       guard(state.rent===50000&&state.phase==='permission',409);
       state=runLetting(state,'owner',{action:'approveAdvert',revision:state.revision,data:{}},now).state;
     }
-    history.push({actor,action,automated:example||actor==='reviewer'});
+    const event={actor,action,automated:example||actor==='reviewer'};
+    // An earlier offer keeps its own rent when a later offer replaces it.
+    if (action==='issue') {event.rent=state.rent;}
+    history.push(event);
   }
   const [actor,action]=steps[count]||[];
   const done=count===steps.length;
@@ -58,6 +61,7 @@ function replay(route,track,example,role) {
   const fee=done?state.fees[0].fee:null;
   const commissions=done&&!(example&&!withLink)?feeView(track,route,example,role,fee):undefined;
   return {commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+    requestedRent:state.requested??null,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};
 }

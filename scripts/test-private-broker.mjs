@@ -40,7 +40,17 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   assert.equal(view.routes.simple.group.history.length,5);
   for (const route of ['simple','notary']) {
     for (let i=0;view.routes[route].group.next&&i<30;i++) {
-      const who=people[view.routes[route].group.next.actor];
+      const {next,history,rent,requestedRent}=view.routes[route].group;
+      if (next.action==='issue'&&history.at(-1).action==='relay') {
+        assert.equal(rent,50000);
+        assert.equal(requestedRent,48000);
+        await screens('revised-'+route);
+        view=(await desk('ravi')).privateTest;
+        assert.equal(view.routes[route].group.rent,48000);
+        assert.equal(view.routes[route].group.next.action,'acceptOffer');
+        continue;
+      }
+      const who=people[next.actor];
       view=(await desk(who,act(route,view.version))).privateTest;
     }
     const result=view.routes[route].group;
@@ -157,6 +167,30 @@ export async function privateScreens(open,wait,click,errors) {
   }
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_BROKER_BROWSER=PASS independent_contexts owner_invite broker_accept private_advert renter_enquiry renter_waits playback_separate mobile');
+}
+
+export async function revisedOfferScreens(route,open,wait,click,errors) {
+  const participant=async(who,width)=>{
+    const page=await open(who,width);
+    const select='[data-private-practice] select';
+    await page.waitForSelector(select);
+    if(route==='notary') {await page.select(select,route);}
+    return page;
+  };
+  const owner=await participant('maya',route==='simple'?320:1280);
+  const send='Send Ravi an offer of Rs. 48,000 a month';
+  await wait(owner,send);
+  assert.deepEqual(await owner.$$eval('.lk-rent-comparison > *',els=>els.map(e=>e.innerText)),
+    ['Previous monthly offer','Rs. 50,000','Ravi’s requested rent','Rs. 48,000']);
+  assert.ok(await owner.$eval('[data-private-practice]',el=>el.scrollWidth<=el.clientWidth+1));
+  await click(owner,send);
+  await wait(owner,'Waiting for Ravi');
+  assert.equal(await owner.$('.lk-rent-comparison'),null);
+  assert.equal(await owner.$('[data-private-practice] .lk-primary'),null);
+  const renter=await participant('ravi',390);
+  await wait(renter,'Accept Rs. 48,000 a month and reserve');
+  assert.deepEqual(errors,[]);
+  console.log('PRIVATE_REVISED_OFFER_BROWSER=PASS '+route+' preview owner_send renter_receives');
 }
 
 export async function commissionScreens(open,wait,click,errors) {

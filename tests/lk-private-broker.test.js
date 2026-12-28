@@ -4,6 +4,40 @@ import {practiceView,emptyPractice,advancePractice} from '../src/api/enquiries/p
 import {decision} from '../src/api/enquiries/brokerReview.js';
 
 for (const route of ['simple','notary']) {
+  test('Private '+route+' shows the requested rent separately until the owner issues the new offer',()=>{
+    const p=emptyPractice();
+    let version=1;
+    const view=role=>practiceView(p,role)[route].group;
+    const act=(role,extra={})=>{
+      advancePractice(p,{action:'privateTest',route,mode:'act',version,...extra},role,version);
+      version++;
+    };
+    for (const role of ['owner','broker','broker','broker','renter','broker','broker','renter','broker']) {act(role);}
+    assert.equal(view('owner').next.action,'issue');
+    assert.equal(view('owner').rent,50000);
+    assert.equal(view('owner').requestedRent,null);
+    act('owner');act('renter');
+    assert.equal(view('broker').requestedRent,48000);
+    act('broker');
+    for (const role of ['owner','broker','renter']) {
+      const current=view(role);
+      assert.equal(current.next.actor,'owner');
+      assert.equal(current.rent,50000);
+      assert.equal(current.requestedRent,48000);
+    }
+    assert.throws(()=>act('broker'));
+    assert.throws(()=>act('owner',{rent:51000}));
+    assert.throws(()=>act('owner',{version:version-1}));
+    act('owner');
+    const issued=view('renter');
+    assert.equal(issued.next.action,'acceptOffer');
+    assert.equal(issued.rent,48000);
+    assert.equal(issued.requestedRent,null);
+    assert.deepEqual(issued.history.filter(step=>step.action==='issue').map(step=>step.rent),[50000,48000]);
+    assert.equal(practiceView(p,'owner')[route].example.history.length,0);
+    assert.equal(p[route==='simple'?'notary':'simple'],0);
+  });
+
   test('Private '+route+' practice keeps the example separate and checks each handover condition',()=>{
     const p=emptyPractice();
     const command={action:'privateTest',route,mode:'act',version:1};
