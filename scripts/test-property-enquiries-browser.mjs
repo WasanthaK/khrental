@@ -34,7 +34,7 @@ const fixtureAuth=`import {useEffect,useState} from 'react';
   let signedIn=!!localStorage.getItem('khrental.local.session');const listeners=new Set();
   export const getSession=async()=>({data:{session:window.ownerFixtureSession|| (signedIn?{access_token:'synthetic-proof-token',user:{id:'synthetic-auth'}}:null)}});
   export const useAuth=()=>{const [,render]=useState(0);useEffect(()=>{const f=()=>render(x=>x+1);listeners.add(f);return()=>listeners.delete(f);},[]);
-    return {user:signedIn?{id:'synthetic-auth'}:null,isAuthenticated:signedIn,loading:false,activeTenantId:'synthetic-workspace',
+    return {user:signedIn?{id:'synthetic-auth',name:'Ravi',email:'ravi@example.invalid'}:null,isAuthenticated:signedIn,loading:false,activeTenantId:'synthetic-workspace',
       login:async()=>{await fetch('/fixture/login',{method:'POST'});signedIn=true;localStorage.setItem('khrental.local.session',JSON.stringify({access_token:'synthetic-proof-token',user:{id:'synthetic-auth'}}));listeners.forEach(f=>f());return {data:{user:{id:'synthetic-auth'}}};},
       logout:async()=>{localStorage.removeItem('khrental.local.session');signedIn=false;listeners.forEach(f=>f());},setDevBypass:()=>{}};};`;
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';
@@ -198,6 +198,7 @@ try {
   await page.setViewport({width:1280,height:900});
   await page.goto(origin+'/enquire?listingId='+listingId+'&country=LK',{waitUntil:'networkidle0'});
   console.log('BROWSER_STAGE=anonymous_listing');
+  assert.equal(await page.$('.seeker-account'),null);
   await page.waitForSelector('a[href^="/login?listingId="]');
   await page.click('a[href^="/login?listingId="]');
   await page.waitForSelector('#email-address');
@@ -243,6 +244,15 @@ try {
   await fs.mkdir(uxOutput,{recursive:true});
   await page.click('nav[aria-label="Your rental search"] a[href="/seeker?purpose=rental"]');
   await page.waitForSelector('#browse-rentals');
+  const verifyAccount=async()=>{
+    assert.match(await page.$eval('.seeker-header .seeker-account',el=>el.innerText),/Signed in as Ravi\s+ravi@example\.invalid/);
+    assert.ok(await page.$eval('.seeker-header',el=>el.scrollWidth<=el.clientWidth));
+  };
+  await verifyAccount();
+  for(const width of [320,768,1024,1280]){
+    await page.setViewport({width,height:900});
+    await verifyAccount();
+  }
   assert.equal(await page.$eval('a[href="https://quixo.homes/lk/search/"]',e=>e.textContent),'Browse Sri Lanka');
   assert.equal(await page.$('a[href*="/bn/"]'),null);
   assert.doesNotMatch(await page.$eval('body',e=>e.innerText),/Brunei/i);
@@ -255,6 +265,7 @@ try {
   await page.waitForSelector('.seeker-empty');
   assert.equal(await page.$eval('.seeker-empty a',e=>e.getAttribute('href')),'/seeker?purpose=rental#browse-rentals');
   assert.equal(await page.$('.seeker-pagination'),null,'An empty first page has no paging controls');
+  await verifyAccount();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Empty inbox fits mobile');
   await page.screenshot({path:path.join(uxOutput,'seeker-empty-enquiries-mobile.png'),fullPage:true});
   await page.click('nav[aria-label="Your rental search"] a[href="/rental-journey"]');
@@ -266,6 +277,7 @@ try {
   await page.setViewport({width:1280,height:900});
   await page.screenshot({path:path.join(uxOutput,'seeker-empty-offers-desktop.png'),fullPage:true});
   await page.setViewport({width:390,height:844});
+  await verifyAccount();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Offers fit mobile');
   await page.screenshot({path:path.join(uxOutput,'seeker-empty-offers-mobile.png'),fullPage:true});
   await page.setViewport({width:1280,height:900});
@@ -394,6 +406,7 @@ try {
   await page.bringToFront();
   await page.click('::-p-text(Sign out)');
   await page.waitForSelector('a[href^="/login?listingId="]');
+  assert.equal(await page.$('.seeker-account'),null);
   assert.ok(!(await page.$eval('body',e=>e.innerText)).includes('Please suggest a convenient time.'));
   assert.equal(await page.$('textarea'),null);
   await page.click('a[href^="/login?listingId="]');await page.waitForSelector('#email-address');
