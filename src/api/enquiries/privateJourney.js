@@ -1,3 +1,4 @@
+import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
 import {newLetting,runLetting} from './brokerJourney.js';
 import {exact,guard} from './coordination.js';
 
@@ -25,7 +26,7 @@ function scenario(route,withLink) {
 export const emptyPractice=()=>({simple:0,notary:0,examples:{simple:0,notary:0}});
 // Older runs have no enquiry step. Never shift an existing turn or invent a past enquiry.
 const examples=(progress,route)=>progress.linkExamples?.[route]===undefined?progress.examples:progress.linkExamples;
-function replay(route,track,example) {
+function replay(route,track,example,role) {
   const count=track[route];
   const withLink=count===0||track.adverts?.[route]===true;
   const steps=scenario(route,withLink);
@@ -54,18 +55,29 @@ function replay(route,track,example) {
       state.receipts.length===2&&state.proof?.length===2&&state.fees[0]?.status==='due'&&
       (route==='simple'||state.copyAccepted),409);
   }
-  return {advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  const fee=done?state.fees[0].fee:null;
+  const commissions=done&&!(example&&!withLink)?feeView(track,route,example,role,fee):undefined;
+  return {commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
-    receipts:state.receipts,confirmed:state.confirmed,commissionDue:state.fees[0]?.status==='due'};
+    receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};
 }
 
-export function practiceView(progress) {
+export function practiceView(progress,role) {
   return Object.fromEntries(routes.map(route=>[route,{
-    group:replay(route,progress,false),example:replay(route,examples(progress,route),true)
+    group:replay(route,progress,false,role),example:replay(route,examples(progress,route),true,role)
   }]));
 }
 
 export function advancePractice(progress,body,role,version) {
+  if (body?.mode==='fee') {
+    commissionCommand(body,role,version);
+    const demo=body.kind!=='group';
+    const track=demo?examples(progress,body.route):progress;
+    const result=replay(body.route,track,demo);
+    guard(!result.next&&result.fee===50000&&(!demo||!result.legacy),409);
+    track.fees=advanceFee(track,body.route,body,role,result.fee);
+    return;
+  }
   exact(body,['action','route','mode','version']);
   const {route,mode}=body;
   guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish','withLink'].includes(mode),400);
@@ -74,7 +86,7 @@ export function advancePractice(progress,body,role,version) {
   const track=example?examples(progress,route):progress;
   const {next,total,legacy}=replay(route,track,example);
   if (mode==='withLink') {
-    guard(!next&&legacy&&track===progress.examples,409);
+    guard(!next&&legacy&&track===progress.examples&&!track.fees?.[route],409);
     progress.linkExamples??={};
     progress.linkExamples[route]=0;
     return;

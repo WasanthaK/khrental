@@ -244,7 +244,8 @@ try {
   await page.click('nav[aria-label="Your rental search"] a[href="/seeker?purpose=rental"]');
   await page.waitForSelector('#browse-rentals');
   assert.equal(await page.$eval('a[href="https://quixo.homes/lk/search/"]',e=>e.textContent),'Browse Sri Lanka');
-  assert.equal(await page.$eval('a[href="https://quixo.homes/bn/search/"]',e=>e.textContent),'Browse Brunei');
+  assert.equal(await page.$('a[href*="/bn/"]'),null);
+  assert.doesNotMatch(await page.$eval('body',e=>e.innerText),/Brunei/i);
   assert.doesNotMatch(await page.$eval('body',e=>e.innerText),/not currently linked|No properties, leases|subscription billing/);
   await page.screenshot({path:path.join(uxOutput,'seeker-overview-desktop.png'),fullPage:true});
   await page.setViewport({width:390,height:844});

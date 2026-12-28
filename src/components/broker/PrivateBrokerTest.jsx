@@ -1,3 +1,4 @@
+import PrivateCommission from './PrivateCommission.jsx';
 import {useEffect,useState} from 'react';
 import {actions,choose,people} from './lettingText.js';
 
@@ -14,14 +15,17 @@ const task=key=>t({
 export default function PrivateBrokerTest({test,busy,load}) {
   // A fragment selects the view, never the signed-in person or their permissions.
   const [anchor,open]=useState(()=>window.location.hash);
-  const initial=/^#practice-(group|example)-(simple|notary)$/.exec(anchor);
-  const [route,setRoute]=useState(()=>initial?.[2]||'simple'),[example,show]=useState(()=>initial?.[1]==='example');
+  const selected=/^#practice-(group|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
+  const route=selected?.[2]||'simple',example=selected?.[1]==='example';
+  const kind=example?(selected?.[3]==='unpaid'?'unpaid':'paid'):'group';
+  const navigate=(toExample,toRoute,panel='journey')=>{
+    window.location.hash='practice-'+(toExample?'example':'group')+'-'+toRoute+'-'+panel;
+  };
   useEffect(()=>{
     const follow=()=>{
       const hash=window.location.hash;
       open(hash);
-      const match=/^#practice-(group|example)-(simple|notary)$/.exec(hash);
-      if (match) {setRoute(match[2]);show(match[1]==='example');load();}
+      if (/^#practice-(group|example)-(simple|notary)$/.test(hash)) {load();}
     };
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
@@ -30,16 +34,17 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const reading=anchor===link;
   const flow=test.routes?.[route][example?'example':'group'];
   const next=flow?.next;
+  const commission=flow?.commissions?.[kind];
   const mine=next?.actor===test.role;
   const send=mode=>load({action:'privateTest',mode,version:test.version,route});
-  return <section className="lk-flow" data-role={next?.actor||test.role||'broker'} data-private-practice>
+  return <section className="lk-flow" data-role={next?.actor||commission?.actor||test.role||'broker'} data-private-practice>
     <div className="lk-body">
       <h2>{t('Private rental test|පෞද්ගලික කුලී පරීක්ෂණය')}</h2>
       <p>{t('Practice only. Nothing is published, signed, sent or charged.|පුහුණුවට පමණි. කිසිවක් පළ කිරීම, අත්සන් කිරීම, යැවීම හෝ මුදල් අය කිරීම සිදු නොවේ.')}</p>
       {test.pending?<p className="lk-role">{t('Saman, wait for the test operator to approve your private group.|සමන්, පරීක්ෂණ නිලධාරියා කණ්ඩායම අනුමත කරන තෙක් රැඳී සිටින්න.')} <code>{test.reference}</code></p>:<>
         <p>{t('Saman approved for practice only|සමන්ට පුහුණුව සඳහා පමණක් අවසර ඇත')} · {t('Signed in as|පිවිසී ඇත්තේ')} {t(people[test.role])}</p>
         <label>{t('Agreement|ගිවිසුම')}
-          <select disabled={busy} value={route} onChange={e=>setRoute(e.target.value)}>
+          <select disabled={busy} value={route} onChange={e=>navigate(example,e.target.value)}>
             <option value="simple">{t('Simple agreement|සරල ගිවිසුම')}</option>
             <option value="notary">{t('External notary|බාහිර නොතාරිස්')}</option>
           </select>
@@ -62,9 +67,11 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <h3>{t('Both confirmed key handover|දෙදෙනාම යතුරු භාරදීම තහවුරු කළා')}</h3>
             <p>{t('Two practice signatures. Deposit of Rs. 100,000 and first rent of Rs. 48,000 checked separately.|ආදර්ශ අත්සන් දෙකයි. රු. 100,000ක තැන්පතුව සහ රු. 48,000ක පළමු මාසයේ කුලිය වෙන වෙනම බැලුවා.')}</p>
             {flow.copyAccepted&&<p>{t('The corrected paper copy was accepted.|නිවැරදි කළ කඩදාසි පිටපත පිළිගත්තා.')}</p>}
-            <p>{t('Next in this example, Maya owes Saman the agreed Rs. 50,000 fee. No real payment is due.|උදාහරණයේදී මීළඟට මායා සමන්ට එකඟ වූ රු. 50,000 ගෙවිය යුතුයි. සැබෑ ගෙවීමක් නැහැ.')}</p>
           </>}
         </div>
+        {commission&&<PrivateCommission key={route+kind} view={commission} kind={kind} example={example} busy={busy}
+          chooseCase={choice=>navigate(true,route,choice)}
+          send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars})}/>}
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with Ravi’s enquiry|රවිගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
           {!example&&mine&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{next.action==='enquire'?t('Send practice enquiry|ආදර්ශ විමසීම යවන්න'):t('Do my practice step|මගේ පුහුණු පියවර කරන්න')}</button>}
@@ -72,7 +79,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <button className="lk-primary" disabled={busy} onClick={()=>send('step')}>{t('Play one step|එක් පියවරක් බලන්න')}</button>
             <button disabled={busy} onClick={()=>send('finish')}>{t('Run all remaining example steps|ඉතිරි ආදර්ශ පියවර සියල්ල බලන්න')}</button>
           </>}
-          <button disabled={busy} onClick={()=>show(!example)}>{example?t('Back to my group|මගේ කණ්ඩායමට යන්න'):t('Watch a separate example|වෙනම උදාහරණයක් බලන්න')}</button>
+          <button disabled={busy} onClick={()=>navigate(!example,route)}>{example?t('Back to my group|මගේ කණ්ඩායමට යන්න'):t('Watch a separate example|වෙනම උදාහරණයක් බලන්න')}</button>
         </div>
         {flow.history.length>0&&<details>
           <summary>{t('Review completed steps|කළ පියවර බලන්න')}</summary>

@@ -72,7 +72,9 @@ test('seeker UI remains standalone with no tenant APIs, billing operations or li
   assert.match(page, /isVerifiedTenantlessSeeker/);
   assert.match(page, /if \(!allowed\)/);
   assert.match(page, /Your next move starts here/);
-  assert.match(page, /Browse \{name\}/);
+  assert.match(page, /href="https:\/\/quixo\.homes\/lk\/search\/">Browse Sri Lanka/);
+  const boundary = readFileSync(new URL('../src/components/auth/VerifiedSeekerBoundary.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(page + boundary, /Brunei|\/bn\//i);
   assert.doesNotMatch(page, /not currently linked|subscription billing|No properties, leases/);
   assert.doesNotMatch(page, /fetch\(|requestMssqlApi|platformClient|localStorage|sessionStorage/);
   assert.doesNotMatch(page, /href="\/dashboard|href="\/rentee|\/api\/platform\/query|stripe/i);

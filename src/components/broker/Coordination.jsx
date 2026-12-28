@@ -164,15 +164,25 @@ export function Coordination({id,call}) {
 }
 
 export function BrokerDesk({call}) {
+  const [retryPractice,setRetryPractice]=useState(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async body=>{
     setBusy(true);warn('');
     try {setDesk(await call({path:'/broker-desk',...(body?{method:'POST',body}:{})}));}
-    catch (e) {setDesk(null);warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
+    catch (e) {
+      setRetryPractice(body?.action==='privateTest');
+      if (body?.action==='privateTest') {
+        setDesk(null);
+        warn(t('Your practice step could not be confirmed. Refresh to check the latest turn.|පුහුණු පියවර තහවුරු කළ නොහැක. නවතම වාරය නැවත බලන්න.'));
+      } else {setDesk(null);warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
+    }
     finally {setBusy(false);}
   },[call]);
   useEffect(()=>{if (enabled) {load();}},[load]);
   if (!enabled||(!desk&&!warning)) {return null;}
+  if (retryPractice&&!desk&&warning) {return <section className="lk-flow"><div className="lk-body">
+    <p role="alert">{warning}</p><button disabled={busy} onClick={()=>load()}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>
+  </div></section>;}
   if (desk?.privateTest) {return <PrivateBrokerTest test={desk.privateTest} busy={busy} load={load}/>;}
   const correction=desk?.profile?.status==='rejected';
   return <>

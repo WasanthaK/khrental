@@ -47,13 +47,10 @@ const SeekerHome = ({
     </section>
     <section id="browse-rentals" className="seeker-section" aria-labelledby="browse-heading">
       <div className="seeker-card"><h2>Have a property to rent?</h2><p>Use your existing account to add and manage your property.</p><Link className="seeker-button" to="/owner-start">List/manage my property</Link></div>
-      <div className="seeker-section-heading"><div><p className="seeker-kicker">Start exploring</p><h2 id="browse-heading">Where would you like to rent?</h2></div></div>
-      <div className="seeker-grid">
-        {[['Sri Lanka','LK','lk'],['Brunei','BN','bn']].map(([name,code,path])=><article key={code} className="seeker-card seeker-market">
-          <div><p className="seeker-kicker">{code}</p><h3>{name}</h3><p>Explore available homes and spaces.</p></div>
-          <a className="seeker-button" href={'https://quixo.homes/'+path+'/search/'}>Browse {name}</a>
-        </article>)}
-      </div>
+      <article className="seeker-card seeker-market">
+        <div><p className="seeker-kicker">Start exploring</p><h2 id="browse-heading">Rent in Sri Lanka</h2><p>Explore available homes and spaces.</p></div>
+        <a className="seeker-button" href="https://quixo.homes/lk/search/">Browse Sri Lanka</a>
+      </article>
     </section>
     {isPropertyEnquiriesEnabled() && <section className="seeker-section" aria-labelledby="keep-moving-heading">
       <h2 id="keep-moving-heading">Pick up where you left off</h2>
