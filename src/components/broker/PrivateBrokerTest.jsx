@@ -1,8 +1,9 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {actions,choose,people} from './lettingText.js';
 
 const t=label=>choose(label,document.documentElement.lang.startsWith('si'));
 const task=key=>t({
+  enquire:'Ask Saman for a viewing|නිවස බැලීමට සමන්ගෙන් වෙලාවක් ඉල්ලන්න',
   prepareAdvert:'Prepare the agreed advert · Rs. 50,000|එකඟ වූ දැන්වීම සකසන්න · රු. 50,000',
   counter:'Ask for Rs. 48,000 a month|මසකට රු. 48,000ක් ඉල්ලන්න',
   provideSlips:'Add the two sample bank slips|ආදර්ශ බැංකු රිසිට්පත් දෙක එක් කරන්න',
@@ -11,7 +12,22 @@ const task=key=>t({
 }[key]||actions[key]);
 
 export default function PrivateBrokerTest({test,busy,load}) {
-  const [route,setRoute]=useState('simple'),[example,show]=useState(false);
+  // A fragment selects the view, never the signed-in person or their permissions.
+  const [anchor,open]=useState(()=>window.location.hash);
+  const initial=/^#practice-(group|example)-(simple|notary)$/.exec(anchor);
+  const [route,setRoute]=useState(()=>initial?.[2]||'simple'),[example,show]=useState(()=>initial?.[1]==='example');
+  useEffect(()=>{
+    const follow=()=>{
+      const hash=window.location.hash;
+      open(hash);
+      const match=/^#practice-(group|example)-(simple|notary)$/.exec(hash);
+      if (match) {setRoute(match[2]);show(match[1]==='example');load();}
+    };
+    window.addEventListener('hashchange',follow);
+    return ()=>window.removeEventListener('hashchange',follow);
+  },[load]);
+  const link='#practice-'+(example?'example':'group')+'-'+route;
+  const reading=anchor===link;
   const flow=test.routes?.[route][example?'example':'group'];
   const next=flow?.next;
   const mine=next?.actor===test.role;
@@ -29,6 +45,14 @@ export default function PrivateBrokerTest({test,busy,load}) {
           </select>
         </label>
         <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')} · {t('Monthly rent|මාසික කුලිය')} Rs. {flow.rent.toLocaleString('en-US')}</p>
+        {flow.advertOpen&&!reading&&<a className="lk-draft" href={link}>{t('Open Saman’s private advert|සමන්ගේ පෞද්ගලික දැන්වීම බලන්න')}</a>}
+        {reading&&flow.advertOpen&&<article className="lk-form" aria-label={t('Private advert|පෞද්ගලික දැන්වීම')}>
+          <h3>{t('Saman · Colombo house for rent|සමන් · කොළඹ නිවසක් කුලියට')}</h3>
+          <p>{t('Two bedrooms · Rs. 50,000 a month · Rs. 100,000 deposit|නිදන කාමර දෙකයි · මසකට රු. 50,000 · තැන්පතුව රු. 100,000')}</p>
+          <p>{t('Only this test group can see the advert. Ravi applies through Quixo after the visit.|මෙම දැන්වීම පෙනෙන්නේ පරීක්ෂණ කණ්ඩායමට පමණයි. නිවස බැලීමෙන් පසු රවි Quixo හරහා අයදුම් කරයි.')}</p>
+        </article>}
+        {reading&&!flow.advertOpen&&<p>{t('This private advert is closed.|මෙම පෞද්ගලික දැන්වීම වසා ඇත.')}</p>}
+        {next?.action==='bookVisit'&&!flow.legacy&&<p>{t('Ravi asked to see the house. Saman, arrange a visit.|රවි නිවස බලන්න ඉල්ලුවා. සමන්, වෙලාවක් යොදන්න.')}</p>}
         <div role="status">
           <p className="lk-role">{example?t('Automated example|ස්වයංක්‍රීය උදාහරණය'):t('Your group|ඔබේ කණ්ඩායම')} · {flow.history.length} / {flow.total}</p>
           {next?<>
@@ -42,8 +66,9 @@ export default function PrivateBrokerTest({test,busy,load}) {
           </>}
         </div>
         <div className="lk-buttons">
-          {!example&&mine&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{t('Do my practice step|මගේ පුහුණු පියවර කරන්න')}</button>}
-          {example&&next&&<>
+          {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with Ravi’s enquiry|රවිගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
+          {!example&&mine&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{next.action==='enquire'?t('Send practice enquiry|ආදර්ශ විමසීම යවන්න'):t('Do my practice step|මගේ පුහුණු පියවර කරන්න')}</button>}
+          {example&&next&&(next.action!=='enquire'||reading)&&<>
             <button className="lk-primary" disabled={busy} onClick={()=>send('step')}>{t('Play one step|එක් පියවරක් බලන්න')}</button>
             <button disabled={busy} onClick={()=>send('finish')}>{t('Run all remaining example steps|ඉතිරි ආදර්ශ පියවර සියල්ල බලන්න')}</button>
           </>}

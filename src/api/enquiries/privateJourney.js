@@ -5,11 +5,12 @@ import {exact,guard} from './coordination.js';
 const day=86400000;
 const start=Date.UTC(2027,0,1);
 const routes=['simple','notary'];
-function scenario(route) {
+function scenario(route,withLink) {
   return [
     ['owner','invite',{fee:50000,endAt:start+30*day,agree:true}],
     ['broker','acceptWork',{agree:true}],['broker','prepareAdvert',{rent:50000,channel:'both'}],
-    ['broker','publish'],['broker','bookVisit',{at:start+day}],['broker','inviteApplicant',{consent:true}],
+    ['broker','publish'],...(withLink?[['renter','enquire']]:[]),
+    ['broker','bookVisit',{at:start+day}],['broker','inviteApplicant',{consent:true}],
     ['renter','apply',{consent:true}],['broker','recommend'],['owner','issue',{until:start+7*day}],
     ['renter','counter',{rent:48000}],['broker','relay'],['owner','issue',{until:start+7*day}],
     ['renter','acceptOffer'],['broker','removeAdverts'],['broker','prepareDraft',{limit:2500,route}],
@@ -22,14 +23,23 @@ function scenario(route) {
 }
 
 export const emptyPractice=()=>({simple:0,notary:0,examples:{simple:0,notary:0}});
-function replay(route,count,example) {
-  const steps=scenario(route);
+// Older runs have no enquiry step. Never shift an existing turn or invent a past enquiry.
+const examples=(progress,route)=>progress.linkExamples?.[route]===undefined?progress.examples:progress.linkExamples;
+function replay(route,track,example) {
+  const count=track[route];
+  const withLink=count===0||track.adverts?.[route]===true;
+  const steps=scenario(route,withLink);
   guard(Number.isInteger(count)&&count>=0&&count<=steps.length,409);
   let state=newLetting(start);
   const history=[];
   for (const [actor,action,data={}] of steps.slice(0,count)) {
     const now=action==='inviteApplicant'?start+day:action==='sign'?start+2*day:state.changedAt;
-    state=runLetting(state,actor,{action,revision:state.revision,data},now).state;
+    if (action==='enquire') {
+      // Only this sample's fixed viewing enquiry, never a message or public lead.
+      guard(state.phase==='visits'&&state.live&&actor==='renter',409);
+    } else {
+      state=runLetting(state,actor,{action,revision:state.revision,data},now).state;
+    }
     // The sample appointment includes the original price and advert permission.
     if (action==='prepareAdvert') {
       guard(state.rent===50000&&state.phase==='permission',409);
@@ -44,29 +54,39 @@ function replay(route,count,example) {
       state.receipts.length===2&&state.proof?.length===2&&state.fees[0]?.status==='due'&&
       (route==='simple'||state.copyAccepted),409);
   }
-  return {next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  return {advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:state.fees[0]?.status==='due'};
 }
 
 export function practiceView(progress) {
   return Object.fromEntries(routes.map(route=>[route,{
-    group:replay(route,progress[route],false),example:replay(route,progress.examples[route],true)
+    group:replay(route,progress,false),example:replay(route,examples(progress,route),true)
   }]));
 }
 
 export function advancePractice(progress,body,role,version) {
   exact(body,['action','route','mode','version']);
   const {route,mode}=body;
-  guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish'].includes(mode),400);
+  guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish','withLink'].includes(mode),400);
   guard(body.version===version,409);
   const example=mode!=='act';
-  const track=example?progress.examples:progress;
-  const {next,total}=replay(route,track[route],example);
+  const track=example?examples(progress,route):progress;
+  const {next,total,legacy}=replay(route,track,example);
+  if (mode==='withLink') {
+    guard(!next&&legacy&&track===progress.examples,409);
+    progress.linkExamples??={};
+    progress.linkExamples[route]=0;
+    return;
+  }
   guard(next,409);
   if (!example) {guard(next.actor===role);}
+  if (!legacy) {
+    track.adverts??={};
+    track.adverts[route]=true;
+  }
   track[route]=mode==='finish'?total:track[route]+1;
   // Only the fictional paper-copy reviewer is automated in the three-person track.
-  if (!example&&scenario(route)[track[route]]?.[0]==='reviewer') {track[route]++;}
-  replay(route,track[route],example);
+  if (!example&&scenario(route,!legacy)[track[route]]?.[0]==='reviewer') {track[route]++;}
+  replay(route,track,example);
 }

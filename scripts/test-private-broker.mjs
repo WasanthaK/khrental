@@ -37,7 +37,7 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   await screens('private');
   await desk('maya',act('simple',1),409);
   let {privateTest:view}=await desk('maya');
-  assert.equal(view.routes.simple.group.history.length,2);
+  assert.equal(view.routes.simple.group.history.length,5);
   for (const route of ['simple','notary']) {
     for (let i=0;view.routes[route].group.next&&i<30;i++) {
       const who=people[view.routes[route].group.next.actor];
@@ -76,7 +76,20 @@ export async function privateScreens(open,wait,click,errors) {
   await wait(broker,'Accept the appointment');
   await click(broker,'Do my practice step');
   await wait(broker,'Prepare the agreed advert');
+  await click(broker,'Do my practice step');
+  await wait(broker,'Confirm posting');
+  await click(broker,'Do my practice step');
+  await wait(broker,'Ask Saman for a viewing');
+  const link=await broker.$eval('[data-private-practice] a',el=>el.hash);
+  assert.equal(link,'#practice-group-simple');
   const renter=await open('ravi',360);
+  await wait(renter,'Your turn');
+  assert.equal(await renter.$eval('[data-private-practice] a',el=>el.hash),link);
+  await renter.click('[data-private-practice] a');
+  await wait(renter,'Saman · Colombo house for rent');
+  await renter.waitForSelector('[data-private-practice] button.lk-primary:enabled');
+  await click(renter,'Send practice enquiry');
+  await wait(renter,'Ravi asked to see the house.');
   await wait(renter,'Waiting for');
   assert.equal(await renter.$('[data-private-practice] .lk-primary'),null);
   await click(renter,'Watch a separate example');
@@ -88,10 +101,10 @@ export async function privateScreens(open,wait,click,errors) {
   await click(renter,'Back to my group');
   await wait(renter,'Agree and invite Saman');
   await renter.select('[data-private-practice] select','simple');
-  await wait(renter,'Prepare the agreed advert');
+  await wait(renter,'Arrange a visit');
   for (const page of [owner,broker,renter]) {
     assert.equal(await page.$eval('[data-private-practice]',el=>el.scrollWidth<=el.clientWidth+1),true);
   }
   assert.deepEqual(errors,[]);
-  console.log('PRIVATE_BROKER_BROWSER=PASS independent_contexts owner_invite broker_accept renter_waits playback_separate mobile');
+  console.log('PRIVATE_BROKER_BROWSER=PASS independent_contexts owner_invite broker_accept private_advert renter_enquiry renter_waits playback_separate mobile');
 }
