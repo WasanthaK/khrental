@@ -34,15 +34,20 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const reading=anchor===link;
   const flow=test.routes?.[route][example?'example':'group'];
   const next=flow?.next;
+  const waiting=!example&&next&&next.actor!==test.role;
   const commission=flow?.commissions?.[kind];
   const mine=next?.actor===test.role;
   const send=mode=>load({action:'privateTest',mode,version:test.version,route});
   return <section className="lk-flow" data-role={next?.actor||commission?.actor||test.role||'broker'} data-private-practice>
     <div className="lk-body">
       <h2>{t('Private rental test|පෞද්ගලික කුලී පරීක්ෂණය')}</h2>
+      {!test.pending&&<div className="lk-identity" data-role={test.role}>
+        <span>{t('Your role in this test|මෙම පරීක්ෂණයේ ඔබේ භූමිකාව')}</span>
+        <strong>{t(people[test.role])}</strong>
+      </div>}
       <p>{t('Practice only. Nothing is published, signed, sent or charged.|පුහුණුවට පමණි. කිසිවක් පළ කිරීම, අත්සන් කිරීම, යැවීම හෝ මුදල් අය කිරීම සිදු නොවේ.')}</p>
       {test.pending?<p className="lk-role">{t('Saman, wait for the test operator to approve your private group.|සමන්, පරීක්ෂණ නිලධාරියා කණ්ඩායම අනුමත කරන තෙක් රැඳී සිටින්න.')} <code>{test.reference}</code></p>:<>
-        <p>{t('Saman approved for practice only|සමන්ට පුහුණුව සඳහා පමණක් අවසර ඇත')} · {t('Signed in as|පිවිසී ඇත්තේ')} {t(people[test.role])}</p>
+        {test.role==='broker'&&<p>{t('Saman approved for practice only|සමන්ට පුහුණුව සඳහා පමණක් අවසර ඇත')}</p>}
         <label>{t('Agreement|ගිවිසුම')}
           <select disabled={busy} value={route} onChange={e=>navigate(example,e.target.value)}>
             <option value="simple">{t('Simple agreement|සරල ගිවිසුම')}</option>
@@ -61,8 +66,11 @@ export default function PrivateBrokerTest({test,busy,load}) {
         <div role="status">
           <p className="lk-role">{example?t('Automated example|ස්වයංක්‍රීය උදාහරණය'):t('Your group|ඔබේ කණ්ඩායම')} · {flow.history.length} / {flow.total}</p>
           {next?<>
-            <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|රැඳී සිටින්නේ')} · {t(people[next.actor])}</h3>
-            <p className="lk-next">{task(next.action)}</p>
+            <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|රැඳී සිටින්නේ')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
+            <p className="lk-next">{waiting&&next.action==='relay'
+              ?t('Saman needs to send Ravi’s request for Rs. 48,000 a month to Maya.|මාසික කුලිය රු. 48,000ක් කරන ලෙස රවි කළ ඉල්ලීම සමන් මායාට යැවිය යුතුයි.')
+              :task(next.action)}</p>
+            {waiting&&<p className="lk-wait">{t('You don’t need to do anything right now.|දැනට ඔබට කිසිවක් කිරීමට අවශ්‍ය නැහැ.')}</p>}
           </>:<>
             <h3>{t('Both confirmed key handover|දෙදෙනාම යතුරු භාරදීම තහවුරු කළා')}</h3>
             <p>{t('Two practice signatures. Deposit of Rs. 100,000 and first rent of Rs. 48,000 checked separately.|ආදර්ශ අත්සන් දෙකයි. රු. 100,000ක තැන්පතුව සහ රු. 48,000ක පළමු මාසයේ කුලිය වෙන වෙනම බැලුවා.')}</p>
