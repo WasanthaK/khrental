@@ -15,6 +15,9 @@
 .lk-flow dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);margin:18px 0 12px}
 .lk-flow dt,.lk-flow dd{padding:9px 0;border-top:1px solid #dde5ea;margin:0;font-size:15px}
 .lk-flow dt{color:#415e72}.lk-flow dd{font-weight:650;text-align:right;padding-left:9px}
+.lk-flow .lk-rent-comparison{grid-template-columns:minmax(0,1fr) auto;margin:12px 0}
+.lk-rent-comparison :is(dt,dd){padding:11px 10px}
+.lk-rent-comparison :is(dt,dd):last-of-type{background:var(--pale);color:var(--accent);font-weight:700}
 .lk-buttons,.lk-form{display:grid;gap:9px;margin-top:18px}
 .lk-flow button,.lk-flow select,.lk-flow input{border:1px solid #b7cad7;font:inherit;border-radius:10px;padding:11px 13px;min-height:46px;width:100%;min-width:0;background:white;color:#103246}
 .lk-flow button{font-weight:650;cursor:pointer;line-height:1.4}

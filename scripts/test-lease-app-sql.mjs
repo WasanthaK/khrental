@@ -1,4 +1,4 @@
-import {commissionScreens,privateChecks,privateScreens} from './test-private-broker.mjs';
+import {commissionScreens,privateChecks,privateScreens,revisedOfferScreens} from './test-private-broker.mjs';
 import {brokerBrowserFlags} from './lk-broker-config.mjs';
 import {mediaScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
@@ -490,6 +490,9 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     }
     if (phase==='commission') {await commissionScreens(open,wait,click,errors);return;}
     if (phase==='private') {await privateScreens(open,wait,click,errors);return;}
+    if (phase==='revised-simple'||phase==='revised-notary') {
+      await revisedOfferScreens(phase.slice('revised-'.length),open,wait,click,errors);return;
+    }
     if (phase==='coordination') {await runCoordinationScreens(open,errors);return;}
     if (phase==='new-advice' || phase==='booked' || phase==='disputed') {
       const page=await open('renter',320);
