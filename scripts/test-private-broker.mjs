@@ -160,6 +160,8 @@ export async function commissionScreens(open,wait,click,errors) {
   await select('[data-private-practice] select','notary','#practice-example-notary-journey');
   await wait(owner,'The corrected paper copy was accepted.');
   await select('[data-fee-stage] select','unpaid','#practice-example-notary-unpaid');
+  await wait(owner,'Let the payment deadline pass');
+  assert.equal(await owner.$eval('[data-fee-stage] button.lk-primary',el=>el.innerText.trim()),'Simulate · Let the payment deadline pass');
   await run(10);
   await wait(owner,'Complaint resolved');
   const broker=await open('saman',1120);
