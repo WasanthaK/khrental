@@ -6,7 +6,7 @@ const who=role=>t(role==='reviewer'?'Practice reviewer|ආදර්ශ පරී
 const taskText={
   transfer:'Add a bank transfer slip|බැංකු මාරු රිසිට්පත එක් කරන්න',
   deposit:'Add a bank deposit slip|බැංකු තැන්පතු රිසිට්පත එක් කරන්න',
-  late:'Simulate a missed payment deadline|ගෙවීමේ දිනය ඉක්මවූ අවස්ථාව බලන්න',
+  late:'Let the payment deadline pass|ගෙවීමේ දිනය ඉක්මවූ අවස්ථාව බලන්න',
   claim:'Report nonpayment with the invoice and bank statement|බිල්පත හා බැංකු ප්‍රකාශය සමඟ නොගෙවීම ගැන පැමිණිලි කරන්න',
   challenge:'Challenge with a sample slip for the wrong payment|වෙනත් ගෙවීමක රිසිට්පතක් ඉදිරිපත් කර විරෝධය දක්වන්න',
   review:'Compare the slip with Saman’s invoice and statement|රිසිට්පත සමන්ගේ බිල්පත හා බැංකු ප්‍රකාශය සමඟ සසඳන්න',
