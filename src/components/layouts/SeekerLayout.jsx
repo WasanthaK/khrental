@@ -2,16 +2,21 @@ import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useAuth} from '../../hooks/useAuth';
 import {isPropertyEnquiriesEnabled} from '../../utils/env';
+import SeekerAccount from './SeekerAccount';
 import '../../styles/seeker.css';
 
-export default function SeekerLayout({active, children}) {
+export default function SeekerLayout({active, children, practiceRole}) {
   const {user,isAuthenticated,loading,logout}=useAuth();
-  const email=user?.email?.trim();
-  const name=user?.name?.trim();
-  // The profile can fall back to "User" or the part of the email before @.
-  const showName=name&&(!email||!['User',email,email.split('@')[0]].includes(name));
   const sinhala=typeof document!=='undefined'&&document.documentElement.lang.startsWith('si');
   const [error,setError]=useState('');
+  const signOut=async()=>{
+    setError('');
+    try {
+      const result=await logout();
+      if (!result?.error) {return;}
+    } catch { /* Display the same safe message for a rejected request. */ }
+    setError(sinhala?'ඉවත් වීමට නොහැකි විය. නැවත උත්සාහ කරන්න.':'We couldn’t sign you out. Please try again.');
+  };
   return <div className="seeker-space">
     <a className="seeker-skip" href="#seeker-content">Skip to content</a>
     <header className="seeker-header">
@@ -21,13 +26,8 @@ export default function SeekerLayout({active, children}) {
           <Link key={key} to={to} aria-current={active===key?'page':undefined}>{label}</Link>)}
       </nav>
       {isAuthenticated && <Link className="seeker-text-link" to="/owner-start">List/manage my property</Link>}
-      {isAuthenticated&&!loading&&(name||email)&&<div className="seeker-account">
-        <span>{sinhala?'පිවිසී ඇත්තේ':'Signed in as'}{showName&&<> <strong><bdi>{name}</bdi></strong></>}</span>
-        {email&&<bdi dir="ltr" className="seeker-email">{showName?email:<strong>{email}</strong>}</bdi>}
-      </div>}
-      {isAuthenticated && <button type="button" className="seeker-signout" onClick={async()=>{
-        try {await logout();} catch {setError('We couldn’t sign you out. Please try again.');}
-      }}>Sign out</button>}
+      {isAuthenticated&&!loading&&user&&<SeekerAccount key={user.id||user.email} user={user}
+        practiceRole={practiceRole} sinhala={sinhala} signOut={signOut}/>}
     </header>
     <main id="seeker-content" className="seeker-content">
       {error && <p role="alert" className="seeker-alert">{error}</p>}

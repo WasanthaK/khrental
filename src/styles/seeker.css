@@ -4,24 +4,48 @@
 .seeker-space button,.seeker-space a{touch-action:manipulation}
 .seeker-space :is(a,button,input,textarea):focus-visible{outline:3px solid #c47822;outline-offset:4px}
 .seeker-header{max-width:1240px;margin:auto;padding:20px 32px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-bottom:1px solid #dce3e8}
-.seeker-account{display:grid;gap:2px;max-width:240px;min-width:0;overflow-wrap:anywhere;line-height:1.4;color:#465d70;font-size:13px;border-left:1px solid #c7d5dd;padding-left:18px}
-.seeker-account strong{font-weight:700;color:#122e45;font-size:15px}
-.seeker-email{color:#223f55;font-size:13px}
+.seeker-account{--ink:#09634f;--tint:#def3ec;position:relative;margin-left:auto;max-width:258px;min-width:0;overflow-wrap:anywhere;line-height:1.4;font-size:14px}
+.seeker-account[data-role=broker]{--ink:#663c97;--tint:#f2ecfa}
+.seeker-account[data-role=renter]{--ink:#145aa8;--tint:#e8f3ff}
+.seeker-account strong{color:#122e45;font-size:15px;font-weight:700}
+.seeker-account button{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;text-align:left;background:transparent;border:0;font:inherit;cursor:pointer;border-radius:12px;padding:7px 10px}
+.seeker-account button:hover,.seeker-account-toggle[aria-expanded=true]{background:white;box-shadow:0 0 0 1px #cfdee3}
+.seeker-account svg{width:18px;height:18px;flex:none;stroke-width:2}
+.seeker-account-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.seeker-account .seeker-avatar{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:50%;font-weight:750;font-size:16px;color:var(--ink);background:var(--tint)}
+.seeker-account-label{display:grid;min-width:0;flex:1;font-size:12px;color:#465d70}
+.seeker-account-label span,.seeker-profile-role{color:var(--ink);font-weight:600}
+.seeker-account-panel{position:absolute;right:0;top:calc(100% + 9px);z-index:25;width:min(308px,100vw - 40px);padding:18px 18px 8px;background:white;border:1px solid #d3dfe6;border-radius:16px;box-shadow:0 12px 36px #18304421,0 2px 6px #1830440a}
+.seeker-profile-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.seeker-profile-title span{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:24px;background:#e5f6ee;color:#095c47;padding:4px 9px}
+.seeker-profile-title span:before{content:"";width:7px;height:7px;background:#118558;border-radius:50%}
+.seeker-email{color:#465d70;font-size:14px;display:block;margin:3px 0}
+.seeker-profile-role{display:block;font-size:13px;margin-top:6px}
+.seeker-account fieldset{border:0;min-width:0;margin:15px 0 0;padding:0}
+.seeker-account legend{border-top:1px solid #dce3e8;width:100%;padding:12px 0 4px;font-size:13px;font-weight:700}
+.seeker-account label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+.seeker-account input{width:18px;height:18px;flex:none;accent-color:#09634f}
+.seeker-account [role=alert]{color:#9f2e2e}
+.seeker-account .seeker-signout{border-top:1px solid #dce3e8;border-radius:0;margin-top:12px;color:#174061;font-weight:600;padding:10px 0}
+.seeker-account .seeker-signout:hover{color:#09634f;background:#f3f9f7;box-shadow:none}
 .seeker-space .seeker-brand{font-size:26px;font-weight:750;letter-spacing:-1.3px;white-space:nowrap;color:#112d43}
 .seeker-brand span{color:#178067}
 .seeker-nav{display:flex;gap:24px;flex:1;flex-wrap:wrap}
 .seeker-nav a{font-size:14px;font-weight:600;padding:10px 0;border-bottom:2px solid transparent;color:#526577}
 .seeker-nav a[aria-current]{color:#0e6955;border-bottom-color:#0e6955}
-.seeker-signout{font-size:14px;background:none;border:1px solid #ccd8df;border-radius:9px;padding:8px 14px;cursor:pointer;white-space:nowrap}
 @media(max-width:1160px){
   .seeker-header .seeker-nav{order:3;flex-basis:100%;justify-content:center}
   .seeker-header .seeker-brand{margin-right:auto}
 }
-@media(max-width:850px){
-  .seeker-header .seeker-account{order:2;flex:1 1 100%;max-width:none;border:0;padding:8px 12px;background:#e7eff4;border-radius:8px}
-}
-@media(max-width:580px){
+@media(max-width:760px){
   .seeker-header .seeker-text-link{order:1;flex-basis:100%;font-size:14px}
+  .seeker-header .seeker-account{flex:1;max-width:54%}
+}
+@media(max-width:480px){
+  .seeker-header .seeker-brand{font-size:21px}
+  .seeker-account .seeker-avatar{display:none}
+  .seeker-account .seeker-account-toggle{padding:5px 2px 5px 6px;gap:4px}
+  .seeker-account-label strong{font-size:14px}
 }
 .seeker-content{max-width:1180px;margin:auto;padding:44px 24px 64px}
 .seeker-space .seeker-kicker{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:2px;color:#11664f;margin:0 0 12px}
@@ -64,7 +88,7 @@
 .seeker-footer a{text-decoration:underline}
 .seeker-skip{position:absolute;left:16px;top:-100px;background:white;padding:12px;z-index:30}
 .seeker-skip:focus{top:12px}
-@media(max-width:720px){.seeker-header{padding:18px 20px;gap:12px;flex-wrap:wrap}.seeker-nav{order:3;flex-basis:100%;gap:20px}.seeker-nav a{font-size:13px}.seeker-signout{margin-left:auto}.seeker-content{padding:28px 18px 42px}.seeker-hero{grid-template-columns:1fr;padding:28px 24px;gap:26px}.seeker-grid,.seeker-steps{grid-template-columns:1fr}.seeker-card{padding:23px}.seeker-page-heading{flex-direction:column}.seeker-steps{gap:16px}.seeker-steps p{max-width:none}.seeker-market{align-items:flex-start;flex-direction:column}.seeker-footer{flex-direction:column}.seeker-section-heading{align-items:flex-start;flex-direction:column}}
+@media(max-width:720px){.seeker-header{padding:18px 20px;gap:12px;flex-wrap:wrap}.seeker-nav{order:3;flex-basis:100%;gap:20px}.seeker-nav a{font-size:13px}.seeker-content{padding:28px 18px 42px}.seeker-hero{grid-template-columns:1fr;padding:28px 24px;gap:26px}.seeker-grid,.seeker-steps{grid-template-columns:1fr}.seeker-card{padding:23px}.seeker-page-heading{flex-direction:column}.seeker-steps{gap:16px}.seeker-steps p{max-width:none}.seeker-market{align-items:flex-start;flex-direction:column}.seeker-footer{flex-direction:column}.seeker-section-heading{align-items:flex-start;flex-direction:column}}
 
 /* Selected-property enquiry: preserve context beside a single contact action. */
 .seeker-space .enquiry-heading{margin-bottom:24px}.seeker-space .enquiry-heading h1{font-size:clamp(28px,3vw,36px);margin:12px 0 8px}.enquiry-back{font-size:13px}.enquiry-heading .seeker-intro{margin:0;font-size:16px}

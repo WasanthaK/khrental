@@ -163,7 +163,7 @@ export function Coordination({id,call}) {
   </section>;
 }
 
-export function BrokerDesk({call}) {
+export function BrokerDesk({call,onPracticeRole}) {
   const [retryPractice,setRetryPractice]=useState(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async body=>{
@@ -179,6 +179,12 @@ export function BrokerDesk({call}) {
     finally {setBusy(false);}
   },[call]);
   useEffect(()=>{if (enabled) {load();}},[load]);
+  // The header follows the signed-in participant, never the person whose turn is next.
+  const role=desk?.privateTest?.role;
+  useEffect(()=>{
+    onPracticeRole?.(role);
+    return ()=>onPracticeRole?.(undefined);
+  },[onPracticeRole,role]);
   if (!enabled||(!desk&&!warning)) {return null;}
   if (retryPractice&&!desk&&warning) {return <section className="lk-flow"><div className="lk-body">
     <p role="alert">{warning}</p><button disabled={busy} onClick={()=>load()}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>

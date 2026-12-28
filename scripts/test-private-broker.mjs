@@ -98,8 +98,17 @@ export async function privateScreens(open,wait,click,errors) {
   const owner=await open('maya',320);
   await wait(owner,'Your turn');
   const checkIdentity=async(page,who,role)=>{
+    const toggle='.seeker-account-toggle';
+    const roleName=role.split(' · ')[1];
+    await page.waitForFunction(expected=>document.querySelector('.seeker-account-label')?.innerText.includes(expected),{},roleName);
+    assert.equal(await page.$eval(toggle,el=>el.getAttribute('aria-expanded')),'false');
+    assert.ok(await page.$eval(toggle,el=>!el.innerText.includes('@example.invalid')));
+    await page.click(toggle);
+    await page.waitForSelector('.seeker-account-panel',{visible:true});
     const email=await page.$eval('.seeker-header .seeker-email',el=>el.innerText);
     assert.ok(email.endsWith('+'+who+'@example.invalid'),'Header should show the signed-in test account');
+    assert.equal(await page.$eval('.seeker-profile-role',el=>el.innerText),roleName+' · Private test');
+    await page.keyboard.press('Escape');
     assert.equal(await page.$eval('[data-private-practice] .lk-identity strong',el=>el.innerText),role);
   };
   await checkIdentity(owner,'maya','Maya · Owner');
