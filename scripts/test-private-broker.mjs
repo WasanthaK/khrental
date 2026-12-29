@@ -50,6 +50,27 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         assert.equal(view.routes[route].group.next.action,'acceptOffer');
         continue;
       }
+      if(next.action==='shareDraft') {
+        const current=(await desk('maya')).privateTest;
+        const draft=current.routes[route].group.draft;
+        const approval={...act(route,current.version,'review'),draftId:draft.id,choice:'approve',read:true};
+        assert.equal(draft.version,1);
+        assert.equal((await desk('ravi')).privateTest.routes[route].group.draft,undefined);
+        await desk('maya',act(route,current.version),409);
+        await desk('maya',{...approval,read:false},400);
+        await desk('maya',{...approval,draftId:'old'},409);
+        await desk('ravi',approval,404);
+        await screens('draft-'+route);
+        view=(await desk('ravi')).privateTest;
+        const latest=view.routes[route].group;
+        assert.equal(latest.next.action,'scheduleSigning');
+        assert.equal(latest.draft.version,3);
+        assert.notEqual(latest.draft.id,draft.id);
+        assert.deepEqual(latest.history.slice(-2).map(e=>e.draftVersion),[3,3]);
+        await desk('maya',approval,409);
+        console.log('PRIVATE_DRAFT_SQL=PASS '+route+' old_client stale_version role_gate approvals_v3');
+        continue;
+      }
       const who=people[next.actor];
       view=(await desk(who,act(route,view.version))).privateTest;
     }

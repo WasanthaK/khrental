@@ -28,7 +28,7 @@
 .lk-flow h3,.lk-flow h4{font-weight:700;margin:10px 0}
 .lk-flow label{display:grid;gap:5px;font-size:16px}
 .lk-flow label.lk-check{display:flex;align-items:flex-start;margin:8px 0;font-size:15px}
-.lk-flow input[type=checkbox]{order:-1;accent-color:var(--accent);width:22px;min-width:22px;height:22px;min-height:22px;margin:2px 6px 0 0}
+.lk-flow input[type=checkbox],.lk-choices input[type=radio]{order:-1;accent-color:var(--accent);width:22px;min-width:22px;height:22px;min-height:22px;margin:2px 6px 0 0}
 .lk-flow summary{color:var(--accent);font-weight:650;padding:14px 0;cursor:pointer}
 .lk-flow details{border-top:1px solid #dde5ea;margin-top:14px}
 .lk-flow .lk-status:empty,.lk-flow .lk-status:not(:empty):has(+ .lk-body h2){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
@@ -40,3 +40,20 @@
 .lk-commission .lk-evidence p{margin:.45rem 0}
 .lk-commission details ol{list-style:decimal;padding-left:1.5rem;font-size:.95rem}
 .lk-commission details li{margin-bottom:8px}
+
+.lk-practice-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lk-practice-title h2{margin:0}
+.lk-practice-title .lk-language{width:auto;min-width:76px;min-height:44px;color:#103246;font-size:14px}
+.lk-flow .lk-contract,.lk-revision{background:#f7fafc;border:1px solid #d7e3e8;border-radius:12px;padding:clamp(12px,3vw,22px);margin:14px 0}
+.lk-flow .lk-contract h3{font-size:19px;margin-top:0}
+.lk-flow .lk-contract h4{font-size:16px;margin:0 0 5px}
+.lk-contract section{border-top:1px solid #d7e3e8;padding:13px 0 5px}
+.lk-contract p,.lk-revision p{margin:4px 0 10px;line-height:1.65}
+.lk-contract:lang(si) p{line-height:1.9}
+.lk-flow .lk-revision{border-left:4px solid var(--accent);background:var(--pale)}
+.lk-flow [role=status]:focus{outline-offset:5px}
+.lk-flow .lk-buttons button:disabled,.lk-flow .lk-form button:disabled{cursor:not-allowed}
+.lk-flow fieldset.lk-choices{border:0;padding:0;margin:0;min-width:0}
+.lk-choices legend{font-weight:650;padding:0;margin-bottom:5px}
+.lk-flow .lk-choices label.lk-check{align-items:center;min-height:46px;cursor:pointer;border:1px solid #b7cad7;border-radius:10px;padding:8px}
+.lk-flow .lk-choices input[type=radio]{padding:0;margin:0 5px 0 0}
