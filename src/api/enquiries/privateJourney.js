@@ -1,12 +1,28 @@
 import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
 import {newLetting,runLetting} from './brokerJourney.js';
+import {draftTerms,nextTerm,privateDraft} from './privateDraft.js';
 import {exact,guard} from './coordination.js';
 
 // A fixed, fictional case. No client-supplied media, parties, dates, terms or evidence.
 const day=86400000;
 const start=Date.UTC(2027,0,1);
 const routes=['simple','notary'];
-function scenario(route,withLink) {
+function scenario(route,withLink,{earlier=0,changes=[]}={}) {
+  const reviews=[];
+  const prepare=limit=>['broker','prepareDraft',{limit,route}];
+  const share=['owner','shareDraft'];
+  // Keep earlier activity on file without inventing a review of previously hidden text.
+  for(const step of [['owner','earlierShare'],['renter','earlierApproval'],['broker','earlierSchedule']].slice(0,earlier)) {
+    reviews.push(step);
+  }
+  let limit=2500;
+  for(const {by,choice} of changes) {
+    if(by==='renter') {reviews.push(share);}
+    reviews.push([by,by==='owner'?'returnDraft':'correct',{},choice]);
+    if(choice==='repairs') {limit=nextTerm(choice,limit);}
+    reviews.push(prepare(limit));
+  }
+  const version=changes.length+1;
   return [
     ['owner','invite',{fee:50000,endAt:start+30*day,agree:true}],
     ['broker','acceptWork',{agree:true}],['broker','prepareAdvert',{rent:50000,channel:'both'}],
@@ -14,9 +30,9 @@ function scenario(route,withLink) {
     ['broker','bookVisit',{at:start+day}],['broker','inviteApplicant',{consent:true}],
     ['renter','apply',{consent:true}],['broker','recommend'],['owner','issue',{until:start+7*day}],
     ['renter','counter',{rent:48000}],['broker','relay'],['owner','issue',{until:start+7*day}],
-    ['renter','acceptOffer'],['broker','removeAdverts'],['broker','prepareDraft',{limit:2500,route}],
-    ['owner','shareDraft'],['renter','approveDraft'],['broker','scheduleSigning',{at:start+2*day}],
-    ['owner','sign',{version:1,confirm:true}],['renter','sign',{version:1,confirm:true}],
+    ['renter','acceptOffer'],['broker','removeAdverts'],prepare(2500),...reviews,
+    share,['renter','approveDraft'],['broker','scheduleSigning',{at:start+2*day}],
+    ['owner','sign',{version,confirm:true}],['renter','sign',{version,confirm:true}],
     ...(route==='notary'?[['owner','returnCopy'],['reviewer','missingPage'],['owner','returnCopy'],['reviewer','acceptCopy']]:[]),
     ['renter','provideSlips'],['owner','checkDeposit'],['owner','checkRent'],['owner','giveKeys'],
     ['renter','confirmKeys'],['owner','confirmKeys']
@@ -29,11 +45,18 @@ const examples=(progress,route)=>progress.linkExamples?.[route]===undefined?prog
 function replay(route,track,example,role) {
   const count=track[route];
   const withLink=count===0||track.adverts?.[route]===true;
-  const steps=scenario(route,withLink);
+  const original=scenario(route,withLink);
+  const past=count-original.findIndex(([,action])=>action==='shareDraft');
+  const review=track.reviews?.[route]??{earlier:!example&&past>0&&past<=3?past:0,changes:[]};
+  const steps=scenario(route,withLink,review);
   guard(Number.isInteger(count)&&count>=0&&count<=steps.length,409);
   let state=newLetting(start);
   const history=[];
-  for (const [actor,action,data={}] of steps.slice(0,count)) {
+  for (const [actor,action,data={},choice] of steps.slice(0,count)) {
+    if (action.startsWith('earlier')) {
+      history.push({actor,action,automated:false});
+      continue;
+    }
     const now=action==='inviteApplicant'?start+day:action==='sign'?start+2*day:state.changedAt;
     if (action==='enquire') {
       // Only this sample's fixed viewing enquiry, never a message or public lead.
@@ -49,6 +72,10 @@ function replay(route,track,example,role) {
     const event={actor,action,automated:example||actor==='reviewer'};
     // An earlier offer keeps its own rent when a later offer replaces it.
     if (action==='issue') {event.rent=state.rent;}
+    if (['prepareDraft','shareDraft','approveDraft','returnDraft','correct','sign'].includes(action)) {
+      event.draftVersion=state.version;
+    }
+    if(choice) {event.choice=choice;}
     history.push(event);
   }
   const [actor,action]=steps[count]||[];
@@ -60,7 +87,15 @@ function replay(route,track,example,role) {
   }
   const fee=done?state.fees[0].fee:null;
   const commissions=done&&!(example&&!withLink)?feeView(track,route,example,role,fee):undefined;
-  return {commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  const pending=state.phase==='draft'&&review.changes.length>0;
+  const visible=state.version&&!pending&&(role!=='renter'||state.phase!=='ownerReview'||(review.earlier&&state.version===1));
+  // A previously signed run does not attest to the new wording.
+  const reviewed=state.phase==='ownerReview'||review.owner;
+  const draft=visible&&role!=='broker'&&!example&&reviewed?privateDraft(state,review.changes):undefined;
+  const latest=draftTerms(review.changes).change;
+  const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
+  const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
+  return {draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
     requestedRent:state.requested??null,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};
@@ -82,13 +117,14 @@ export function advancePractice(progress,body,role,version) {
     track.fees=advanceFee(track,body.route,body,role,result.fee);
     return;
   }
-  exact(body,['action','route','mode','version']);
+  const deciding=body?.mode==='review';
+  exact(body,['action','route','mode','version',...(deciding?['draftId','choice','read']:[])]);
   const {route,mode}=body;
-  guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish','withLink'].includes(mode),400);
+  guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish','withLink','review'].includes(mode),400);
   guard(body.version===version,409);
-  const example=mode!=='act';
+  const example=mode!=='act'&&!deciding;
   const track=example?examples(progress,route):progress;
-  const {next,total,legacy}=replay(route,track,example);
+  const {next,total,legacy,draft,review}=replay(route,track,example);
   if (mode==='withLink') {
     guard(!next&&legacy&&track===progress.examples&&!track.fees?.[route],409);
     progress.linkExamples??={};
@@ -96,13 +132,36 @@ export function advancePractice(progress,body,role,version) {
     return;
   }
   guard(next,409);
-  if (!example) {guard(next.actor===role);}
+  if (!example) {
+    guard(next.actor===role);
+    const approval=['shareDraft','approveDraft'].includes(next.action);
+    guard(approval===deciding,409);
+    if(deciding) {
+      guard(draft&&body.draftId===draft.id,409);
+      if(role==='renter') {guard(review.owner===draft.id,409);}
+      const updated={...review};
+      if(body.choice==='approve') {
+        guard(body.read===true,400);
+        updated[role]=draft.id;
+      } else {
+        guard(body.read===false&&draft.options.some(o=>o.choice===body.choice),400);
+        updated.changes=[...review.changes,{by:role,choice:body.choice}];
+        delete updated.owner;
+        delete updated.renter;
+      }
+      track.reviews??={};
+      track.reviews[route]=updated;
+    }
+    if(['scheduleSigning','sign'].includes(next.action)&&track.reviews?.[route]) {
+      guard(draft&&review.owner===draft.id&&review.renter===draft.id,409);
+    }
+  }
   if (!legacy) {
     track.adverts??={};
     track.adverts[route]=true;
   }
   track[route]=mode==='finish'?total:track[route]+1;
   // Only the fictional paper-copy reviewer is automated in the three-person track.
-  if (!example&&scenario(route,!legacy)[track[route]]?.[0]==='reviewer') {track[route]++;}
+  if (!example&&scenario(route,!legacy,track.reviews?.[route])[track[route]]?.[0]==='reviewer') {track[route]++;}
   replay(route,track,example);
 }

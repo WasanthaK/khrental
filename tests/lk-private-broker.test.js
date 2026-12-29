@@ -64,7 +64,9 @@ for (const route of ['simple','notary']) {
         assert.deepEqual(view.receipts,['checkDeposit','checkRent']);
       }
       assert.ok(++count<=30);
-      act(view.next.actor);
+      if(['shareDraft','approveDraft'].includes(view.next.action)) {
+        act(view.next.actor,{mode:'review',choice:'approve',read:true,draftId:view.draft.id});
+      } else {act(view.next.actor);}
     }
     assert.deepEqual(read().group.confirmed,['renter','owner']);
     assert.equal(read().group.commissionDue,true);
