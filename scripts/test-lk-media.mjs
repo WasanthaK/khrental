@@ -149,12 +149,16 @@ export async function placementScreens(open,errors){
   await click(owner,'[data-appoint] button');
   await owner.waitForSelector('[data-home-status=invited]',{visible:true});
   const broker=await open('broker',360);
+  await broker.waitForSelector('[data-prepare-home] input[name=area]',{visible:true});
+  await broker.type('[data-prepare-home] input[name=area]','Colombo');
   await click(broker,'[data-accept-home]');
   await broker.waitForSelector('[data-home-status=accepted]',{visible:true});
   assert.match(await broker.$eval('[data-homes]',el=>el.innerText),/හිමිකරු/);
   assert.doesNotMatch(await broker.$eval('[data-homes]',el=>el.innerText),/Hill cottage|Never disclose/);
   await owner.bringToFront();
   await click(owner,'[data-homes] .lk-body > button');
+  await owner.waitForSelector('[data-publish-home]',{visible:true});
+  assert.match(await owner.$eval('.home-task',el=>el.innerText),/Colombo/);
   await click(owner,'[data-publish-home]');
   await owner.waitForSelector('[data-home-status=published]',{visible:true});
   await click(owner,'[data-kit=owner] > summary');
@@ -165,7 +169,9 @@ export async function placementScreens(open,errors){
   assert.ok(listing);
   for(const who of ['visitor','visitorSi']){
     const renter=await open(who,360,listing);
-    await renter.waitForSelector('.enquiry-consent',{visible:true});
+    await renter.waitForSelector('.enquiry-consent',{visible:true}).catch(()=>{
+      throw new Error('Missing named consent for '+who+' '+JSON.stringify(errors).slice(0,150));
+    });
     const text=await renter.$eval('.enquiry-consent',el=>el.innerText);
     assert.match(text,/Sample Broker/);
     assert.match(text,who==='visitor'?/owner/:/හිමිකරු/);

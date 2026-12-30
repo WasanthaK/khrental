@@ -219,8 +219,9 @@ export const createInvoiceDocumentPdfCandidate = async (issuedSnapshot, { previe
   draw(model.billingPeriod,LEFT+270,y-25,bold,10);
   draw('ISSUED',LEFT+270,y-47,bold,8,muted);
   draw(model.issuedAt,LEFT+270,y-61,regular,9);
-  draw('DUE',LEFT+395,y-47,bold,8,muted);
-  draw(model.dueAt,LEFT+395,y-61,bold,9);
+  const settled=model.firstRentCents===model.totalCents;
+  draw(settled?'STATUS':'DUE',LEFT+395,y-47,bold,8,muted);
+  draw(settled?'Paid':model.dueAt,LEFT+395,y-61,bold,9);
   y -= 93;
   line(y+6);
   draw('ITEMIZED CHARGES',LEFT,y-11,bold,10);

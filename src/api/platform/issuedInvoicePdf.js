@@ -165,7 +165,7 @@ export const createIssuedInvoicePdfAttachment = async args => {
     page.drawRectangle({x:dueX,y:dueTop-87,width:177,height:87,color:light});
     page.drawText(model.settled?'PAYMENT STATUS':'PAYMENT DUE', {x:dueX+14,y:dueTop-23,font:bold,size:9,color:grey});
     drawLines(wrap(model.settled?'Paid':model.dueDate,151,bold,17),dueX+14,dueTop-50,{
-      font:bold,size:17,color:red,leading:19
+      font:bold,size:17,color:model.settled?navy:red,leading:19
     });
     page.drawText(model.settled?'No payment is due':'Please pay by this date', {
       x:dueX+14,y:dueTop-72,font:regular,size:8,color:grey

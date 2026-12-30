@@ -51,7 +51,7 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
     <div className="lk-body">
       {notice&&<p role="status">{notice}</p>}
       {items.map(row=>{
-        const act=action=>submit({action,id:row.id,revision:row.revision});
+        const act=(action,fields={})=>submit({action,id:row.id,revision:row.revision,...fields});
         return <article key={row.id} className="home-task" data-home-status={row.status}>
           <h3>{owner?row.name:row.title}{row.area?' · '+row.area:''}</h3>
           {owner&&<strong>{row.broker}</strong>}
@@ -59,9 +59,19 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
           <p>{t('Until|අවසන් දිනය')} {sriTime(Date.parse(row.expires),document.documentElement.lang.startsWith('si'))}</p>
           {row.status==='invited'&&(owner?<p>{row.broker} {t('must accept next. You have not yet approved advertising.|ඇරයුම පිළිගත යුතුයි. දැන්වීම පළ කිරීමට ඔබ තවම අනුමැතිය දී නැහැ.')}</p>:<>
             <p>{t('You handle new enquiries through signing. The owner approves publication, chooses the renter and pays your fee at key handover.|ගිවිසුම අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න. හිමිකරු දැන්වීම අනුමත කර කුලී නිවැසියා තෝරා යතුරු භාර දෙන විට ගාස්තුව ගෙවයි.')}</p>
-            <button disabled={busy} className="lk-primary" data-accept-home onClick={()=>act('acceptHome')}>{t('Accept appointment|පත්වීම පිළිගන්න')}</button>
+            <form className="ad-actions" data-prepare-home onSubmit={event=>{
+              event.preventDefault();
+              const form=new FormData(event.currentTarget);
+              act('acceptHome',{headline:form.get('headline'),locationLabel:form.get('area')});
+            }}>
+              <label>{t('Advert title|දැන්වීමේ මාතෘකාව')}<input name="headline" required maxLength="150" defaultValue={row.title}/></label>
+              <label>{t('Town or area|නගරය හෝ ප්‍රදේශය')}<input name="area" required={!!row.area} maxLength="120" defaultValue={row.area}/></label>
+              <p>{t('Keep the exact address and personal details private.|නිශ්චිත ලිපිනය හා පෞද්ගලික විස්තර ඇතුළත් නොකරන්න.')}</p>
+              <button disabled={busy} className="lk-primary" data-accept-home>{t('Accept and send advert for review|පිළිගෙන දැන්වීම අනුමැතියට යවන්න')}</button>
+            </form>
           </>)}
           {row.status==='accepted'&&(owner?<>
+            <p>{t('Advert|දැන්වීම')} · <strong>{row.title}</strong>{row.area?' · '+row.area:''}</p>
             <p>{t('You decide now. Publish this home and let the broker share the public photos and link and handle new enquiries with renter consent.|දැන් තීරණය ඔබේ. නිවස පළ කර පොදු ඡායාරූප හා සබැඳිය බෙදා ගැනීමටත් කුලී නිවැසියාගේ අවසරය ඇතිව නව විමසීම් භාර ගැනීමටත් ඉඩ දෙන්න.')}</p>
             <button disabled={busy} className="lk-primary" data-publish-home onClick={()=>act('publishHome')}>{t('Approve and publish|අනුමත කර පළ කරන්න')}</button>
           </>:<p>{t('The owner must approve publication next.|මීළඟට හිමිකරු දැන්වීම අනුමත කළ යුතුයි.')}</p>)}

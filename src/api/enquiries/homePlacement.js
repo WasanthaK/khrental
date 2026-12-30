@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {isUuid} from './contract.js';
 import {guard,exact,sameId} from './coordination.js';
+import {parsePreferenceInput} from '../publicListings/contract.js';
 import {PUBLIC_LISTING_SELECT_SQL} from '../publicListings/store.js';
 
 export const hasPlacements=async q=>!!(await q("SELECT OBJECT_ID('dbo.lk_broker_placements','U') AS ready"))[0]?.ready;
@@ -35,9 +36,9 @@ export const approvedPlacement=(profileSource,outside)=>`EXISTS(SELECT 1 ${profi
 
 const view=(row,owner)=>{
   const {id,fee,rent,expires}=row;
-  const title=row.public_headline||row.propertytype;
-  const area=row.location_label||'';
-  const revision=createHash('sha256').update(JSON.stringify([id,title,area,rent,row.status,row.opted_out,row.accepted,row.display_name])).digest('hex');
+  const title=row.proposed_headline||row.public_headline||'Home for rent';
+  const area=row.proposed_area||row.location_label||'';
+  const revision=createHash('sha256').update(JSON.stringify([id,title,area,rent,row.status,row.opted_out,row.accepted,row.published,row.display_name,row.public_headline,row.location_label])).digest('hex');
   return {id,fee,rent,expires,revision,title,area,...(owner?{name:row.name,broker:row.display_name}:{}),
     status:!row.eligible?'paused':row.published?'published':row.accepted?'accepted':'invited'};
 };
@@ -83,7 +84,7 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
       VALUES(@tenant,@property,@actor,@broker,@profile,@fee,DATEADD(day,@days,SYSUTCDATETIME()))`,bind);
   } else if(placementAction(body?.action)){
     const {action,id,revision}=body;
-    exact(body,['action','id','revision']);
+    exact(body,action==='acceptHome'?['action','id','revision','headline','locationLabel']:['action','id','revision']);
     guard(isUuid(id),400);
     const [row]=await q(scope+' AND x.id=@id',{...args,id});
     guard(row);
@@ -91,14 +92,19 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
     if(action==='stopHome'){await stopHome(q,row,args.actor);}
     else if(action==='acceptHome'){
       guard(!owner&&row.eligible&&!row.accepted,409);
-      await q('UPDATE dbo.lk_broker_placements SET accepted=SYSUTCDATETIME() WHERE id=@id AND accepted IS NULL',{id});
+      // Keep the broker's wording private until the owner has seen it and approved publication.
+      const {headline,locationLabel}=parsePreferenceInput({headline:body.headline,locationLabel:body.locationLabel});
+      guard(headline&&(!row.location_label||locationLabel),400);
+      await q(`UPDATE dbo.lk_broker_placements SET accepted=SYSUTCDATETIME(),
+        proposed_headline=@headline,proposed_area=@locationLabel WHERE id=@id AND accepted IS NULL`,{id,headline,locationLabel});
     } else {
       guard(owner&&row.eligible&&row.accepted&&!row.published&&row.rent>0,409);
       await checkWrite(args.tenant);
-      const bind={...args,id,property:row.property_id,listing:row.listing};
+      const bind={...args,id,property:row.property_id,listing:row.listing,headline:row.proposed_headline,area:row.proposed_area};
       guard((await q(homes+' AND p.id=@property',bind)).length,409);
       await q(`UPDATE dbo.properties SET status='available' WHERE tenant_id=@tenant AND id=@property AND status='inactive';
-        UPDATE dbo.public_listing_preferences SET opted_out=0,opted_out_at=NULL,updated_at=SYSUTCDATETIME(),updated_by=@actor
+        UPDATE dbo.public_listing_preferences SET public_headline=@headline,location_label=COALESCE(@area,location_label),
+          opted_out=0,opted_out_at=NULL,updated_at=SYSUTCDATETIME(),updated_by=@actor
         WHERE tenant_id=@tenant AND property_id=@property AND public_id=@listing AND country_code='LK'`,bind);
       const code=await advertise(row);
       await q('UPDATE dbo.lk_broker_placements SET published=SYSUTCDATETIME(),code=@code WHERE id=@id',{id,code});

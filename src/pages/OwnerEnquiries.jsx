@@ -70,8 +70,8 @@ const OwnerEnquiries=()=>{
       <PropertyApplication key={'application:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyOffer key={'offer:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
     </article>)}
-    <div className="flex gap-4"><button disabled={offset===0||busy} onClick={()=>setOffset(n=>Math.max(0,n-50))}>Previous</button>
-      <button disabled={!current?.hasMore||busy} onClick={()=>setOffset(n=>n+50)}>Next</button></div>
+    {(offset>0||current?.hasMore)&&<div className="flex gap-4"><button disabled={offset===0||busy} onClick={()=>setOffset(n=>Math.max(0,n-50))}>{si?'පෙර':'Previous'}</button>
+      <button disabled={!current?.hasMore||busy} onClick={()=>setOffset(n=>n+50)}>{si?'ඊළඟ':'Next'}</button></div>}
   </section>;
 };
 export default OwnerEnquiries;

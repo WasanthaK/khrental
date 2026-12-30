@@ -85,6 +85,11 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await read('broker')).rent,undefined);
   assert.equal((await request('relief')).status,404);
   await mediaFixtures({q,tenantId,screens});
+  const billingState=()=>q(`SELECT stripe_subscription_id,subscription_status,quantity,inventory_json,comp_type,updated_at,
+    (SELECT COUNT(*) FROM dbo.management_billing_commands WHERE tenant_id=@tenantId) AS commands
+    FROM dbo.management_billing_accounts WHERE tenant_id=@tenantId`,{tenantId});
+  const billingBefore=await billingState();
+  assert.equal(billingBefore[0].stripe_subscription_id,null);
   await placements({request,ok,q,tenantId,terms});
   // A different property with no listing row. Keep both previous open
   // enquiries so the duplicate-enquiry guard is still exercised independently.
@@ -97,6 +102,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
     WHERE e.tenant_id=@tenantId AND e.property_id=@fresh AND e.consent_version='owner-broker-v1'
     AND JSON_VALUE(c.details,'$.status')='revoked'`,{tenantId,fresh});
   assert.equal(browserRows.length,2);
+  assert.deepEqual(await billingState(),billingBefore,'Placement and publication must leave management billing unchanged');
   await q('UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE tenant_id=@tenantId AND property_id=@fresh',{tenantId,fresh});
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
@@ -244,17 +250,23 @@ async function placements({request,ok,q,tenantId,terms}){
   const broker=await read('broker');
   assert.doesNotMatch(JSON.stringify(broker.placements),/Private name|Never disclose|@|tenant_id/);
   const [offer]=broker.placements.items;
-  const accepted=await ok(request('broker',action(offer,'acceptHome'),kit));
+  const proposal={...action(offer,'acceptHome'),headline:'Lake house near town',locationLabel:'Colombo'};
+  assert.equal((await request('broker',{...proposal,headline:'<img>'},kit)).status,400);
+  const accepted=await ok(request('broker',proposal,kit));
   assert.equal(accepted.placements.items[0].status,'accepted');
   assert.deepEqual(await target(),{});
   assert.equal((await q('SELECT opted_out FROM dbo.public_listing_preferences WHERE property_id=@home',{home}))[0].opted_out,true);
   const current=(await read('owner')).placements.items[0];
+  assert.equal(current.title,'Lake house near town');
+  assert.equal((await q('SELECT public_headline FROM dbo.public_listing_preferences WHERE property_id=@home',{home}))[0].public_headline,'Lake house');
+  assert.equal((await request('owner',action(row,'publishHome'),kit)).status,409);
   const published=await ok(request('owner',action(current,'publishHome'),kit));
   const live=published.placements.items[0];
   assert.equal(live.status,'published');
   const ad=published.kits.find(k=>k.assigned);
   assert.ok(ad&&ad.status==='ready');
   assert.equal((await publicAdvert(q,process.env,ad.code)).home.monthlyRent,48000);
+  assert.equal((await publicAdvert(q,process.env,ad.code)).home.title,'Lake house near town');
   assert.deepEqual(await target(),{id:live.id,name:'Sample Broker'});
   const submit=(who,body)=>request(who,body,'');
   const message={listingId:listing,country:'LK',consent:true,message:'When can I visit?',requestId:randomUUID()};

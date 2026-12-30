@@ -144,7 +144,9 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     return {status,json:{error:json}};
   });
   users.staff=await person('Profile reviewer');
-  for (const side of ['owner','broker','renter','staff']) {
+  users.visitor=await person('First browser applicant');
+  users.visitorSi=await person('Second browser applicant');
+  for (const side of ['owner','broker','renter','staff','visitor','visitorSi']) {
     users[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:users[side].id});
   }
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
@@ -424,7 +426,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   const errors=[];
   const open=async(who,width,listing)=>{
-    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker',visitor:'renter',visitorSi:'other'})[who]||who;
+    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker'})[who]||who;
     const context=await browser.createBrowserContext();
     const page=await context.newPage();
     page.setDefaultTimeout(12000);
@@ -433,7 +435,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await page.setRequestInterception(true);
     page.on('request',req=>{
       if(new URL(req.url()).origin!==origin){void req.abort();return;}
-      if(['renter','broker','applicant','staff'].includes(who) && req.headers()['x-tenant-id']){errors.push('Unexpected organization header');}
+      if(['renter','broker','applicant','staff','visitor','visitorSi'].includes(who) && req.headers()['x-tenant-id']){errors.push('Unexpected organization header');}
       void req.continue();
     });
     await page.setViewport({width,height:900});

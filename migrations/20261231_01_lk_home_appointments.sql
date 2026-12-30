@@ -12,6 +12,7 @@ BEGIN
   profile_id UNIQUEIDENTIFIER NOT NULL,
   fee INT NOT NULL CHECK(fee BETWEEN 1 AND 99999999),
   starts DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), expires DATETIME2 NOT NULL,
+  proposed_headline NVARCHAR(150) NULL, proposed_area NVARCHAR(120) NULL,
   accepted DATETIME2 NULL, published DATETIME2 NULL, stopped DATETIME2 NULL,
   code CHAR(24) NULL REFERENCES dbo.lk_broker_adverts(code),
   CHECK(principal<>broker_id AND expires>starts),
