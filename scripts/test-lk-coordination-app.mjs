@@ -301,6 +301,13 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   assert.doesNotMatch(JSON.stringify(drafting),/Sample tenant|{{premises}}/);
   const approve=(proposal,selected=templateId)=>api('owner','offer',{action:'agreement',version:3,templateId:selected,requestId:randomUUID(),...(proposal?{proposal}:{})});
   assert.equal((await approve()).status,409,'owner cannot skip broker preparation');
+  // Check earlier milestones before three draft submissions move the
+  // viewing out of the owner's twelve most recent events.
+  const history=(await current('owner')).history;
+  for (const key of ['view_confirmed','apply_submitted','offer_issue','offer_accept']) {
+    assert.ok(history.some(event=>event.kind===key && Number.isFinite(event.at)),key);
+  }
+  assert.doesNotMatch(JSON.stringify(history),/Private|Example entrance|@/);
   const {id:incomplete}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
     VALUES(@tenantId,'Lease with questions','<p>{{input:Landlord name}} · {{paymentDueOrdinal}}</p>')`,{tenantId});
   for (const [selected,checklist] of [[incomplete,'ready'],[templateId,'correction']]) {
@@ -332,11 +339,10 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   assert.equal((await approve('a'.repeat(64))).status,409);
   assert.equal((await current('broker')).history,undefined);
   assert.equal((await current('renter')).history,undefined);
-  const history=(await current('owner')).history;
-  for (const key of ['view_confirmed','apply_submitted','offer_issue','offer_accept']) {
-    assert.ok(history.some(event=>event.kind===key && Number.isFinite(event.at)),key);
-  }
-  assert.doesNotMatch(JSON.stringify(history),/Private|Example entrance|@/);
+  const latest=(await current('owner')).history;
+  assert.ok(latest.length<=12);
+  assert.equal(latest.filter(event=>event.kind==='proposeDraft').length,3);
+  assert.doesNotMatch(JSON.stringify(latest),/Landlord name|payment due day|Private|Example entrance|@/);
   const held=await one('SELECT status,rent FROM dbo.property_rental_offers WHERE enquiry_id=@id',{id});
   assert.equal(await readAd(kit.code),null);
   console.log('LK_MEDIA_SQL=PASS instant_handover no_channel_approval privacy changed_rent removed_link reservation');
