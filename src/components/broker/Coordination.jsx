@@ -156,7 +156,7 @@ export function Coordination({id,call,renterName}) {
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
     <div className="lk-body">
-      {view.role==='broker'&&<h3>{view.title}</h3>}
+      {view.role==='broker'&&<h3>{view.title} · {t('Enquiry|විමසීම')} {id.slice(-6).toUpperCase()}</h3>}
       <div role="status" aria-atomic="true">
         <div className="lk-role">{t(heading)}</div>
         <h3>{t(detail)}</h3>

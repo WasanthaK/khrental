@@ -37,6 +37,7 @@ export const labels={
   remind:'Add a private reminder|පෞද්ගලික මතක් කිරීමක් එක් කරන්න',viewing:'Viewing|නිවස බැලීම'
 };
 export const outcomes={
+  homeEnquiry:'Sent to the appointed broker|පත් කළ තැරැව්කරුට යැව්වා',stopHome:'Appointment ended|පත්වීම අවසන් කළා',
   invite:'Invitation sent|ඇරයුම යැව්වා',replace:'New broker invited|නව තැරැව්කරුට ඇරයුම යැව්වා',
   acceptWork:'Appointment accepted|පත්වීම පිළිගත්තා',declineWork:'Invitation declined|ඇරයුම ප්‍රතික්ෂේප කළා',
   takeOver:'Owner took over|හිමිකරු වැඩ භාරගත්තා',ask:'Update requested|ප්‍රගතිය විමසුවා',

@@ -41,16 +41,17 @@ const OwnerEnquiries=()=>{
     finally {setBusy(false);}
   };
   // A response for a previous workspace must never be painted in the new one.
+  const si=document.documentElement.lang.startsWith('si');
   const current=snapshot?.tenantId===activeTenantId?snapshot:null;
   return <section className="max-w-4xl mx-auto p-4 space-y-5">
     {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}
-    <h1 className="text-3xl font-semibold">Property enquiries</h1>
-    <p>Messages from verified seekers about your publicly listed properties. Enquiries do not reserve properties or confirm viewings.</p>
+    <h1 className="text-3xl font-semibold">{si?'නිවාස පිළිබඳ විමසීම්':'Property enquiries'}</h1>
+    <p>{si?'මෙහි එක් එක් විමසීම බලා මීළඟට කටයුතු කළ යුත්තේ කවුදැයි දැනගන්න.':'Follow each enquiry here and see who acts next.'}</p>
     {current&&user?.id&&<MediaKit key={'media:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!current&&!error&&<p role="status">Loading enquiries…</p>}
-    {current?.items.length===0&&<p>No enquiries on this page.</p>}
+    {current?.items.length===0&&<p>{si?'මෙම පිටුවේ විමසීම් නැහැ.':'No enquiries on this page.'}</p>}
     {current?.items.map(item=><article key={item.id} className="rounded-xl bg-white border p-5 space-y-3">
       <h2 className="text-xl font-semibold"><Link to={'/dashboard/properties/'+item.propertyId} className="underline">{item.title}</Link></h2>
       <p>{item.seekerName} · {item.seekerEmail}</p><p>Status: {item.status}</p>

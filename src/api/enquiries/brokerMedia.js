@@ -143,8 +143,9 @@ export async function mediaDesk({store,actor,owner,body,env}) {
   return store.withCoordination(actor,owner,async (q,checkWrite)=>{
     const args={actor:actor.actorId,...(owner?{tenant:actor.tenantId}:{})};
     const scoped=owner?' AND a.principal=@actor AND a.tenant_id=@tenant':' AND a.broker_id=@actor';
-    const homes=owner?(await q(stock+' AND pref.tenant_id=@tenant ORDER BY pref.public_id',args))
+    const availableHomes=async()=>owner?(await q(stock+' AND pref.tenant_id=@tenant ORDER BY pref.public_id',args))
       .map(r=>publicHome(r,env)).filter(Boolean):[];
+    const homes=await availableHomes();
     const profiles=owner?await q(directory+' ORDER BY b.display_name,b.public_id',args):[];
     if (!owner) {guard((await q('SELECT b.actor_id'+profileSource+' AND b.actor_id=@actor',args)).length);}
     const placements=await placementDesk({q,owner,args,checkWrite,profiles,body,eligible,advertise:async row=>{
@@ -157,6 +158,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
       await q(insert,bind);
       return code;
     }});
+    if(body?.action==='publishHome'){homes.splice(0,homes.length,...await availableHomes());}
     if (body!==undefined&&!placementAction(body?.action)) {
       if (owner && body?.action==='handover') {
         exact(body,['action','listing','broker','days']);

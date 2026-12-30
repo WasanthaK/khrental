@@ -86,6 +86,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await request('relief')).status,404);
   await mediaFixtures({q,tenantId,screens});
   await placements({request,ok,q,tenantId,terms});
+  await screens('homePlacement');
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');

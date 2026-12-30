@@ -130,3 +130,57 @@ export async function mediaScreens(open,errors){
   assert.deepEqual(errors,[]);
   console.log('LK_MEDIA_BROWSER=PASS owner broker anonymous link captions photos 4_exports withdrawal no_enquiry');
 }
+
+// The previous SQL case has ended. Re-appoint on the private home and use
+// the actual owner, broker and renter pages with separate authenticated sessions.
+export async function placementScreens(open,errors){
+  const click=async(page,s)=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
+  const choose=async(page,key,name)=>{
+    const selector='[data-appoint] select[name='+key+']';
+    const value=await page.$eval(selector,(el,text)=>Array.from(el.options).find(o=>o.text.includes(text))?.value,name);
+    assert.ok(value,name);await page.select(selector,value);
+  };
+  const owner=await open('principal',1100);
+  await click(owner,'[data-homes=owner] > summary');
+  await choose(owner,'property','Private name');
+  await choose(owner,'agent','Sample Broker');
+  assert.equal(await owner.$eval('[name=fee]',el=>el.value),'48000');
+  await click(owner,'[data-appoint] [name=agree]');
+  await click(owner,'[data-appoint] button');
+  await owner.waitForSelector('[data-home-status=invited]',{visible:true});
+  const broker=await open('broker',360);
+  await click(broker,'[data-accept-home]');
+  await broker.waitForSelector('[data-home-status=accepted]',{visible:true});
+  assert.match(await broker.$eval('[data-homes]',el=>el.innerText),/හිමිකරු/);
+  assert.doesNotMatch(await broker.$eval('[data-homes]',el=>el.innerText),/Private name|Never disclose/);
+  await owner.bringToFront();
+  await click(owner,'[data-homes] .lk-body > button');
+  await click(owner,'[data-publish-home]');
+  await owner.waitForSelector('[data-home-status=published]',{visible:true});
+  await click(owner,'[data-kit=owner] > summary');
+  const link=await owner.$eval('[data-kit] .ad-item a.ad-preview',el=>el.href);
+  const landing=await owner.browserContext().newPage();
+  await landing.goto(link);
+  const listing=await landing.$eval('a',a=>new URL(a.href).searchParams.get('listingId'));
+  assert.ok(listing);
+  for(const who of ['visitor','visitorSi']){
+    const renter=await open(who,360,listing);
+    await renter.waitForSelector('.enquiry-consent',{visible:true});
+    const text=await renter.$eval('.enquiry-consent',el=>el.innerText);
+    assert.match(text,/Sample Broker/);
+    assert.match(text,who==='visitor'?/owner/:/හිමිකරු/);
+    await renter.type('#enquiry-message','Is a visit possible?');
+    assert.ok(await renter.$eval('.enquiry-send',el=>el.disabled));
+    await click(renter,'.enquiry-consent input');
+    const sent=renter.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/property-enquiries'));
+    await click(renter,'.enquiry-send');
+    assert.equal((await sent).status(),201);
+    assert.ok(await renter.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await owner.bringToFront();
+  await click(owner,'.home-task details summary');
+  await click(owner,'[data-end-home]');
+  await owner.waitForSelector('[data-home-status]',{hidden:true});
+  assert.deepEqual(errors,[]);
+  console.log('LK_HOME_APPOINTMENT_BROWSER=PASS owner broker approval named_consent english sinhala two_renters stop');
+}

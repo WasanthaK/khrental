@@ -23,3 +23,8 @@
 .ad-kit small{display:block;margin-top:12px;font-size:14px;color:#415e72}
 .ad-kit .ad-share [role=status]:empty{display:none}
 .ad-kit .ad-share [role=status]{font-weight:650;color:var(--accent)}
+.ad-kit [data-appoint]{grid-template-columns:minmax(0,1fr);max-width:36rem}
+.ad-kit .home-task{overflow-wrap:anywhere;padding-bottom:1rem;margin-bottom:1rem;border-bottom:1px solid #d8e3ed}
+.ad-kit .home-task h3{font-size:1.2rem;margin-bottom:6px}
+.ad-kit label.home-agree{display:flex;align-items:flex-start;gap:10px;line-height:1.5}
+.ad-kit label.home-agree input{flex:0 0 20px;width:20px;height:20px;margin-top:2px;min-height:20px}

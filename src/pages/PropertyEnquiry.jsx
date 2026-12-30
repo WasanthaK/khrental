@@ -39,6 +39,23 @@ const PropertyEnquiry=()=>{
   const [loadedFor,setLoadedFor]=useState(null);
   const personalReady=state.ready && isAuthenticated && loadedFor===identity;
   const enabled=isPropertyEnquiriesEnabled();
+  const si=document.documentElement.lang.startsWith('si');
+  const checkBroker=enabled&&personalReady&&country==='LK'&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&window._env_?.VITE_LK_BROKER_MEDIA==='true';
+  const [assignment,setAssignment]=useState(null);
+  const [attempt,recheck]=useState(0);
+  const recipient=checkBroker&&assignment?.listingId===listingId&&assignment.identity===identity?assignment:null;
+  const broker=recipient?.broker;
+  const verifying=checkBroker&&!recipient?.ready;
+  useEffect(()=>{
+    let active=true;
+    setAssignment(null);setConsent(false);requestId.current=crypto.randomUUID();
+    if(checkBroker){
+      call({path:'/placement/'+listingId}).then(data=>{
+        if(active){setAssignment({identity,listingId,ready:true,broker:data.id?data:null});}
+      }).catch(()=>{if(active){setAssignment({identity,listingId,error:true});}});
+    }
+    return ()=>{active=false;};
+  },[checkBroker,identity,listingId,attempt]);
   useEffect(()=>{
     setMessage('');setConsent(false);requestId.current=crypto.randomUUID();
     setState(s=>({...s,error:'',notice:''}));
@@ -70,14 +87,19 @@ const PropertyEnquiry=()=>{
     setItems(data.items);setHasMore(data.hasMore);
   };
   const submit=async e=>{
-    e.preventDefault();setState(s=>({...s,busy:true,error:'',notice:''}));
+    e.preventDefault();
+    if(verifying||!consent){return;}
+    setState(s=>({...s,busy:true,error:'',notice:''}));
     try {
-      await call({method:'POST',body:{listingId,country,message,consent,requestId:requestId.current}});
+      await call({method:'POST',body:{listingId,country,message,consent,requestId:requestId.current,...(broker?{placementId:broker.id}:{})}});
       if(currentIdentity.current!==identity){return;}
       setMessage('');setConsent(false);requestId.current=crypto.randomUUID();
-      setState(s=>({...s,notice:'Your enquiry was sent to the owner. You’ll see their reply in My enquiries. This does not reserve the property or confirm a viewing.'}));
+      setState(s=>({...s,notice:broker?(si?'ඔබේ විමසීම හිමිකරුට ලැබුණා. මීළඟට කටයුතු කරන්නේ '+broker.name+'.':'The owner received your enquiry. '+broker.name+' will arrange the viewing.'): 'Your enquiry was sent to the owner. You’ll see their reply in My enquiries. This does not reserve the property or confirm a viewing.'}));
       await refresh();
-    } catch(err) {if(currentIdentity.current===identity){setState(s=>({...s,error:err.message}));}}
+    } catch(err) {if(currentIdentity.current===identity){
+      if(err.code==='PLACEMENT_CHANGED'){setConsent(false);recheck(n=>n+1);}
+      setState(s=>({...s,error:err.code==='PLACEMENT_CHANGED'&&si?'තැරැව්කරු වෙනස් වී ඇත. විස්තර බලා නැවත එකඟ වන්න.':err.message}));
+    }}
     finally {if(currentIdentity.current===identity){setState(s=>({...s,busy:false}));}}
   };
   const withdraw=async item=>{
@@ -135,18 +157,22 @@ const PropertyEnquiry=()=>{
               placeholder="Hi, I’m interested in this property. Is it still available, and when could I view it?"
               onChange={e=>{setMessage(e.target.value);requestId.current=crypto.randomUUID();}} />
             <p id="enquiry-message-limit" className="enquiry-hint">{message.length.toLocaleString()} / 2,000 characters · Keep payment details and personal documents out of your message.</p>
-            <label className="enquiry-consent"><input type="checkbox" required checked={consent} disabled={state.busy}
+            {verifying&&(recipient?.error?<button type="button" onClick={()=>recheck(n=>n+1)}>{si?'ලබන්නා නැවත පරීක්ෂා කරන්න':'Retry checking who will receive this'}</button>:
+              <p role="status">{si?'ලබන්නා පරීක්ෂා කරමින්…':'Checking who will receive this…'}</p>)}
+            {!verifying&&<label className="enquiry-consent"><input type="checkbox" required checked={consent} disabled={state.busy}
               aria-describedby="enquiry-consent-help"
               onChange={e=>{setConsent(e.target.checked);requestId.current=crypto.randomUUID();}} />
-              <span>I agree to share my name, verified email and this message with the property owner so they can reply.</span>
-            </label>
+              <span>{broker?(si?'මගේ නම, තහවුරු කළ ඊමේල් ලිපිනය සහ පණිවිඩය හිමිකරුට ලබා දීමටත්, '+broker.name+' තැරැව්කරුට නිවස බැලීමේ සිට ගිවිසුම අත්සන් කරන තෙක් කටයුතු සම්බන්ධීකරණය කිරීමටත් මම එකඟ වෙමි.':
+                'I agree to share my name, verified email and message with the owner and let '+broker.name+' coordinate my viewing and next steps through signing.'):
+                'I agree to share my name, verified email and this message with the property owner so they can reply.'}</span>
+            </label>}
             <p id="enquiry-consent-help" className="enquiry-hint">
               You can withdraw an open enquiry in My enquiries. To withdraw consent at any time, contact{' '}
               <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a>. The owner may already have read your message.
             </p>
-            <button type="submit" disabled={state.busy||!message.trim()||!consent} className="seeker-button enquiry-send">
-              {state.busy?'Sending…':'Send enquiry'}</button>
-            <p className="enquiry-hint enquiry-next">The owner can reply here in My enquiries. Sending a message does not reserve this property or confirm a viewing.</p>
+            <button type="submit" disabled={state.busy||verifying||!message.trim()||!consent} className="seeker-button enquiry-send">
+              {state.busy?(si?'යවමින්…':'Sending…'):(si?'විමසීම යවන්න':'Send enquiry')}</button>
+            <p className="enquiry-hint enquiry-next">{broker?(si?broker.name+' නිවස බැලීමේ කටයුතු සම්බන්ධීකරණය කරයි. නිවස තවම වෙන් කර නැහැ.':broker.name+' coordinates the viewing. This does not reserve the home.'):'The owner can reply here in My enquiries. Sending a message does not reserve this property or confirm a viewing.'}</p>
           </form>}
         </div>
       </div>}

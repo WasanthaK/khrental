@@ -1,7 +1,7 @@
 import {draftScreens,handoverScreens} from './test-private-draft.mjs';
 import {commissionScreens,privateChecks,privateScreens,revisedOfferScreens} from './test-private-broker.mjs';
 import {brokerBrowserFlags} from './lk-broker-config.mjs';
-import {mediaScreens,mountPublicMedia} from './test-lk-media.mjs';
+import {mediaScreens,placementScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
 // Mounted by the disposable R5 onboarding suite after its ordinary cases.
 import assert from 'node:assert/strict';
@@ -389,6 +389,7 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     import {MemoryRouter,Routes,Route} from 'react-router-dom';
     import './src/index.css';
     import {AuthProvider} from './src/hooks/useAuth';
+    import PropertyEnquiry from './src/pages/PropertyEnquiry.jsx';
     import OwnerEnquiries from './src/pages/OwnerEnquiries.jsx';
     import RentalJourney from './src/pages/RentalJourney.jsx';
     import Form from './src/pages/AgreementFormPage.jsx';
@@ -404,10 +405,11 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const ownerCall=({path,method='GET',body})=>requestMssqlApi('/api/owner-enquiries'+path,{method,body});
     const offer=h(Offer,{owner,enquiry:{id:${JSON.stringify(id)},country:'LK',title:'Palm House'},call:owner?ownerCall:call});
     const principal=location.search==='?principal';
-    const native=['?saman','?maya','?ravi'].includes(location.search) || principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
-    if (location.search==='?broker') {document.documentElement.lang='si';}
-    const actualPage=h(MemoryRouter,{initialEntries:[principal?'/dashboard/enquiries':'/rental-journey']},
-      h(AuthProvider,null,h(principal?OwnerEnquiries:RentalJourney)));
+    const visitor=location.search==='?visitor'||location.search==='?visitorSi';
+    const native=visitor||['?saman','?maya','?ravi'].includes(location.search) || principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
+    if (location.search==='?broker'||location.search==='?visitorSi') {document.documentElement.lang='si';}
+    const actualPage=h(MemoryRouter,{initialEntries:[visitor?'/enquire?listingId='+window.testListing+'&country=LK':principal?'/dashboard/enquiries':'/rental-journey']},
+      h(AuthProvider,null,h(visitor?PropertyEnquiry:principal?OwnerEnquiries:RentalJourney)));
     createRoot(document.querySelector('main')).render(native?actualPage:location.search==='?owner'?form:offer);
   `;
   const bundle=await build({configFile:false,publicDir:false,logLevel:'error',envFile:false,esbuild:{jsx:'automatic'},
@@ -421,8 +423,8 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
 async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId}) {
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   const errors=[];
-  const open=async(who,width)=>{
-    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker'})[who]||who;
+  const open=async(who,width,listing)=>{
+    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker',visitor:'renter',visitorSi:'other'})[who]||who;
     const context=await browser.createBrowserContext();
     const page=await context.newPage();
     page.setDefaultTimeout(12000);
@@ -436,11 +438,12 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     });
     await page.setViewport({width,height:900});
     await page.goto(origin+'/lease-app-test?'+who);
-    await page.evaluate(({token,tenant,user,brokerFlags})=>{
-      window._env_={...brokerFlags,VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
+    await page.evaluate(({token,tenant,user,brokerFlags,listing})=>{
+      if(listing){window.testListing=listing;}
+      window._env_={...brokerFlags,...(listing?{VITE_PROPERTY_ENQUIRIES_UI_ENABLED:'true'}:{}),VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
       localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token,user}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
-    },{brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
+    },{listing,brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }
@@ -472,6 +475,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
   };
   try {
+    if (phase==='homePlacement') {await placementScreens(open,errors);return;}
     if (phase==='media') {await mediaScreens(open,errors);return;}
     if (phase==='profile') {
       const staff=await open('staff',360);

@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {choose} from './lettingText.js';
 import {sriTime} from './coordinationText.js';
 import {artwork,caption,languages,publicLink,rentText,saveArtwork} from './mediaArt.js';
+import HomeAppointments from './HomeAppointments.jsx';
 import './media.css';
 
 export const kitsEnabled=globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true'&&globalThis.window?._env_?.VITE_LK_BROKER_MEDIA==='true';
@@ -76,7 +77,7 @@ function Share({kit,check}){
 }
 
 function HandOver({homes,brokers,submit,busy}){
-  if(!homes.length){return <p>{t('List an available home first.|පළමුව කුලියට දීමට ඇති නිවසක් ලැයිස්තුගත කරන්න.')}</p>;}
+  if(!homes.length){return <p>{t('Only published homes appear here. Use Appoint a broker for a private home.|මෙහි පෙනෙන්නේ පළ කළ නිවාස පමණයි. පෞද්ගලික නිවසකට තැරැව්කරුවෙකු පත් කරන්න තෝරන්න.')}</p>;}
   if(!brokers.length){return <p>{t('There are no approved brokers yet.|තවම අනුමත තැරැව්කරුවන් නැහැ.')}</p>;}
   return <form className="ad-form" onSubmit={e=>{
     e.preventDefault();const f=new FormData(e.currentTarget);
@@ -100,6 +101,7 @@ function HandOver({homes,brokers,submit,busy}){
 
 export default function MediaKit({call,owner=false}){
   const [data,setData]=useState(null),[notice,tell]=useState(''),[busy,setBusy]=useState(false);
+  const [homeNotice,report]=useState('');
   const seq=useRef(0);
   const load=useCallback(async (body,expected)=>{
     const ticket=Symbol();seq.current=ticket;
@@ -110,12 +112,19 @@ export default function MediaKit({call,owner=false}){
       const match=!expected||result.kits.some(k=>k.code===expected.code&&k.status==='ready'&&
         k.home.version===expected.home.version&&k.broker===expected.broker);
       if(!match){tell(t('The listing changed. Check the latest details and replace old posts.|දැන්වීම වෙනස් වුණා. නව විස්තර බලා පරණ දැන්වීම් වෙනස් කරන්න.'));}
-      else if(body){tell(body.action==='stop'?t('Link closed. Remove any posts elsewhere.|සබැඳිය නතර කළා. අනෙක් දැන්වීම් ඉවත් කරන්න.'):
+      else if(body&&['appoint','acceptHome','publishHome','stopHome'].includes(body.action)){
+        tell('');report(body.action==='stopHome'?t('Appointment ended.|පත්වීම අවසන් කළා.'):t('Saved. Check the next step below.|සුරකින ලදී. මීළඟ පියවර පහතින් බලන්න.'));
+      }
+      else if(body){report('');tell(body.action==='stop'?t('Link closed. Remove any posts elsewhere.|සබැඳිය නතර කළා. අනෙක් දැන්වීම් ඉවත් කරන්න.'):
         body.action==='handover'?t('Waiting for the broker to accept.|තැරැව්කරු පිළිගන්නා තුරු ඉන්න.'):t('Your advert is ready.|ඔබේ දැන්වීම සූදානම්.'));}
-      else {tell('');}
+      else {tell('');report('');}
       setData(result);return match;
     }catch(error){
       if(ticket===seq.current){
+        if(body&&['appoint','acceptHome','publishHome','stopHome'].includes(body.action)){
+          report(t('This home or appointment may have changed. Refresh and check before trying again.|නිවස හෝ පත්වීම වෙනස් වී තිබිය හැකියි. නැවත උත්සාහ කිරීමට පෙර යාවත්කාලීන කර බලන්න.'));
+          return false;
+        }
         if(!body||error.status===404){setData(null);}
         tell(error.status===404?t('Advertising is unavailable.|දැන්වීම් පළ කළ නොහැකියි.'):t('Refresh to check the latest handover before trying again.|නැවත උත්සාහ කිරීමට පෙර නවතම විස්තර බලන්න.'));
       }
@@ -135,8 +144,11 @@ export default function MediaKit({call,owner=false}){
     };
   },[load]);
   if(!kitsEnabled||(!notice&&!data)){return null;}
-  return <details className="lk-flow ad-kit" data-role={owner?'owner':'broker'} data-kit={owner?'owner':'broker'}>
-    <summary>{owner?t('Let a broker advertise a home|තැරැව්කරුවෙකුට දැන්වීම් භාර දෙන්න'):t('Share a property|නිවසක විස්තර බෙදා ගන්න')}{data?.kits.length?' ('+data.kits.length+')':''}</summary>
+  return <>
+  {data&&<HomeAppointments owner={owner} placements={data.placements} brokers={data.brokers}
+    submit={load} busy={busy} notice={homeNotice} refresh={()=>load()}/>}
+  <details className="lk-flow ad-kit" data-role={owner?'owner':'broker'} data-kit={owner?'owner':'broker'}>
+    <summary>{owner?t('Advertising only|දැන්වීම් පමණයි'):t('Share a property|නිවසක විස්තර බෙදා ගන්න')}{data?.kits.length?' ('+data.kits.length+')':''}</summary>
     <div className="lk-body">
       {notice&&<p role="status" className="lk-role">{notice}</p>}
       {data?.kits.map(k=><article key={k.code} className="ad-item">
@@ -149,10 +161,10 @@ export default function MediaKit({call,owner=false}){
           <button type="button" disabled={busy} className="lk-primary" data-accept-media onClick={()=>load({action:'accept',code:k.code})}>{t('Accept and get sharing tools|පිළිගෙන දැන්වීම් මෙවලම් ලබාගන්න')}</button>)}
         {k.status==='scheduled'&&<p>{t('Sharing starts on the agreed date.|එකඟ වූ දිනයේ බෙදා ගැනීම ඇරඹේ.')}</p>}
         {k.status==='unavailable'&&<p>{t('Remove your old posts. This link is unavailable.|පරණ දැන්වීම් ඉවත් කරන්න. සබැඳිය භාවිත කළ නොහැකියි.')}</p>}
-        <details><summary>{t('Stop sharing|බෙදා ගැනීම නතර කරන්න')}</summary>
+        {!k.assigned&&<details><summary>{t('Stop sharing|බෙදා ගැනීම නතර කරන්න')}</summary>
           <p>{t('The link and QR code will stop working. Remove any external posts separately.|සබැඳිය සහ QR කේතය නතර වේ. වෙනත් අඩවිවල දැන්වීම් ඉවත් කරන්න.')}</p>
           <button type="button" disabled={busy} data-stop-media onClick={()=>load({action:'stop',code:k.code})}>{t('Close this link|මෙම සබැඳිය නවත්වන්න')}</button>
-        </details>
+        </details>}
       </article>)}
       {data&&owner&&(data.kits.length?<details>
         <summary>{t('Hand over another home|තවත් නිවසක් භාර දෙන්න')}</summary>
@@ -161,5 +173,5 @@ export default function MediaKit({call,owner=false}){
       {data&&!owner&&!data.kits.length&&<p>{t('When you accept a home, its link and photos appear here.|ඔබ නිවසක් භාරගත් පසු එහි සබැඳිය සහ ඡායාරූප මෙහි පෙනෙනවා.')}</p>}
       <button type="button" disabled={busy} onClick={()=>load()}>{t('Refresh|නැවත බලන්න')}</button>
     </div>
-  </details>;
+  </details></>;
 }
