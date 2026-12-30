@@ -107,12 +107,36 @@ export const updates={
   handover:'Both have signed. The owner will check the final copy, deposit and first month’s rent before handing over keys.|දෙදෙනාම අත්සන් කළා. යතුරු දීමට පෙර හිමිකරු අවසන් පිටපත, තැන්පතුව හා පළමු මාසයේ කුලිය බලයි.',
   paused:tasks.paused,stopped:tasks.stopped
 };
-export function guidance(view) {
+// Names come only from this viewer's current enquiry and appointment.
+// In particular, a broker must never be given the owner's private enquiry receipt.
+function visibleName(view,renterName) {
+  const raw=view.turn==='broker'?view.broker:
+    view.turn==='renter'&&view.role==='owner'?renterName:null;
+  const name=typeof raw==='string'?raw.trim():'';
+  return name!=='Seeker'&&name.length<=200&&/^[\p{L}\p{M}\p{Zs}.'’ʼ–\p{Join_Control}-]+$/u.test(name)&&/\p{L}/u.test(name)?name:null;
+}
+const namedUpdates={
+  invitation:'{name} needs to accept the appointment.|{name} පත්වීම පිළිගත යුතුයි.',
+  viewing:'{name} needs to confirm the viewing time.|{name} නිවස බලන වේලාව තහවුරු කළ යුතුයි.',
+  apply:'{name} needs to submit the application in Quixo.|{name} Quixo හරහා අයදුම්පත යැවිය යුතුයි.',
+  recommend:'{name} will send a recommendation to the owner.|{name} හිමිකරුට නිර්දේශයක් යවයි.',
+  offer:'{name} needs to reply to the offer.|{name} යෝජනාවට පිළිතුරු දිය යුතුයි.',
+  relay:'{name} will pass the rent request to the owner.|{name} කුලිය ගැන ඉල්ලීම හිමිකරුට යවයි.',
+  prepare:'{name} needs to check the agreed amounts.|{name} එකඟ වූ මුදල් පරීක්ෂා කළ යුතුයි.',
+  review:'{name} needs to review the latest agreement.|{name} නවතම ගිවිසුම පරීක්ෂා කළ යුතුයි.',
+  signing:'{name} needs to arrange signing.|{name} අත්සන් කිරීමට වේලාවක් යොදා ගත යුතුයි.',
+  signature:'{name} needs to sign the agreement.|{name} ගිවිසුමට අත්සන් කළ යුතුයි.'
+};
+
+export function guidance(view,renterName) {
   const mine=view.turn===view.role || (view.turn==='both' && view.role!=='broker');
   const reply=view.role==='broker' && view.actions.includes('update') && !mine;
+  const name=mine||reply?null:visibleName(view,renterName);
+  const message=view.phase==='viewing'&&view.turn==='broker'?
+    '{name} needs to arrange a viewing.|{name} නිවස පෙන්වීමට වේලාවක් යොදා ගත යුතුයි.':namedUpdates[view.phase];
   return {
     heading:mine||reply?'Your turn|ඔබේ වාරයයි':waitingFor[view.turn]||'For your information|ඔබේ දැනගැනීමට',
-    detail:reply?labels.update:mine?tasks[view.phase]:updates[view.phase],
+    detail:reply?labels.update:mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):updates[view.phase],
     primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
   };
 }

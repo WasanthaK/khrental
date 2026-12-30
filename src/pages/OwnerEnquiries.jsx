@@ -64,7 +64,7 @@ const OwnerEnquiries=()=>{
         <div className="flex gap-4"><button disabled={busy||!(drafts[item.id]??item.response??'').trim()} onClick={()=>save(item,'responded')} className="bg-blue-900 text-white rounded px-4 py-2 disabled:opacity-50">Save response</button>
           <button disabled={busy} onClick={()=>save(item,'closed')} className="border rounded px-4 py-2">Close enquiry</button></div>
       </>:item.response&&<p className="whitespace-pre-wrap">{item.response}</p>}
-      {user?.id&&item.country==='LK'&&<Coordination key={user.id+':'+activeTenantId+':'+item.id} id={item.id} call={viewingCall}/>}
+      {user?.id&&item.country==='LK'&&<Coordination key={user.id+':'+activeTenantId+':'+item.id} id={item.id} call={viewingCall} renterName={item.seekerName}/>}
       <PropertyViewing key={activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyApplication key={'application:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyOffer key={'offer:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
