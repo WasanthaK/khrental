@@ -129,24 +129,27 @@ export default function PrivateBrokerTest({test,busy,load}) {
   },[busy,test.version]);
   // A fragment selects the view, never the signed-in person or their permissions.
   const [anchor,open]=useState(()=>window.location.hash);
-  const selected=/^#practice-(group|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
+  const selected=/^#practice-(group|run2|run3|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
   const route=selected?.[2]||'simple',example=selected?.[1]==='example';
+  const run=selected?.[1]||'group';
+  const repeat=run==='run2'||run==='run3';
+  const scope=repeat?{run}:{};
   const kind=example?(selected?.[3]==='unpaid'?'unpaid':'paid'):'group';
-  const navigate=(toExample,toRoute,panel='journey')=>{
-    window.location.hash='practice-'+(toExample?'example':'group')+'-'+toRoute+'-'+panel;
+  const navigate=(target,toRoute,panel='journey')=>{
+    window.location.hash='practice-'+target+'-'+toRoute+'-'+panel;
   };
   useEffect(()=>{
     const follow=()=>{
       const hash=window.location.hash;
       open(hash);
-      if (/^#practice-(group|example)-(simple|notary)$/.test(hash)) {load();}
+      if (/^#practice-(group|run2|run3|example)-(simple|notary)$/.test(hash)) {load();}
     };
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
   },[load]);
-  const link='#practice-'+(example?'example':'group')+'-'+route;
+  const link='#practice-'+run+'-'+route;
   const reading=anchor===link;
-  const flow=test.routes?.[route][example?'example':'group'];
+  const flow=test.routes?.[route][run];
   const next=flow?.next;
   const t=label=>choose(label,si,next?.actor);
   const {money,completed,stepMessage,practiceButton}=wording(t);
@@ -157,8 +160,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
       'Sample home, Lake Road, Colombo|ආදර්ශ නිවස, ලේක් පාර, කොළඹ')
   ].join(' · ');
   const choosing=!example&&next?.actor===test.role&&next?.action==='issue';
-  const stepId=route+':'+test.version;
-  const selectedRent=selection?.stepId===stepId?selection.value:flow.firstRentBeforeKeys??false;
+  const stepId=run+':'+route+':'+test.version;
+  const selectedRent=selection?.stepId===stepId?selection.value:flow?.firstRentBeforeKeys??false;
   const revising=next?.action==='issue'&&flow.history.at(-1)?.action==='relay';
   const comparing=revising||next?.action==='relay';
   const missingRent=comparing&&!(Number.isSafeInteger(flow.requestedRent)&&flow.requestedRent>0);
@@ -169,9 +172,12 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const send=(mode,details={})=>{
     if(mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign','returnCopy',
       'provideSlips','checkDeposit','checkRent','giveKeys','confirmKeys'].includes(next?.action))) {submitted.current=true;}
-    load({action:'privateTest',mode,version:test.version,route,...details,
+    load({action:'privateTest',mode,version:test.version,route,...scope,...details,
       ...(choosing&&mode==='act'?{firstRentBeforeKeys:selectedRent}:{})});
   };
+  if (!test.pending&&!flow) {
+    return <button type="button" onClick={()=>navigate('group',route)}>{t('Back to my group|මගේ කණ්ඩායමට යන්න')}</button>;
+  }
   return <section className="lk-flow" lang={si?"si":"en"} data-role={next?.actor||commission?.actor||test.role||'broker'} data-private-practice>
     <div className="lk-body">
       <div className="lk-practice-title">
@@ -187,11 +193,18 @@ export default function PrivateBrokerTest({test,busy,load}) {
       {test.pending?<p className="lk-role">{t('{broker}, wait for the test operator to approve your private group.|{broker}, පරීක්ෂණ නිලධාරියා කණ්ඩායම අනුමත කරන තෙක් රැඳී සිටින්න.')} <code>{test.reference}</code></p>:<>
         {test.role==='broker'&&<p>{t('{broker} approved for practice only|{broker}ට පුහුණුව සඳහා පමණක් අවසර ඇත')}</p>}
         <label>{t('Agreement|ගිවිසුම')}
-          <select disabled={busy} value={route} onChange={e=>navigate(example,e.target.value)}>
+          <select disabled={busy} value={route} onChange={e=>navigate(test.routes[e.target.value][run]?run:'group',e.target.value)}>
             <option value="simple">{t('Simple agreement|සරල ගිවිසුම')}</option>
             <option value="notary">{t('External notary|බාහිර නොතාරිස්')}</option>
           </select>
         </label>
+        {!example&&test.routes[route].run2&&<label>{t('Practice run|පුහුණු වාරය')}
+          <select data-practice-run disabled={busy} value={run} onChange={e=>navigate(e.target.value,route)}>
+            <option value="group">{t('Original|මුල් වාරය')}</option>
+            <option value="run2">{t('Run 2|2 වන වාරය')}</option>
+            <option value="run3">{t('Run 3|3 වන වාරය')}</option>
+          </select>
+        </label>}
         <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')}{!comparing&&<> · {t('Monthly rent|මාසික කුලිය')} {money(flow.rent)}</>}</p>
         {flow.advertOpen&&!reading&&<a className="lk-draft" href={link}>{t('Open {broker}’s private advert|{broker}ගේ පෞද්ගලික දැන්වීම බලන්න')}</a>}
         {reading&&flow.advertOpen&&<article className="lk-form" aria-label={t('Private advert|පෞද්ගලික දැන්වීම')}>
@@ -223,15 +236,17 @@ export default function PrivateBrokerTest({test,busy,load}) {
             </>}
           </>:<>
             <h3>{t('Both confirmed key handover|දෙදෙනාම යතුරු භාරදීම තහවුරු කළා')}</h3>
-            <p>{t('Two practice signatures. Deposit of Rs. 100,000 and first rent of Rs. 48,000 checked separately.|ආදර්ශ අත්සන් දෙකයි. රු. 100,000ක තැන්පතුව සහ රු. 48,000ක පළමු මාසයේ කුලිය වෙන වෙනම බැලුවා.')}</p>
+            <p data-handover-receipts>{t(flow.receipts.includes('checkRent')?
+              'Two practice signatures. Deposit of Rs. 100,000 and first rent of Rs. 48,000 checked separately.|ආදර්ශ අත්සන් දෙකයි. රු. 100,000ක තැන්පතුව සහ රු. 48,000ක පළමු මාසයේ කුලිය වෙන වෙනම බැලුවා.':
+              'Two practice signatures. Maya confirmed the Rs. 100,000 deposit. First rent was not required before handover.|ආදර්ශ අත්සන් දෙකයි. මායා රු. 100,000ක තැන්පතුව ලැබුණු බව තහවුරු කළා. යතුරු භාර දීමට පෙර පළමු මාසයේ කුලිය ගෙවීම අවශ්‍ය වුණේ නැහැ.')}</p>
             {flow.copyAccepted&&<p>{t('The corrected paper copy was accepted.|නිවැරදි කළ කඩදාසි පිටපත පිළිගත්තා.')}</p>}
           </>}
         </div>
-        {!example&&<PrivateDraft key={[route,test.role,flow.draft?.id,next?.action].join('/')}
+        {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
           flow={flow} mine={mine} busy={busy} t={t} send={data=>send('review',data)}/>}
-        {commission&&<PrivateCommission t={t} key={route+kind} view={commission} kind={kind} example={example} busy={busy}
-          chooseCase={choice=>navigate(true,route,choice)}
-          send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars})}/>}
+        {commission&&<PrivateCommission t={t} key={run+route+kind} view={commission} kind={kind} example={example} busy={busy}
+          chooseCase={choice=>navigate('example',route,choice)}
+          send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars,...scope})}/>}
         <FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
           onChange={choosing?value=>selectRent({stepId,value}):undefined}/>
         <div className="lk-buttons">
@@ -242,7 +257,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <button className="lk-primary" disabled={busy} onClick={()=>send('step')}>{t('Play one step|එක් පියවරක් බලන්න')}</button>
             <button disabled={busy} onClick={()=>send('finish')}>{t('Run all remaining example steps|ඉතිරි ආදර්ශ පියවර සියල්ල බලන්න')}</button>
           </>}
-          <button disabled={busy} onClick={()=>navigate(!example,route)}>{example?t('Back to my group|මගේ කණ්ඩායමට යන්න'):t('Watch a separate example|වෙනම උදාහරණයක් බලන්න')}</button>
+          <button disabled={busy} onClick={()=>navigate(example?'group':'example',route)}>{example?t('Back to my group|මගේ කණ්ඩායමට යන්න'):t('Watch a separate example|වෙනම උදාහරණයක් බලන්න')}</button>
         </div>
         {flow.history.length>0&&<details>
           <summary>{t('Review completed steps|කළ පියවර බලන්න')}</summary>
