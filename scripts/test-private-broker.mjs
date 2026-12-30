@@ -63,10 +63,13 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         await screens('draft-'+route);
         view=(await desk('ravi')).privateTest;
         const latest=view.routes[route].group;
-        assert.equal(latest.next.action,'scheduleSigning');
+        assert.deepEqual(latest.next,{action:'sign',actor:'renter'});
+        assert.deepEqual(latest.signed,['owner']);
         assert.equal(latest.draft.version,3);
         assert.notEqual(latest.draft.id,draft.id);
-        assert.deepEqual(latest.history.slice(-2).map(e=>e.draftVersion),[3,3]);
+        assert.deepEqual(latest.history.slice(-4).map(e=>[e.action,e.draftVersion]),[
+          ['shareDraft',3],['approveDraft',3],['scheduleSigning',undefined],['sign',3]
+        ]);
         await desk('maya',approval,409);
         console.log('PRIVATE_DRAFT_SQL=PASS '+route+' old_client stale_version role_gate approvals_v3');
         continue;
@@ -154,7 +157,7 @@ export async function privateScreens(open,wait,click,errors) {
   await click(broker,'Do my practice step');
   await wait(broker,'Confirm posting');
   await click(broker,'Do my practice step');
-  await wait(broker,'Ask Saman for a viewing');
+  await wait(broker,'Ravi needs to ask Saman for a viewing.');
   await checkIdentity(broker,'saman','Saman · Broker');
   const link=await broker.$eval('[data-private-practice] a',el=>el.hash);
   assert.equal(link,'#practice-group-simple');
@@ -178,11 +181,11 @@ export async function privateScreens(open,wait,click,errors) {
   await click(renter,'Run all remaining example steps');
   await wait(renter,'The corrected paper copy was accepted.');
   await click(renter,'Back to my group');
-  await wait(renter,'Agree and invite Saman');
+  await wait(renter,'Maya needs to invite Saman.');
   await checkIdentity(renter,'ravi','Ravi · Renter');
   assert.equal(new URL(renter.url()).hash,'#practice-group-notary-journey');
   await renter.select('[data-private-practice] select','simple');
-  await wait(renter,'Arrange a visit');
+  await wait(renter,'Saman needs to arrange a visit for Ravi.');
   for (const page of [owner,broker,renter]) {
     assert.equal(await page.$eval('[data-private-practice]',el=>el.scrollWidth<=el.clientWidth+1),true);
   }

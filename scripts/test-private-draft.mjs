@@ -81,6 +81,45 @@ export async function draftScreens(route,open,wait,click,errors) {
   await wait(renter,'සමන් · තැරැව්කරු');
   await renter.waitForFunction(()=>document.querySelector('[data-private-practice] [role=status] h3')?.innerText.includes('සමන්'));
   assert.equal(await renter.$(read),null);
+  const refresh=async page=>{
+    await page.bringToFront();
+    const lang=await page.$eval(root,el=>el.lang);
+    await click(page,lang==='si'?'ප්‍රගතිය නැවත බලන්න':'Refresh progress');
+  };
+  const waitingForSigner=async(page,name,si=false)=>{
+    await page.waitForFunction((selector,person)=>document.querySelector(selector)?.innerText.includes(person),
+      {},root+' [role=status] h3',name);
+    await wait(page,(si?'ඊළඟ වාරය · ':'Waiting for ')+name);
+    const message=await page.$eval(root+' .lk-next',el=>el.innerText);
+    assert.ok(message.startsWith(name+(si?' ':' needs to sign')),message);
+    assert.equal(message.includes(si?'නොතාරිස්':'external notary'),route==='notary');
+    assert.equal(await page.$(approve),null);
+    assert.ok(await page.$eval(root,el=>el.scrollWidth<=el.clientWidth+1));
+  };
+  await refresh(broker);
+  await wait(broker,'Arrange signing with Maya and Ravi.');
+  await click(broker,'Arrange practice signing');
+  await waitingForSigner(broker,'Maya');
+  await click(broker,'සිංහල');
+  await waitingForSigner(broker,'මායා',true);
+  await refresh(renter);
+  await waitingForSigner(renter,'මායා',true);
+  await refresh(owner);
+  await wait(owner,'Your turn · Maya');
+  await click(owner,'Record my practice signature');
+  await waitingForSigner(owner,'Ravi');
+  await owner.click(root+' details:last-of-type summary');
+  const history=await owner.$eval(root+' ol',el=>el.innerText);
+  assert.ok(history.includes('Practice signature recorded'));
+  assert.ok(!history.includes('Record my practice signature'));
+  await refresh(broker);
+  await waitingForSigner(broker,'රවි',true);
+  await click(broker,'English');
+  await waitingForSigner(broker,'Ravi');
+  await refresh(renter);
+  await wait(renter,'මගේ ආදර්ශ අත්සන සටහන් කරන්න');
+  assert.equal(await renter.$eval(approve,el=>el.innerText),'මගේ ආදර්ශ අත්සන සටහන් කරන්න');
+  console.log('PRIVATE_SIGNING_BROWSER=PASS '+route+' broker_waits owner_signs renter_next history English Sinhala');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_DRAFT_BROWSER=PASS '+route+' owner_return renter_return revised_terms fresh_consent keyboard mobile desktop English Sinhala');
 }
