@@ -71,6 +71,12 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
           ['shareDraft',3],['approveDraft',3],['scheduleSigning',undefined],['sign',3]
         ]);
         await desk('maya',approval,409);
+        await screens('handover-'+route);
+        view=(await desk('maya')).privateTest;
+        const handover=view.routes[route].group;
+        assert.deepEqual(handover.signed,['owner','renter']);
+        assert.deepEqual(handover.receipts,['checkDeposit','checkRent']);
+        assert.equal(handover.history.filter(step=>step.action==='missingPage').length,route==='notary'?1:0);
         console.log('PRIVATE_DRAFT_SQL=PASS '+route+' old_client stale_version role_gate approvals_v3');
         continue;
       }

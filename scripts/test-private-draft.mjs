@@ -98,14 +98,20 @@ export async function draftScreens(route,open,wait,click,errors) {
   };
   await refresh(broker);
   await wait(broker,'Arrange signing with Maya and Ravi.');
+  const plan=page=>page.$eval(root+' [data-signing-plan]',el=>el.innerText);
+  const suggestion=await plan(broker);
+  assert.match(suggestion,/2027.*Sri Lanka time/);
+  assert.ok(suggestion.includes(route==='notary'?'Sample notary’s office':'Sample home'));
   await click(broker,'Arrange practice signing');
   await waitingForSigner(broker,'Maya');
   await click(broker,'සිංහල');
   await waitingForSigner(broker,'මායා',true);
+  assert.match(await plan(broker),/ශ්‍රී ලංකා වේලාව/);
   await refresh(renter);
   await waitingForSigner(renter,'මායා',true);
   await refresh(owner);
   await wait(owner,'Your turn · Maya');
+  assert.equal(await plan(owner),suggestion);
   await click(owner,'Record my practice signature');
   await waitingForSigner(owner,'Ravi');
   await owner.click(root+' details:last-of-type summary');
@@ -122,4 +128,75 @@ export async function draftScreens(route,open,wait,click,errors) {
   console.log('PRIVATE_SIGNING_BROWSER=PASS '+route+' broker_waits owner_signs renter_next history English Sinhala');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_DRAFT_BROWSER=PASS '+route+' owner_return renter_return revised_terms fresh_consent keyboard mobile desktop English Sinhala');
+}
+
+// Start with only the owner's signature, after the draft checks above.
+export async function handoverScreens(route,open,wait,click,errors) {
+  const root='[data-private-practice]';
+  const participant=async(who,width)=>{
+    const page=await open(who,width);
+    await page.waitForSelector(root+' select:enabled');
+    if (route==='notary') {await page.select(root+' select',route);}
+    return page;
+  };
+  const refresh=async page=>{
+    await page.bringToFront();
+    await click(page,'Refresh progress');
+  };
+  const fit=async page=>assert.ok(await page.$eval(root,el=>el.scrollWidth<=el.clientWidth+1));
+  const owner=await participant('maya',320);
+  const renter=await participant('ravi',390);
+  await wait(renter,'Record my practice signature');
+  await click(renter,'Record my practice signature');
+  if (route==='notary') {
+    await wait(renter,'Maya needs to submit the complete notarised copy');
+    await refresh(owner);
+    await click(owner,'Submit sample copy');
+    await wait(owner,'One page is missing. Include the missing page');
+    assert.equal(await owner.$eval(root+' button.lk-primary',el=>el.innerText),'Resubmit complete sample copy');
+    await click(owner,'සිංහල');
+    await wait(owner,'එක් පිටුවක් අඩුයි.');
+    await fit(owner);
+    await refresh(renter);
+    await wait(renter,'Maya needs to resubmit the full notarised copy');
+    assert.equal(await renter.$(root+' button.lk-primary'),null);
+    await owner.bringToFront();
+    await click(owner,'සම්පූර්ණ ආදර්ශ පිටපත නැවත යවන්න');
+    await wait(owner,'ඊළඟ වාරය · රවි');
+    await click(owner,'English');
+    await refresh(renter);
+  }
+  await click(renter,'Add both sample slips');
+  await wait(renter,'Maya needs to confirm receipt of the Rs. 100,000 deposit.');
+  await refresh(owner);
+  await click(owner,'Confirm sample deposit');
+  await click(owner,'Confirm sample rent');
+  await click(owner,'I gave Ravi the practice keys');
+  await wait(owner,'Ravi needs to confirm receiving the keys.');
+  await refresh(renter);
+  await wait(renter,'Confirm that you received the keys from Maya.');
+  await click(renter,'I received the practice keys');
+  await wait(renter,'Maya needs to confirm handing over the keys.');
+  assert.equal(await renter.$(root+' .lk-warning'),null);
+  assert.equal(await renter.$('[data-fee-stage]'),null);
+  await refresh(owner);
+  await wait(owner,'Ravi confirmed receiving the keys.');
+  await wait(owner,'Complete practice handover');
+  const warning=()=>owner.$eval(root+' .lk-warning',el=>el.innerText);
+  assert.match(await warning(),/due to Saman.*Rs. 50,000.*No money will move/);
+  await fit(owner);
+  await click(owner,'සිංහල');
+  await wait(owner,'ආදර්ශ යතුරු භාරදීම අවසන් කරන්න');
+  assert.match(await warning(),/සමන්.*රු. 50,000/);
+  await fit(owner);
+  await click(owner,'English');
+  await click(owner,'Complete practice handover');
+  await wait(owner,'Both confirmed key handover');
+  await wait(owner,'Add a bank transfer slip');
+  assert.equal(await owner.$(root+' .lk-warning'),null);
+  await refresh(renter);
+  await wait(renter,'Both confirmed key handover');
+  assert.equal(await renter.$('[data-fee-stage]'),null);
+  assert.deepEqual(errors,[]);
+  console.log('PRIVATE_HANDOVER_BROWSER=PASS '+route+' renter_receipt fee_disclosure owner_only English Sinhala');
 }

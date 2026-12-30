@@ -70,6 +70,7 @@ function replay(route,track,example,role) {
       state=runLetting(state,'owner',{action:'approveAdvert',revision:state.revision,data:{}},now).state;
     }
     const event={actor,action,automated:example||actor==='reviewer'};
+    if (action==='scheduleSigning') {event.signingAt=state.signingAt;}
     // An earlier offer keeps its own rent when a later offer replaces it.
     if (action==='issue') {event.rent=state.rent;}
     if (['prepareDraft','shareDraft','approveDraft','returnDraft','correct','sign'].includes(action)) {
@@ -96,6 +97,8 @@ function replay(route,track,example,role) {
   const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
   const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
   return {draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+    ...(action==='scheduleSigning'?{signingAt:steps[count][2].at}:action==='sign'?{signingAt:state.signingAt}:{}),
+    ...(role==='owner'&&!example&&action==='confirmKeys'&&actor==='owner'?{closingFee:state.fee}:{}),
     requestedRent:state.requested??null,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};

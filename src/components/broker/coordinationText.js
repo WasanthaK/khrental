@@ -48,8 +48,11 @@ export const fields={
   recommend:{key:'result',choices:['proceed','check','wait']},update:{key:'note',choices:['onTime','waiting','delayed']},
   prepare:{key:'checklist',choices:['ready','correction']}
 };
-export const sriTime=value=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium',timeStyle:'short'}).format(value);
 export const toInput=value=>new Date(value+19800000).toISOString().slice(0,16);
+export function sriTime(value,si=false) {
+  if (si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length) {return toInput(value).replace('T',' ');}
+  return new Intl.DateTimeFormat(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium',timeStyle:'short'}).format(value);
+}
 export const fromInput=value=>Date.parse(value+':00+05:30');
 export const rupees=n=>'Rs. '+n.toLocaleString('en-LK');
 
@@ -134,9 +137,15 @@ export function guidance(view,renterName) {
   const name=mine||reply?null:visibleName(view,renterName);
   const message=view.phase==='viewing'&&view.turn==='broker'?
     '{name} needs to arrange a viewing.|{name} නිවස පෙන්වීමට වේලාවක් යොදා ගත යුතුයි.':namedUpdates[view.phase];
+  const proposed=view.phase==='signing'&&view.meeting;
+  const signingUpdate=name?
+    '{name} will confirm the signing details with both parties.|{name} දෙපාර්ශ්වය සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරයි.'.replaceAll('{name}',()=>name):
+    'The broker will confirm the signing details with both parties.|තැරැව්කරු දෙපාර්ශ්වය සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරයි.';
   return {
     heading:mine||reply?'Your turn|ඔබේ වාරයයි':waitingFor[view.turn]||'For your information|ඔබේ දැනගැනීමට',
-    detail:reply?labels.update:mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):updates[view.phase],
+    detail:reply?labels.update:proposed?(mine?
+      'Confirm the signing details with the owner and renter.|හිමිකරු සහ කුලීකරු සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරගන්න.':signingUpdate):
+      mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):updates[view.phase],
     primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
   };
 }

@@ -53,9 +53,23 @@ for (const route of ['simple','notary']) {
     assert.equal(read().example.next,null);
     assert.equal(read().group.history.length,0);
     assert.ok(read().example.history.every(step=>step.automated));
-    let count=0;
+    let count=0,signingAt;
     while (read().group.next) {
       const view=read().group;
+      const final=view.next.actor==='owner'&&view.next.action==='confirmKeys';
+      for (const who of ['owner','renter','broker']) {
+        const group=practiceView(p,who)[route].group;
+        assert.equal(group.closingFee,final&&who==='owner'?50000:undefined);
+        assert.equal(group.commissions,undefined);
+        if (view.next.action==='scheduleSigning') {
+          assert.ok(Number.isSafeInteger(group.signingAt));
+          signingAt??=group.signingAt;
+          assert.equal(group.signingAt,signingAt);
+        } else if (view.next.action==='sign') {
+          assert.equal(group.signingAt,signingAt);
+          assert.equal(group.history.find(e=>e.action==='scheduleSigning').signingAt,signingAt);
+        } else {assert.equal(group.signingAt,undefined);}
+      }
       if (view.next.action==='giveKeys') {
         assert.deepEqual(view.signed,['owner','renter']);
         assert.equal(view.copyAccepted,route==='notary');
