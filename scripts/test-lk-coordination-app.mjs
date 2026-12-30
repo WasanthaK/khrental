@@ -90,6 +90,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await read('owner')).phase,'checkDraft');
   const prior=(await read('broker')).revision;
   await ok(command('owner','replace',{...terms,broker:owner.directory.find(p=>p.name==='Second Broker').id,fee:40000}));
+  assert.equal((await read('owner')).broker,'Second Broker');
   assert.equal((await command('broker','prepare',{checklist:'ready'},prior)).status,404);
   assert.equal((await request('broker')).status,404);
   assert.deepEqual((await ok(request('broker',undefined,desk))).items,[]);
@@ -168,7 +169,7 @@ export async function runCoordinationScreens(open,errors) {
   };
   const owner=await open('principal',1180);
   await stage(owner,'invitation');
-  assert.match(await owner.$eval('[data-stage] [role=status]',e=>e.innerText),/Waiting for the broker/);
+  assert.match(await owner.$eval('[data-stage] [role=status]',e=>e.innerText),/Waiting for the broker[\s\S]*Sample Broker needs to accept the appointment/);
   assert.match(await owner.$eval('h1',e=>e.innerText),/Property enquiries/);
   const broker=await open('broker',360);
   await stage(broker,'invitation');

@@ -263,3 +263,13 @@ test('BC4 · an expired counteroffer cannot change the rent',()=>{
   a.act('owner','issue',{until:start+day*5},view.revision);
   assert.equal(a.view('renter').rent,50000);
 });
+
+test('Practice names follow the active role and selected language, including a changed roster',()=>{
+  const names={owner:'Nimali|නිමාලි',renter:'Kamal|කමල්',broker:'Asha|ආශා'};
+  const message='{actor} needs to sign the agreement.|{actor} ගිවිසුමට අත්සන් කළ යුතුයි.';
+  assert.equal(choose(message,false,'owner',names),'Nimali needs to sign the agreement.');
+  assert.equal(choose(message,true,'renter',names),'කමල් ගිවිසුමට අත්සන් කළ යුතුයි.');
+  assert.equal(choose(people.broker,false,'owner',names),'Asha · Broker');
+  assert.equal(choose(actions.shareDraft,true,'owner',names),'අනුමත කර කමල්ට යවන්න');
+  assert.equal(choose(milestones.inviteApplicant,false,'broker',names),'Kamal invited to apply');
+});

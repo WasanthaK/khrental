@@ -1,41 +1,40 @@
 import {useState} from 'react';
-import {choose,people} from './lettingText.js';
+import {people} from './lettingText.js';
 
-const t=label=>choose(label,document.documentElement.lang.startsWith('si'));
-const who=role=>t(role==='reviewer'?'Practice reviewer|ආදර්ශ පරීක්ෂක':people[role]);
 const taskText={
   transfer:'Add a bank transfer slip|බැංකු මාරු රිසිට්පත එක් කරන්න',
   deposit:'Add a bank deposit slip|බැංකු තැන්පතු රිසිට්පත එක් කරන්න',
   late:'Let the payment deadline pass|ගෙවීමේ දිනය ඉක්මවූ අවස්ථාව බලන්න',
   claim:'Report nonpayment with the invoice and bank statement|බිල්පත හා බැංකු ප්‍රකාශය සමඟ නොගෙවීම ගැන පැමිණිලි කරන්න',
   challenge:'Challenge with a sample slip for the wrong payment|වෙනත් ගෙවීමක රිසිට්පතක් ඉදිරිපත් කර විරෝධය දක්වන්න',
-  review:'Compare the slip with Saman’s invoice and statement|රිසිට්පත සමන්ගේ බිල්පත හා බැංකු ප්‍රකාශය සමඟ සසඳන්න',
+  review:'Compare the slip with {broker}’s invoice and statement|රිසිට්පත {broker}ගේ බිල්පත හා බැංකු ප්‍රකාශය සමඟ සසඳන්න',
   appeal:'Ask for a second review of the evidence|සාක්ෂි නැවත පරීක්ෂා කරන ලෙස ඉල්ලන්න',
   decision:'Recheck the evidence and decide the appeal|සාක්ෂි නැවත පරීක්ෂා කර අභියාචනය තීරණය කරන්න',
   credit:'Confirm bank credit and add a receipt|බැංකුවට මුදල ලැබුණු බව තහවුරු කර රිසිට්පත එක් කරන්න',
   missing:'Report missing credit with a bank statement|මුදල නොලැබුණු බව බැංකු ප්‍රකාශය සමඟ දන්වන්න',
-  rateBroker:'Rate Saman’s service|සමන්ගේ සේවය අගයන්න',
-  rateOwner:'Rate Maya’s handling of the appointment|මායා කටයුතු කළ ආකාරය අගයන්න'
+  rateBroker:'Rate {broker}’s service|{broker}ගේ සේවය අගයන්න',
+  rateOwner:'Rate {owner}’s handling of the appointment|{owner} කටයුතු කළ ආකාරය අගයන්න'
 };
 const guidance={
-  due:'Maya owes Saman the agreed fee. A bank slip alone cannot confirm receipt.|මායා සමන්ට එකඟ වූ ගාස්තුව ගෙවිය යුතුයි. බැංකු රිසිට්පත පමණක් මුදල් ලැබුණු බව තහවුරු කරන්නේ නැහැ.',
-  overdue:'The example due date passed. Saman can report an unpaid fee with evidence.|ආදර්ශ ගෙවීමේ දිනය පසු වී ඇත. සමන්ට සාක්ෂි සමඟ පැමිණිලි කළ හැකියි.',
-  claim:'Complaint open. Maya can pay or show proof. Nothing is restricted during review.|පැමිණිල්ල විවෘතයි. මායාට ගෙවීමට හෝ සාක්ෂි පෙන්වීමට හැකියි. පරීක්ෂාව අතරතුර සීමා නැහැ.',
-  review:'This slip is for rent paid to Maya. A reviewer must check the mismatch.|මෙය මායාට ගෙවූ කුලියේ රිසිට්පතයි. වෙනස පරීක්ෂකයකු බැලිය යුතුයි.',
-  finding:'Review found no payment to Saman. Maya may appeal or pay the fee.|පරීක්ෂාවෙන් සමන්ට ගෙවූ බව තහවුරු වුණේ නැහැ. මායාට අභියාචනා කිරීමට හෝ ගෙවීමට හැකියි.',
+  due:'{owner} owes {broker} the agreed fee. A bank slip alone cannot confirm receipt.|{owner} {broker}ට එකඟ වූ ගාස්තුව ගෙවිය යුතුයි. බැංකු රිසිට්පත පමණක් මුදල් ලැබුණු බව තහවුරු කරන්නේ නැහැ.',
+  overdue:'The example due date passed. {broker} can report an unpaid fee with evidence.|ආදර්ශ ගෙවීමේ දිනය පසු වී ඇත. {broker}ට සාක්ෂි සමඟ පැමිණිලි කළ හැකියි.',
+  claim:'Complaint open. {owner} can pay or show proof. Nothing is restricted during review.|පැමිණිල්ල විවෘතයි. {owner}ට ගෙවීමට හෝ සාක්ෂි පෙන්වීමට හැකියි. පරීක්ෂාව අතරතුර සීමා නැහැ.',
+  review:'This slip is for rent paid to {owner}. A reviewer must check the mismatch.|මෙය {owner}ට ගෙවූ කුලියේ රිසිට්පතයි. වෙනස පරීක්ෂකයකු බැලිය යුතුයි.',
+  finding:'Review found no payment to {broker}. {owner} may appeal or pay the fee.|පරීක්ෂාවෙන් {broker}ට ගෙවූ බව තහවුරු වුණේ නැහැ. {owner}ට අභියාචනා කිරීමට හෝ ගෙවීමට හැකියි.',
   appeal:'Appeal open. A second reviewer checks the evidence before any decision.|අභියාචනය විවෘතයි. තීරණයට පෙර වෙනත් පරීක්ෂකයෙක් සාක්ෂි බලනවා.',
-  unpaid:'Appeal reviewed. The fee remains unpaid. Maya can now settle by bank.|අභියාචනය පරීක්ෂා කළා. ගාස්තුව ගෙවා නැහැ. මායාට දැන් බැංකුවෙන් ගෙවිය හැකියි.',
-  checking:'Slip received. Saman must check his bank credit and issue a receipt.|රිසිට්පත ලැබුණා. සමන් බැංකු බැරවීම බලා ලදුපතක් නිකුත් කළ යුතුයි.',
+  unpaid:'Appeal reviewed. The fee remains unpaid. {owner} can now settle by bank.|අභියාචනය පරීක්ෂා කළා. ගාස්තුව ගෙවා නැහැ. {owner}ට දැන් බැංකුවෙන් ගෙවිය හැකියි.',
+  checking:'Slip received. {broker} must check the bank credit and issue a receipt.|රිසිට්පත ලැබුණා. {broker} බැංකු බැරවීම බලා ලදුපතක් නිකුත් කළ යුතුයි.',
   correction:'Credit missing. Trace the original payment before confirming it. Do not pay twice.|බැරවීම නොපෙනේ. මුල් ගෙවීම සොයා තහවුරු කරන්න. නැවත ගෙවන්න එපා.',
   rating:'Payment verified. Scores stay hidden until both people have rated.|ගෙවීම තහවුරු කළා. දෙදෙනාම අගයන තුරු ලකුණු පෙන්වන්නේ නැහැ.',
   complete:'Payment verified and both ratings saved privately.|ගෙවීම තහවුරු කර ඇගයීම් දෙකම පෞද්ගලිකව සුරැකුවා.'
 };
 
-function Slip({item}) {
+function Slip({item,t}) {
   return <p>{t(item.method==='transfer'?'Transfer|මුදල් මාරුව':'Bank deposit|බැංකු තැන්පතුව')} · Rs. {item.amount.toLocaleString('en-US')} → {item.recipient} · {item.date} · {item.ref}</p>;
 }
 
-export default function PrivateCommission({view,kind,example,chooseCase,busy,send}) {
+export default function PrivateCommission({t,view,kind,example,chooseCase,busy,send}) {
+  const who=role=>t(role==='reviewer'?'Practice reviewer|ආදර්ශ පරීක්ෂක':people[role]);
   const [stars,setStars]=useState('');
   const {actor,stage,tasks,history}=view;
   const rating=tasks.some(task=>task==='rateBroker'||task==='rateOwner');
@@ -54,15 +53,15 @@ export default function PrivateCommission({view,kind,example,chooseCase,busy,sen
       {view.paused&&<p className="lk-warning">{t('Practice pause on new listings and appointments only. Existing tenancies continue.|පුහුණුවේදී නව දැන්වීම් හා පත්කිරීම් පමණක් නවතා ඇත. පවතින කුලී ගිවිසුම් දිගටම ක්‍රියාත්මකයි.')}</p>}
       {view.dispute==='resolved'&&<p>{t('Complaint resolved. No restrictions remain in this example.|පැමිණිල්ල විසඳා ඇත. මෙම උදාහරණයේ සීමා තවදුරටත් නැහැ.')}</p>}
       {view.scores&&<dl>
-        <dt>{t('Maya rated Saman|මායා සමන්ට දුන් ලකුණු')}</dt><dd>{view.scores.broker} / 5</dd>
-        <dt>{t('Saman rated Maya|සමන් මායාට දුන් ලකුණු')}</dt><dd>{view.scores.owner} / 5</dd>
+        <dt>{t('{owner} rated {broker}|{owner} {broker}ට දුන් ලකුණු')}</dt><dd>{view.scores.broker} / 5</dd>
+        <dt>{t('{broker} rated {owner}|{broker} {owner}ට දුන් ලකුණු')}</dt><dd>{view.scores.owner} / 5</dd>
       </dl>}
     </div>
     {(view.claim||view.proof)&&<div className="lk-evidence">
       <strong>{t('Sample evidence · Account numbers hidden|ආදර්ශ සාක්ෂි · ගිණුම් අංක සඟවා ඇත')}</strong>
-      {view.claim&&<p>{view.claim.invoice} · {t('Saman’s invoice and statement showing no credit at the time of complaint.|පැමිණිලි කළ විට මුදල් නොලැබුණු බව පෙන්වන සමන්ගේ බිල්පත හා බැංකු ප්‍රකාශය.')}</p>}
-      {view.challenge&&<><strong>{t('Wrong recipient and amount|ලබන්නා හා මුදල වැරදියි')}</strong><Slip item={view.challenge}/></>}
-      {view.proof&&<Slip item={view.proof}/>}
+      {view.claim&&<p>{view.claim.invoice} · {t('{broker}’s invoice and statement showing no credit at the time of complaint.|පැමිණිලි කළ විට මුදල් නොලැබුණු බව පෙන්වන {broker}ගේ බිල්පත හා බැංකු ප්‍රකාශය.')}</p>}
+      {view.challenge&&<><strong>{t('Wrong recipient and amount|ලබන්නා හා මුදල වැරදියි')}</strong><Slip t={t} item={view.challenge}/></>}
+      {view.proof&&<Slip t={t} item={view.proof}/>}
       {view.receipt&&<p>{t('Slip, bank credit and receipt match|බැංකු රිසිට්පත, බැරවීම හා ලදුපත ගැළපේ')} · {view.receipt}</p>}
     </div>}
     {tasks.length>0&&<div className="lk-buttons">

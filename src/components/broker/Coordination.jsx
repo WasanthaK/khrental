@@ -3,12 +3,12 @@ import MediaKit,{kitsEnabled} from './MediaKit.jsx';
 import BrokerReview from './BrokerReview.jsx';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import PropertyViewing from '../properties/PropertyViewing.jsx';
-import {choose,progressNotes} from './lettingText.js';
+import {translate,progressNotes} from './lettingText.js';
 import {guidance,labels,outcomes,timeline,fields,sriTime,toInput,fromInput,rupees} from './coordinationText.js';
 import './letting.css';
 
 const enabled=globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true';
-const t=text=>choose(text,document.documentElement.lang.startsWith('si'));
+const t=text=>translate(text,document.documentElement.lang.startsWith('si'));
 const day=86400000;
 const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);
 
@@ -68,7 +68,7 @@ function Action({action,view,busy,close,send}) {
   </form>;
 }
 
-export function Coordination({id,call}) {
+export function Coordination({id,call,renterName}) {
   const [view,setView]=useState(null),[busy,setBusy]=useState(false),[action,select]=useState(null);
   const [warning,warn]=useState('');
   const seq=useRef(0),writing=useRef(false);
@@ -120,7 +120,7 @@ export function Coordination({id,call}) {
     if (!next) {throw new Error(t('Check the latest appointment.|අලුත්ම වේලාව බලන්න.'));}
     return next.viewing;
   };
-  const {heading,detail,primary}=guidance(view);
+  const {heading,detail,primary}=guidance(view,renterName);
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
     <div className="lk-body">

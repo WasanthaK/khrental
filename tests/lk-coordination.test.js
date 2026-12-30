@@ -147,3 +147,20 @@ test('Everyone sees whose turn it is, with separate instructions and updates in 
   assert.equal(guidance({...view,turn:'both',phase:'review'}).detail,tasks.review);
   assert.equal(guidance({...view,role:'broker',turn:'both',phase:'review'}).detail,updates.review);
 });
+
+test('Waiting messages use the assigned broker or the owner-visible enquiry name in both languages',()=>{
+  const invitation={role:'owner',turn:'broker',phase:'invitation',actions:[],broker:'Nimal Silva'};
+  assert.match(guidance(invitation,'Chamari').detail,/^Nimal Silva needs to accept the appointment.\|Nimal Silva /);
+  const changed=guidance({...invitation,broker:'Asha Fernando'},'Chamari').detail;
+  assert.match(changed,/^Asha Fernando .*\|Asha Fernando /);
+  assert.doesNotMatch(changed,/Nimal|Chamari/);
+  const signing={...invitation,turn:'renter',phase:'signature'};
+  assert.equal(guidance(signing,'සඳුනි').detail,'සඳුනි needs to sign the agreement.|සඳුනි ගිවිසුමට අත්සන් කළ යුතුයි.');
+  assert.equal(guidance({...signing,role:'renter'},'Chamari').detail,tasks.signature);
+  assert.equal(guidance({...signing,role:'broker'},'Chamari').detail,updates.signature);
+  assert.equal(guidance({...signing,turn:'owner',role:'renter'},'Chamari').heading,waitingFor.owner);
+  for(const unusable of [null,'','Seeker','contact@example.invalid','A|B','{broker}','+94 0000']) {
+    assert.equal(guidance(signing,unusable).detail,updates.signature);
+  }
+  assert.equal(guidance({...invitation,role:'broker',actions:['update'],turn:'owner'}).detail,labels.update);
+});

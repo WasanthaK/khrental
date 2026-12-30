@@ -5,19 +5,19 @@ export function reviewPrompt(flow,waiting,t) {
   switch(flow.next?.action) {
   case 'prepareDraft':
     if(flow.change) {
-      return t(waiting?'Saman needs to prepare the revised draft for Maya.|සමන් සංශෝධිත කෙටුම්පත මායාට සකස් කර දිය යුතුයි.':
-        'Apply the requested change and send the new version to Maya.|ඉල්ලූ වෙනස කර අලුත් පිටපත මායාට යවන්න.');
+      return t(waiting?'{actor} needs to prepare the revised draft for {owner}.|{actor} සංශෝධිත කෙටුම්පත {owner}ට සකස් කර දිය යුතුයි.':
+        'Apply the requested change and send the new version to {owner}.|ඉල්ලූ වෙනස කර අලුත් පිටපත {owner}ට යවන්න.');
     }
     break;
   case 'shareDraft':
-    return t(waiting?'Maya needs to review this version before Ravi can approve it.|රවි අනුමත කිරීමට පෙර මායා මේ පිටපත පරීක්ෂා කළ යුතුයි.':
-      'Read the agreement. Approve it for Ravi or ask Saman for a change.|ගිවිසුම කියවන්න. එය අනුමත කර රවිට යවන්න හෝ සමන්ගෙන් වෙනසක් ඉල්ලන්න.');
+    return t(waiting?'{actor} needs to review this version before {renter} can approve it.|{renter} අනුමත කිරීමට පෙර {actor} මේ පිටපත පරීක්ෂා කළ යුතුයි.':
+      'Read the agreement. Approve it for {renter} or ask {broker} for a change.|ගිවිසුම කියවන්න. එය අනුමත කර {renter}ට යවන්න හෝ {broker}ගෙන් වෙනසක් ඉල්ලන්න.');
   case 'approveDraft':
-    return t(waiting?'Ravi needs to review this version before Saman can arrange signing.|සමන් අත්සන් කිරීමට වේලාවක් යොදා ගැනීමට පෙර රවි මේ පිටපත පරීක්ෂා කළ යුතුයි.':
-      'Read the agreement. Approve it or ask Saman for a change.|ගිවිසුම කියවන්න. අනුමත කරන්න හෝ සමන්ගෙන් වෙනසක් ඉල්ලන්න.');
+    return t(waiting?'{actor} needs to review this version before {broker} can arrange signing.|{broker} අත්සන් කිරීමට වේලාවක් යොදා ගැනීමට පෙර {actor} මේ පිටපත පරීක්ෂා කළ යුතුයි.':
+      'Read the agreement. Approve it or ask {broker} for a change.|ගිවිසුම කියවන්න. අනුමත කරන්න හෝ {broker}ගෙන් වෙනසක් ඉල්ලන්න.');
   case 'scheduleSigning':
-    return t(waiting?'Saman needs to arrange signing with Maya and Ravi.|සමන් මායා සහ රවි සමඟ අත්සන් කිරීමට වේලාවක් යොදා ගත යුතුයි.':
-      'Arrange signing with Maya and Ravi.|මායා සහ රවි සමඟ අත්සන් කිරීමට වේලාවක් යොදා ගන්න.');
+    return t(waiting?'{actor} needs to arrange signing with {owner} and {renter}.|{actor} {owner} සහ {renter} සමඟ අත්සන් කිරීමට වේලාවක් යොදා ගත යුතුයි.':
+      'Arrange signing with {owner} and {renter}.|{owner} සහ {renter} සමඟ අත්සන් කිරීමට වේලාවක් යොදා ගන්න.');
   }
 }
 
@@ -31,15 +31,15 @@ function Decisions({draft,owner,t,busy,send}) {
       if(choice&&!busy) {send(choice);}
     }}>
       <fieldset className="lk-choices" disabled={busy}>
-        <legend>{t('What should Saman change?|සමන් වෙනස් කළ යුත්තේ කුමක්ද?')}</legend>
+        <legend>{t('What should {broker} change?|{broker} වෙනස් කළ යුත්තේ කුමක්ද?')}</legend>
         {draft.options.map((o,i)=><label key={o.choice} className="lk-check">
           <input type="radio" name="draftChange" value={o.choice} required autoFocus={i===0}
             checked={choice===o.choice} onChange={()=>select(o.choice)}/>
           {t(o.label)}
         </label>)}
       </fieldset>
-      <p>{t('Saman will prepare a new version. Maya and Ravi must both review it again.|සමන් අලුත් පිටපතක් සකස් කරයි. මායා සහ රවි දෙදෙනාම එය නැවත පරීක්ෂා කළ යුතුයි.')}</p>
-      <button type="submit" className="lk-primary" disabled={busy||!choice}>{t('Send request to Saman|ඉල්ලීම සමන්ට යවන්න')}</button>
+      <p>{t('{broker} will prepare a new version. {owner} and {renter} must both review it again.|{broker} අලුත් පිටපතක් සකස් කරයි. {owner} සහ {renter} දෙදෙනාම එය නැවත පරීක්ෂා කළ යුතුයි.')}</p>
+      <button type="submit" className="lk-primary" disabled={busy||!choice}>{t('Send request to {broker}|ඉල්ලීම {broker}ට යවන්න')}</button>
       <button type="button" disabled={busy} onClick={()=>{change(false);select('');}}>{t('Cancel|අවලංගු කරන්න')}</button>
     </form>;
   }
@@ -49,7 +49,7 @@ function Decisions({draft,owner,t,busy,send}) {
       {t(`I have read version ${draft.version} of this agreement.|මම මේ ගිවිසුමේ ${draft.version} වන පිටපත කියවූවෙමි.`)}
     </label>
     <button type="button" className="lk-primary" disabled={busy||!read} onClick={()=>send('approve')}>
-      {t(owner?`Approve version ${draft.version} and share with Ravi|${draft.version} වන පිටපත අනුමත කර රවිට යවන්න`:
+      {t(owner?`Approve version ${draft.version} and share with {renter}|${draft.version} වන පිටපත අනුමත කර {renter}ට යවන්න`:
         `Approve version ${draft.version}|${draft.version} වන පිටපත අනුමත කරන්න`)}
     </button>
     <button type="button" disabled={busy} onClick={()=>{acknowledge(false);change(true);}}>
@@ -74,7 +74,7 @@ export default function PrivateDraft({flow,mine,busy,t,send}) {
     </section>)}
   </article>;
   return <>
-    {recheck&&<p className="lk-warning">{t('The earlier share did not show the full text. Maya needs to check it now.|කලින් යැවූ විට සම්පූර්ණ ගිවිසුම පෙන්වූයේ නැහැ. දැන් මායා එය පරීක්ෂා කළ යුතුයි.')}</p>}
+    {recheck&&<p className="lk-warning">{t('The earlier share did not show the full text. {owner} needs to check it now.|කලින් යැවූ විට සම්පූර්ණ ගිවිසුම පෙන්වූයේ නැහැ. දැන් {owner} එය පරීක්ෂා කළ යුතුයි.')}</p>}
     {change&&(pending||reviewing)&&<aside className="lk-revision">
       <strong>{t(people[change.by])} · {t(pending?'Requested change|ඉල්ලූ වෙනස':`Change in version ${change.version}|${change.version} වන පිටපතේ වෙනස`)}</strong>
       <p>{t('Previous term|පෙර කොන්දේසිය')} — {t(change.before)}</p>
