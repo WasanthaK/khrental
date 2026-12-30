@@ -119,12 +119,18 @@ try {
     if(timing==='before') {
       assert.match(await check.$eval('[data-rent-rule]',el=>el.textContent),/must be received/);
       await check.type('input[name="amount"]','125000');
-      await check.type(ref,'TEST-123');
+      const reference=width===390?'SIMULATED-R5-01':'TEST-123';
+      await check.type(ref,reference);
       assert.equal(await check.$eval(ref,input=>input.form.checkValidity()),false);
       await check.click('input[name="received"]');
+      if (width===390) {
+        assert.equal(await check.$eval(ref,input=>input.form.checkValidity()),false);
+        await check.type('input[name="combinedTotal"]','250000');
+      } else {assert.equal(await check.$('input[name="combinedTotal"]'),null);}
       await check.$eval(ref,input=>input.form.requestSubmit());
       await check.waitForFunction(()=>window.confirmation && document.querySelector('[data-rent-rule]') && !document.querySelector('input[name="reference"]'));
-      assert.deepEqual(await check.evaluate(()=>window.confirmation),{amount:'125000',reference:'TEST-123',received:true});
+      assert.deepEqual(await check.evaluate(()=>window.confirmation),{amount:'125000',reference,received:true,
+        ...(width===390?{combinedTotal:'250000'}:{})});
     } else {
       assert.match(await check.$eval('[data-rent-rule]',el=>el.textContent),/due on the agreed date/);
       assert.equal(await check.$(ref),null);

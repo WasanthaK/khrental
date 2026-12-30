@@ -265,8 +265,9 @@ try {
   };
   const exitAt=(agreementId,suffix,...rest)=>request(`/api/tenancy-exit/agreements/${agreementId}${suffix}`,...rest);
   const onboardingAt=(agreementId,suffix,...rest)=>request(`/api/tenancies/${agreementId}${suffix}`,...rest);
-  for (const required of [false,true]) {
-    const id=await tenancyFixture('Test handover '+required,'draft','completed');
+  for (const timing of ['later','before','combined']) {
+    const required=timing!=='later';
+    const id=await tenancyFixture('Test handover '+timing,'draft','completed');
     const at=(suffix,...args)=>onboardingAt(id,suffix,...args);
     const terms=JSON.stringify({firstRentBeforeKeys:required});
     await q(`UPDATE agreements SET terms=@terms WHERE id=@id;
@@ -276,7 +277,7 @@ try {
     const check=(await get()).checklist.items[0];
     assert.equal((await at('/checklist/items/'+check.id,{status:'completed'},a.owner,a.tenantId,'PATCH')).status,200);
     assert.equal((await at('/activate',{})).status,409,'deposit still required');
-    const ref='deposit-'+required;
+    const ref='deposit-'+timing;
     assert.equal((await at('/deposits',{...deposit,paymentReference:ref})).status,201);
     const payment={received:true,amount:'150000.00',reference:'RENT-TEST-01'};
     assert.equal((await get()).readiness.canActivate,!required);
@@ -287,7 +288,16 @@ try {
       assert.equal((await at('/first-rent',{...payment,reference:ref})).status,409);
       assert.equal((await at('/first-rent',{...payment,received:false})).status,400);
       assert.equal((await get()).readiness.canActivate,false);
+      if (timing==='combined') {
+        assert.equal((await at('/first-rent',{...payment,reference:ref,combinedTotal:'274999.99'})).status,409);
+        assert.equal((await at('/first-rent',payment)).status,409,'a rent reference cannot clear two leases');
+        assert.equal((await get()).readiness.canActivate,false);
+        Object.assign(payment,{reference:ref,combinedTotal:'275000.00'});
+      }
       for(let i=0;i<2;i++) {assert.equal((await at('/first-rent',payment)).status,200);}
+      assert.equal((await at('/deposits',{...deposit,paymentReference:ref})).status,200);
+      assert.equal((await get()).deposit.securityDeposit,125000);
+      assert.equal((await get()).deposit.transactions.length,1);
       assert.equal((await at('/first-rent',{...payment,reference:'different'})).status,409);
     } else {assert.equal((await at('/first-rent',payment)).status,409);}
     assert.equal((await get()).readiness.canActivate,true);
@@ -295,7 +305,7 @@ try {
     const confirmations=await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_confirmed'",{id});
     assert.equal(confirmations.length,required?1:0);
     await q("UPDATE agreements SET status='closed' WHERE id=@id",{id});
-    console.log('FIRST_RENT_SQL=PASS required='+required+' deposit signature retry renter_denied activation');
+    console.log('FIRST_RENT_SQL=PASS required='+required+' timing='+timing+' deposit signature retry renter_denied activation');
   }
   const deniedWithoutWrites=async(label,expected,operation)=>{
     const before=await domainSnapshot();

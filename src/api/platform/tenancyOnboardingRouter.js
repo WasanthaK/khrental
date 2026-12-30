@@ -457,13 +457,14 @@ export const createTenancyOnboardingRouter = () => {
       const agreement=await loadAgreementContext(req.tenantId,req.params.agreementId);
       requirePropertyScope(req,agreement.propertyid);
       assertOutsideRehearsal(agreement,'first-rent');
-      const {received,amount,reference}=req.body||{};
+      const {received,amount,reference,combinedTotal}=req.body||{};
       if (firstRentRule(agreement)!==true || !isAgreementSignatureComplete(agreement)) {
         throw createRequestError(409,'Check the signed terms before confirming rent.','RENT_NOT_REQUIRED');
       }
       if (received!==true || typeof reference!=='string' || !reference.trim() || reference.length>255 ||
           typeof amount!=='string'||!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)||Number(amount)<=0||
-          Number(amount)!==Number(agreement.rentamount)) {
+          Number(amount)!==Number(agreement.rentamount) ||
+          (combinedTotal!==undefined && (typeof combinedTotal!=='string'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(combinedTotal)))) {
         throw createRequestError(400,'Confirm the full first rent and enter the bank reference.','RENT_CONFIRMATION_INVALID');
       }
       await runManagementQuery(`SET XACT_ABORT ON;
@@ -477,6 +478,20 @@ export const createTenancyOnboardingRouter = () => {
               OR signature_status IN ('signed','completed','complete','signing_complete','fully_signed'));
           IF @state IS NULL OR @state IN ('closed','cancelled','active')
             THROW 51104,'RENT_STATE_CHANGED',1;
+          -- A shared bank reference requires an explicit allocation. Only the
+          -- security deposit already recorded for this lease can share it.
+          DECLARE @combined decimal(18,2)=TRY_CONVERT(decimal(18,2),NULLIF(@combinedTotal,'')),
+            @deposit decimal(18,2), @depositId uniqueidentifier;
+          SELECT @deposit=amount,@depositId=id FROM tenancy_deposit_transactions WITH(UPDLOCK,HOLDLOCK)
+            WHERE tenant_id=@tenantId AND agreement_id=@agreementId AND transaction_type='security_deposit'
+              AND UPPER(payment_reference)=UPPER(@reference) AND status='received';
+          IF (@depositId IS NULL AND @combined IS NOT NULL)
+            OR (@depositId IS NOT NULL AND (@combined IS NULL OR @deposit<=0 OR
+              @combined<>@deposit+CONVERT(decimal(18,2),@amount)))
+            OR EXISTS(SELECT 1 FROM tenancy_deposit_transactions WITH(HOLDLOCK)
+              WHERE tenant_id=@tenantId AND status='received' AND UPPER(payment_reference)=UPPER(@reference)
+                AND (@depositId IS NULL OR id<>@depositId))
+            THROW 51106,'RENT_REFERENCE_ALREADY_USED',1;
           IF EXISTS(SELECT 1 FROM tenancy_lifecycle_events WITH(UPDLOCK,HOLDLOCK)
             WHERE tenant_id=@tenantId AND event_type='first_rent_confirmed' AND
             ((agreement_id=@agreementId AND JSON_VALUE(metadata,'$.digest')<>@digest)
@@ -485,19 +500,17 @@ export const createTenancyOnboardingRouter = () => {
           IF NOT EXISTS(SELECT 1 FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId
             AND agreement_id=@agreementId AND event_type='first_rent_confirmed')
           BEGIN
-            IF EXISTS(SELECT 1 FROM tenancy_deposit_transactions WITH(HOLDLOCK) WHERE tenant_id=@tenantId
-              AND agreement_id=@agreementId AND payment_reference=@reference AND status='received')
-              THROW 51106,'RENT_REFERENCE_ALREADY_USED',1;
             INSERT tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id,metadata)
               VALUES(@tenantId,@agreementId,'first_rent_confirmed',@actor,
-                (SELECT @amount AS amount,@digest AS digest FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+                (SELECT @amount AS amount,@digest AS digest,@depositId AS depositId,@combined AS combinedTotal
+                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
           END;
           COMMIT TRANSACTION;
         END TRY
         BEGIN CATCH
           IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;
           THROW;
-        END CATCH;`,{tenantId:req.tenantId,agreementId:agreement.id,actor:req.user.id,amount:amount.trim(),reference:reference.trim()});
+        END CATCH;`,{tenantId:req.tenantId,agreementId:agreement.id,actor:req.user.id,amount:amount.trim(),reference:reference.trim(),combinedTotal:combinedTotal??''});
       res.json({data:{confirmed:true}});
     } catch(error) {
       if ([51104,51106].includes(error?.number)) {
@@ -546,10 +559,6 @@ export const createTenancyOnboardingRouter = () => {
              WHERE tenant_id=@tenantId AND id=@agreementId;
            IF @currentStatus IS NULL OR @currentStatus IN ('closed','cancelled')
              THROW 51105, 'DEPOSIT_AGREEMENT_UNAVAILABLE', 1;
-           IF EXISTS(SELECT 1 FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId AND agreement_id=@agreementId
-             AND event_type='first_rent_confirmed' AND JSON_VALUE(metadata,'$.digest')=
-               CONVERT(varchar(64),HASHBYTES('SHA2_256',UPPER(CONVERT(nvarchar(255),@paymentReference))),2))
-             THROW 51106,'DEPOSIT_REFERENCE_CONFLICT',1;
            SELECT @transactionId=id FROM tenancy_deposit_transactions
              WHERE tenant_id=@tenantId AND agreement_id=@agreementId
                AND payment_reference=@paymentReference;
@@ -565,6 +574,10 @@ export const createTenancyOnboardingRouter = () => {
            ELSE
            BEGIN
              SET @transactionId=NEWID();
+             IF EXISTS(SELECT 1 FROM tenancy_lifecycle_events WITH(HOLDLOCK) WHERE tenant_id=@tenantId
+               AND event_type='first_rent_confirmed' AND JSON_VALUE(metadata,'$.digest')=
+                 CONVERT(varchar(64),HASHBYTES('SHA2_256',UPPER(CONVERT(nvarchar(255),@paymentReference))),2))
+               THROW 51106,'DEPOSIT_REFERENCE_CONFLICT',1;
              INSERT INTO tenancy_deposit_transactions (
                id,tenant_id,agreement_id,renteeid,propertyid,unitid,transaction_type,
                amount,status,payment_method,payment_reference,received_at,notes,recorded_by)

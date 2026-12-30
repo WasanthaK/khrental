@@ -25,6 +25,19 @@ const CheckRow = ({ label, complete }) => (
   </div>
 );
 
+function RentReference({transactions}) {
+  const [reference,setReference]=useState('');
+  const shared=reference.trim() && transactions.some(entry=>entry.transaction_type==='security_deposit' &&
+    entry.status==='received' && entry.payment_reference?.trim().toUpperCase()===reference.trim().toUpperCase());
+  return <>
+    <label className="block">Rent payment reference
+      <input className="block border p-2 rounded w-full" name="reference" maxLength={255} required
+        value={reference} onChange={event=>setReference(event.target.value)}/></label>
+    {shared&&<label className="block">This reference matches the deposit. Enter the full bank credit for both payments.
+      <input className="block border p-2 rounded w-full" name="combinedTotal" required type="number" min="0.01" step="0.01"/></label>}
+  </>;
+}
+
 const TenancyOnboarding = () => {
   const { id } = useParams();
   const [data, setData] = useState(null);
@@ -86,7 +99,8 @@ const TenancyOnboarding = () => {
     const values=new FormData(event.currentTarget);
     setWorking(true);
     try {
-      await confirmFirstRent(id,{amount:values.get('amount'),reference:values.get('reference'),received:values.has('received')});
+      await confirmFirstRent(id,{amount:values.get('amount'),reference:values.get('reference'),received:values.has('received'),
+        ...(values.has('combinedTotal')?{combinedTotal:values.get('combinedTotal')}:{})});
       toast.success('First rent confirmed');
       await load();
     } catch(error) {toast.error(error.message||'Check the payment and try again.');}
@@ -297,8 +311,7 @@ const TenancyOnboarding = () => {
                   <p>Check the credit in your bank account. A transfer slip alone is not enough.</p>
                   <label className="block">Rent received
                     <input className="block border p-2 rounded w-full" name="amount" required type="number" min="0.01" step="0.01"/></label>
-                  <label className="block">Rent payment reference
-                    <input className="block border p-2 rounded w-full" name="reference" maxLength={255} required/></label>
+                  <RentReference key={id} transactions={data.deposit?.transactions||[]}/>
                   <label className="flex items-start gap-2"><input type="checkbox" name="received" required/>
                     I checked the full rent was credited to my account.</label>
                   <button disabled={working} className="bg-blue-700 rounded text-white px-4 py-2">Confirm first rent received</button>

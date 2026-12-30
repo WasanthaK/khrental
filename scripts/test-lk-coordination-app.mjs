@@ -348,6 +348,9 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   const saved=await one('SELECT terms,content FROM dbo.agreements WHERE id=@id',{id:linked.offer.agreementId});
   assert.equal(JSON.parse(saved.terms).firstRentBeforeKeys,true);
   assert.match(saved.content,/before key handover/);
+  // Restore the owner-led case before the separate broker replacement checks.
+  await act('owner','takeOver');
+  assert.equal((await api('broker','coordination')).status,404);
   console.log('BROKER_APPROVAL_SQL=PASS reappointment stale_blocked owner_only retry single_link single_membership');
   console.log('LK_BROKER_EARLY_SQL=PASS viewing broker_proposal renter_confirmation application privacy recommendation counteroffer owner_reissue reservation takeover');
 }
