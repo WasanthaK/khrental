@@ -265,6 +265,7 @@ try {
   };
   const exitAt=(agreementId,suffix,...rest)=>request(`/api/tenancy-exit/agreements/${agreementId}${suffix}`,...rest);
   const onboardingAt=(agreementId,suffix,...rest)=>request(`/api/tenancies/${agreementId}${suffix}`,...rest);
+  const {generateMonthlyInvoicesForTenant}=await import('../src/api/platform/monthlyBillingService.js');
   for (const timing of ['later','before','combined']) {
     const required=timing!=='later';
     const id=await tenancyFixture('Test handover '+timing,'draft','completed');
@@ -304,6 +305,23 @@ try {
     assert.equal((await at('/activate',{})).status,200);
     const confirmations=await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_confirmed'",{id});
     assert.equal(confirmations.length,required?1:0);
+    const bill=billingPeriod=>generateMonthlyInvoicesForTenant({
+      tenantId:a.tenantId,agreementId:id,billingPeriod,actorUserId:a.owner.id
+    });
+    for(const month of ['2026-01','2026-02']){
+      const generated=await bill(month);
+      assert.deepEqual(generated.errors,[]);
+      assert.equal(generated.created.length,1);
+      assert.equal((await bill(month)).skipped[0].reason,'already_exists');
+      const [row]=await q(`SELECT i.totalamount,COUNT(p.id) AS credits,
+        i.totalamount-COALESCE(SUM(p.amount),0) AS outstanding
+        FROM invoices i LEFT JOIN payments p ON p.tenant_id=i.tenant_id AND p.invoiceid=i.id AND p.status='verified'
+        WHERE i.agreementid=@id AND i.billingperiod=@month GROUP BY i.totalamount`,{id,month});
+      const paid=required && month==='2026-01';
+      assert.equal(row.credits,paid?1:0);
+      assert.equal(row.outstanding,paid?0:150000);
+    }
+    console.log('FIRST_RENT_BALANCE_SQL=PASS '+timing+' retry next_month');
     await q("UPDATE agreements SET status='closed' WHERE id=@id",{id});
     console.log('FIRST_RENT_SQL=PASS required='+required+' timing='+timing+' deposit signature retry renter_denied activation');
   }

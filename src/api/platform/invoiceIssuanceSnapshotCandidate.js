@@ -97,7 +97,7 @@ const toCents=(amount,field)=>{
   return Math.round(hundred);
 };
 export const buildInvoiceIssuanceSnapshotCandidate=({
-  invoice,masterRow,components,paymentReference
+  invoice,masterRow,components,paymentReference,firstRentPaid=0
 })=>{
   if(!invoice||!masterRow ||
      String(invoice.tenant_id||'').toLowerCase()!==String(masterRow.tenant_id||'').toLowerCase()||
@@ -134,6 +134,7 @@ export const buildInvoiceIssuanceSnapshotCandidate=({
       renter:{name:masterRow.renter_name},
       property:{name:masterRow.property_name,address:masterRow.property_address||''},
       lines,totalCents,payment:selectPayment(masterRow),
+      ...(firstRentPaid?{firstRentCents:Math.round(firstRentPaid*100)}:{}),
       design:normalizeInvoiceDesign(
         stored(masterRow.invoice_issuer_profile_json,'issuer')?.design
       )
@@ -152,7 +153,7 @@ export const buildInvoiceIssuanceSnapshotCandidate=({
 // All statements bind tenantId and invoiceId and run on caller's transaction.
 // This helper does not itself grant permissions; the caller must check access.
 export const captureInvoiceIssuanceSnapshotCandidate=async ({
-  transaction,sql,tenantId,invoiceId,paymentReference
+  transaction,sql,tenantId,invoiceId,paymentReference,firstRentPaid=0
 })=>{
   if(!transaction||!sql||typeof sql.Request!=='function')
     {block('transaction','Authorized SQL transaction required.');}
@@ -194,6 +195,6 @@ export const captureInvoiceIssuanceSnapshotCandidate=async ({
     'ORDER BY createdat,id'
   ].join(' '));
   return buildInvoiceIssuanceSnapshotCandidate({
-    invoice,masterRow:master,components,paymentReference
+    invoice,masterRow:master,components,paymentReference,firstRentPaid
   });
 };

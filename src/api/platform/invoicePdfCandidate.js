@@ -61,6 +61,8 @@ export const normalizeInvoiceDocumentSnapshot = source => {
     return { description: required(line.description, 'line.description', 320), amountCents: cents };
   });
   const totalCents = positiveCents(source.totalCents, 'totalCents');
+  const firstRentCents=source.firstRentCents===undefined?0:positiveCents(source.firstRentCents,'firstRentCents');
+  if(firstRentCents>totalCents){throw new Error('Invalid rent credit.');}
   const sum = lines.reduce((a, b) => a + b.amountCents, 0);
   if (!Number.isSafeInteger(sum) || sum !== totalCents) {
     throw new Error('Issued lines do not reconcile to invoice total.');
@@ -93,7 +95,7 @@ export const normalizeInvoiceDocumentSnapshot = source => {
     },
     renter: { name: renterName },
     property: { name: propertyName, address: clean(source.property?.address, 320) },
-    lines, totalCents, payment, design: normalizeInvoiceDesign(source.design)
+    lines, totalCents, ...(firstRentCents?{firstRentCents}:{}), payment, design: normalizeInvoiceDesign(source.design)
   };
 };
 
@@ -236,7 +238,8 @@ export const createInvoiceDocumentPdfCandidate = async (issuedSnapshot, { previe
     y -= h;
     line(y);
   }
-  const bank=model.payment;
+  const balance=model.totalCents-(model.firstRentCents||0);
+  const bank=balance?model.payment:null;
   const boxW=RIGHT-LEFT, colW=(boxW-42)/2;
   const entries=bank? [
     [['BENEFICIARY',bank.beneficiaryName],['BANK',bank.bankName]],
@@ -250,14 +253,17 @@ export const createInvoiceDocumentPdfCandidate = async (issuedSnapshot, { previe
   if (y-finalH < BOTTOM) {header(true);}
   y -= 12;
   page.drawRectangle({x:LEFT,y:y-49,width:boxW,height:49,color:pale});
-  draw('TOTAL DUE',LEFT+14,y-30,bold,12);
-  right(amount(model.totalCents),RIGHT-14,y-31,bold,15);
+  draw(balance?'TOTAL DUE':'PAID IN FULL',LEFT+14,y-25,bold,12);
+  if(model.firstRentCents){draw('First rent received: '+amount(model.firstRentCents),LEFT+14,y-39,regular,9);}
+  right(amount(balance),RIGHT-14,y-31,bold,15);
   y -= 59;
   page.drawRectangle({x:LEFT,y:y-paymentHeight,width:boxW,height:paymentHeight,
     color:white,borderColor:lineColor,borderWidth:.8});
   page.drawRectangle({x:LEFT,y:y-paymentHeight,width:3,height:paymentHeight,color:blue});
-  draw('PAYMENT INSTRUCTIONS',LEFT+14,y-20,bold,10);
-  if (bank) {
+  draw(balance?'PAYMENT INSTRUCTIONS':'PAYMENT RECEIVED',LEFT+14,y-20,bold,10);
+  if(!balance){
+    draw('No further payment is due.',LEFT+14,y-42,regular,10);
+  } else if (bank) {
     let rowTop = y-41;
     entries.forEach((entry, index) => {
       entry.forEach(([label,value],col) => {

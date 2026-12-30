@@ -1,4 +1,5 @@
 import { assertManagementWrite, withManagementWrite } from '../managementBilling/store.js';
+import {reconcileFirstRent} from './firstRentCredit.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import { getMssqlPool, sql } from '../mssql/pool.js';
@@ -162,6 +163,10 @@ const recalculateDraftInvoice = async (transaction, tenantId, invoiceId) => {
     { tenantId, invoiceId }
   );
   const totalAmount = Math.round(rows.reduce((sum, row) => sum + Number(row.amount || 0), 0) * 100) / 100;
+  const draft=await singleTransaction(transaction,
+    "SELECT * FROM invoices WHERE tenant_id=@tenantId AND id=@invoiceId AND status='draft'",{tenantId,invoiceId});
+  if(!draft){throw createRequestError(409,'Refresh this draft before editing.','INVOICE_STATE_CHANGED');}
+  await reconcileFirstRent(transaction,queryTransaction,draft,rows,totalAmount);
   const legacyKeyByType = {
     rent: 'rent',
     electricity: 'electricity',
@@ -338,8 +343,8 @@ const appendInvoiceDeliveryEvent = async ({ tenantId, invoiceId, eventType, acto
 };
 
 const makeInvoiceEmail = invoice => {
-  const total = Number(invoice.totalamount || 0);
-  const payment = buildInvoiceBankEmailSections(invoice.paymentInstructions, invoice.payment_reference);
+  const total = Math.max(0,Number(invoice.totalamount || 0)-(invoice.firstRentPaid||0));
+  const payment = !total ? {text:'Paid in full. No payment is due.',html:'<p>Paid in full. No payment is due.</p>'} : buildInvoiceBankEmailSections(invoice.paymentInstructions, invoice.payment_reference);
   const portalUrl = getBillingReminderPortalUrl();
   const billingPeriod = invoice.billingperiod || 'your tenancy';
   return {
@@ -348,7 +353,7 @@ const makeInvoiceEmail = invoice => {
     text: [
       `Your Quixo.Homes invoice for ${billingPeriod} is ready.`,
       `Amount due: ${total.toFixed(2)}.`,
-      invoice.duedate ? `Due date: ${new Date(invoice.duedate).toLocaleDateString('en-GB')}.` : null,
+      total && invoice.duedate ? `Due date: ${new Date(invoice.duedate).toLocaleDateString('en-GB')}.` : null,
       portalUrl ? `View your invoice: ${portalUrl}` : null,
       payment.text
     ].filter(Boolean).join('\n'),
@@ -746,6 +751,10 @@ export const createBillingRouter = ({ sendInvoiceEmail = sendBillingReminderEmai
       if (String(issuedInvoice.status).toLowerCase() === 'draft') {
         throw createRequestError(409, 'Cannot attach a draft invoice.', 'INVOICE_PDF_GENERATION_FAILED');
       }
+      const issuedEvent=await runSingleQuery(
+        "SELECT TOP 1 metadata FROM billing_lifecycle_events WHERE tenant_id=@tenantId AND invoice_id=@invoiceId AND event_type='invoice_issued' ORDER BY createdat DESC,id DESC",
+        {tenantId:req.tenantId,invoiceId:invoice.id});
+      issuedInvoice.firstRentPaid=Number(JSON.parse(issuedEvent?.metadata||'{}')?.firstRentPaid||0);
       const attachment = isImmutableInvoiceArchiveEnabledForTenant(req.tenantId)
         ? await prepareImmutableIssuedInvoiceAttachment({
             tenantId:req.tenantId, invoiceId:issuedInvoice.id,
@@ -819,19 +828,32 @@ export const createBillingRouter = ({ sendInvoiceEmail = sendBillingReminderEmai
           'SELECT TOP 1 * FROM invoices WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id=@tenantId AND id=@invoiceId',
           { tenantId: req.tenantId, invoiceId: invoice.id });
         assertDraftInvoice(locked);
+        const chargeRows=await queryTransaction(tx,
+          'SELECT component_type,amount FROM invoice_components WITH(HOLDLOCK) WHERE tenant_id=@tenantId AND invoice_id=@invoiceId',
+          {tenantId:req.tenantId,invoiceId:invoice.id});
+        if (Number(locked.totalamount)!==totalAmount || chargeRows.length!==components.length) {
+          throw createRequestError(409,'Review the updated charges before issuing.','INVOICE_STATE_CHANGED');
+        }
+        const credit=await reconcileFirstRent(tx,queryTransaction,locked,chargeRows,totalAmount);
+        const firstRentPaid=Number(credit?.amount||0);
+        const status=firstRentPaid===totalAmount?'paid':'pending';
         paymentReference = await allocateInvoicePaymentReference({
           transaction: tx, sql, tenantId: req.tenantId, invoiceId: invoice.id,
           actorUserId: req.user.id, source: 'invoice_issue'
         });
         issued = await singleTransaction(tx,
           `UPDATE invoices
-           SET status='pending', totalamount=@totalAmount,
+           SET status=@status, totalamount=@totalAmount,
+               paymentdate=CASE WHEN @status='paid' THEN @paidAt ELSE paymentdate END,
                issued_at=SYSUTCDATETIME(), issued_by=@issuedBy,
                updatedat=SYSUTCDATETIME()
            OUTPUT INSERTED.*
            WHERE tenant_id=@tenantId AND id=@invoiceId AND status='draft'`,
-          { tenantId: req.tenantId, invoiceId: invoice.id, totalAmount, issuedBy: req.user.id });
+          { tenantId: req.tenantId, invoiceId: invoice.id, totalAmount, issuedBy: req.user.id, status,paidAt:credit?.paymentdate||null });
         if (!issued) {throw createRequestError(409,'Invoice changed before issue.','INVOICE_STATE_CHANGED');}
+        if (credit) {
+          await issueReceipt(tx,{tenantId:req.tenantId,invoice:issued,payment:credit,actorUserId:req.user.id});
+        }
         const configuredBank = await singleTransaction(tx,
           `SELECT p.bank_name AS property_bank_name, p.bank_branch AS property_bank_branch,
                   p.bank_account_number AS property_bank_account_number,
@@ -849,14 +871,14 @@ export const createBillingRouter = ({ sendInvoiceEmail = sendBillingReminderEmai
         const documentEvidence = immutableArchive
           ? await captureInvoiceIssuanceSnapshotCandidate({
               transaction:tx,sql,tenantId:req.tenantId,
-              invoiceId:invoice.id,paymentReference
+              invoiceId:invoice.id,paymentReference,firstRentPaid
             })
           : null;
         await insertLifecycleEvent(tx, {
           tenantId: req.tenantId, invoiceId: invoice.id,
-          eventType: 'invoice_issued', fromStatus:'draft', toStatus:'pending',
+          eventType: 'invoice_issued', fromStatus:'draft', toStatus:status,
           actorUserId: req.user.id, metadata: { componentCount: components.length, totalAmount,
-            paymentInstructions, paymentReference,
+            firstRentPaid, paymentInstructions, paymentReference,
             invoiceRecipientEmail: invoice.rentee_email,
             ...(documentEvidence || {}) }
         });

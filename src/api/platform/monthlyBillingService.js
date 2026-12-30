@@ -1,3 +1,4 @@
+import {firstRentPeriod,reconcileFirstRent} from './firstRentCredit.js';
 import { getMssqlPool, sql } from '../mssql/pool.js';
 import { assertManagementWrite } from '../managementBilling/store.js';
 import {
@@ -157,6 +158,15 @@ export const generateMonthlyInvoicesForTenant = async ({
           { tenantId, agreementId: agreement.id, billingPeriod: normalizedBillingPeriod }
         );
         if (existing) {
+          if (existing.status==='draft' && firstRentPeriod(agreement,normalizedBillingPeriod)) {
+            const params={tenantId,invoiceId:existing.id};
+            const stored=await singleTransaction(transaction,'SELECT * FROM invoices WHERE tenant_id=@tenantId AND id=@invoiceId',params);
+            const rows=await queryTransaction(transaction,'SELECT component_type,amount FROM invoice_components WHERE tenant_id=@tenantId AND invoice_id=@invoiceId',params);
+            await reconcileFirstRent(transaction,queryTransaction,stored,rows,Number(stored.totalamount));
+            await transaction.commit();
+            results.skipped.push({agreementId:agreement.id,invoiceId:existing.id,reason:'already_exists'});
+            continue;
+          }
           await transaction.rollback();
           results.skipped.push({
             agreementId: agreement.id,
@@ -374,6 +384,10 @@ export const generateMonthlyInvoicesForTenant = async ({
           );
         }
 
+        if (firstRentPeriod(agreement,normalizedBillingPeriod)) {
+          await reconcileFirstRent(transaction,queryTransaction,invoice,
+            componentRows.map(c=>({component_type:c.componentType,amount:c.amount})),totalAmount);
+        }
         if (utilityRows.length > 0) {
           await queryTransaction(
             transaction,
