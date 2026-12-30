@@ -116,6 +116,38 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   assert.equal((await advance('maya','rateBroker',5,'notary')).dispute,'resolved');
   assert.equal((await desk('ravi')).privateTest.routes.notary.group.commissions,undefined);
   await screens('commission');
+  view=(await desk('maya')).privateTest;
+  assert.equal(view.routes.simple.run2.history.length,1);
+  assert.equal(view.routes.simple.run3.history.length,0);
+  const original=view.routes;
+  await desk('other',{...act('simple',view.version),run:'run2'},404);
+  await desk('maya',{...act('simple',view.version),run:'run2'},404);
+  await desk('saman',{...act('simple',view.version-1),run:'run2'},409);
+  for (const route of ['simple','notary']) {
+    for (const run of ['run2','run3']) {
+      const required=run==='run3';
+      for(let i=0;view.routes[route][run].next&&i<40;i++) {
+        const {actor,action}=view.routes[route][run].next;
+        const who=people[actor];
+        const command={...act(route,view.version),run};
+        if(action==='issue') {command.firstRentBeforeKeys=required;}
+        if(action==='shareDraft'||action==='approveDraft') {
+          const {draft}=(await desk(who)).privateTest.routes[route][run];
+          Object.assign(command,{mode:'review',choice:'approve',read:true,draftId:draft.id});
+        }
+        view=(await desk(who,command)).privateTest;
+      }
+      const result=view.routes[route][run];
+      assert.equal(result.next,null);
+      assert.deepEqual(result.confirmed,['renter','owner']);
+      assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
+      assert.equal(result.copyAccepted,route==='notary');
+    }
+    const reread=(await desk('maya')).privateTest.routes[route];
+    assert.deepEqual(reread.group,original[route].group);
+    assert.deepEqual(reread.example,original[route].example);
+  }
+  console.log('PRIVATE_REPEATS_SQL=PASS both_routes both_rent_rules separate_sessions preserved_history');
   console.log('PRIVATE_FEE_SQL=PASS receipt_match two_way_blind_rating same_session_replay_denied appeal settlement private_only');
   const id=users.saman.id;
   assert.equal((await one('SELECT COUNT(*) AS n FROM dbo.lk_broker_reviews WHERE broker_id=@id',{id})).n,0);
@@ -262,6 +294,21 @@ export async function commissionScreens(open,wait,click,errors) {
   const renter=await open('ravi',390);
   await wait(renter,'Both confirmed key handover');
   assert.equal(await renter.$('[data-fee-stage]'),null);
+  const runSelect='[data-practice-run]';
+  await click(owner,'Back to my group');
+  await wait(owner,'Practice run');
+  await select('[data-private-practice] select','simple','#practice-group-simple-journey');
+  await select(runSelect,'run2','#practice-run2-simple-journey');
+  await wait(owner,'Agree and invite Saman');
+  await click(owner,'Do my practice step');
+  await wait(owner,'Waiting for Saman');
+  await click(owner,'සිංහල');
+  await wait(owner,'පුහුණු වාරය');
+  await select(runSelect,'run3','#practice-run3-simple-journey');
+  await wait(owner,'ඔබේ වාරය');
+  await click(owner,'English');
+  await select(runSelect,'group','#practice-group-simple-journey');
+  await wait(owner,'Fee settled');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_FEE_BROWSER=PASS mobile desktop role_isolation example_group_route_switches both_fee_paths');
 }

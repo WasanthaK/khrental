@@ -107,13 +107,35 @@ function replay(route,track,example,role) {
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};
 }
 
+// Two independent replays per completed agreement. They share the group's
+// roster, expiry and optimistic version, never its decisions or receipts.
+const repeats=['run2','run3'];
 export function practiceView(progress,role) {
-  return Object.fromEntries(routes.map(route=>[route,{
-    group:replay(route,progress,false,role),example:replay(route,examples(progress,route),true,role)
-  }]));
+  return Object.fromEntries(routes.map(route=>{
+    const group=replay(route,progress,false,role);
+    const views={group,example:replay(route,examples(progress,route),true,role)};
+    if (!group.next) {
+      for (const run of repeats) {
+        views[run]=replay(route,progress.runs?.[run]??emptyPractice(),false,role);
+      }
+    }
+    return [route,views];
+  }));
 }
 
 export function advancePractice(progress,body,role,version) {
+  if (!Object.hasOwn(body??{},'run')) {return advanceTrack(progress,body,role,version);}
+  const {run,...command}=body;
+  guard(repeats.includes(run)&&routes.includes(command.route),400);
+  guard(['act','review'].includes(command.mode)||(command.mode==='fee'&&command.kind==='group'),400);
+  guard(!replay(command.route,progress,false,role).next,409);
+  const track=progress.runs?.[run]??emptyPractice();
+  advanceTrack(track,command,role,version);
+  progress.runs??={};
+  progress.runs[run]=track;
+}
+
+function advanceTrack(progress,body,role,version) {
   if (body?.mode==='fee') {
     commissionCommand(body,role,version);
     const demo=body.kind!=='group';

@@ -163,3 +163,54 @@ for(const route of ['simple','notary']) {
     });
   }
 }
+
+for (const route of ['simple','notary']) {
+  test('Repeat '+route+' runs keep the original and one another separate',()=>{
+    const state=emptyPractice();
+    const active=run=>practiceView(state,'owner')[route][run];
+    let version=1;
+    const send=(run,actor,extra={})=>advancePractice(state,{
+      action:'privateTest',mode:'act',route,version,...(run==='group'?{}:{run}),...extra
+    },actor,version);
+    assert.equal(active('run2'),undefined);
+    assert.throws(()=>send('run2','owner'));
+    const finish=(run,required)=>{
+      for(let i=0;i<40&&active(run).next;i++){
+        const {actor,action}=active(run).next;
+        const extra={};
+        if(action==='issue') {extra.firstRentBeforeKeys=required;}
+        if(['shareDraft','approveDraft'].includes(action)){
+          const {draft}=practiceView(state,actor)[route][run];
+          assert.equal(practiceView(state,'broker')[route][run].draft,undefined);
+          Object.assign(extra,{mode:'review',choice:'approve',read:true,draftId:draft.id});
+        }
+        send(run,actor,extra);
+        version++;
+      }
+      assert.equal(active(run).next,null);
+      assert.deepEqual(active(run).receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
+    };
+    finish('group',true);
+    const original=structuredClone(state);
+    for (const run of ['group2','example','__proto__',{},null,2]) {assert.throws(()=>send(run,'owner'));}
+    for (const mode of ['step','finish','withLink','fee']) {assert.throws(()=>send('run2','owner',{mode}));}
+    assert.throws(()=>send('run2','broker'));
+    assert.throws(()=>send('run2','owner',{version:version-1}));
+    assert.deepEqual(state,original);
+    finish('run2',false);
+    assert.equal(active('run3').history.length,0);
+    const fee={mode:'fee',kind:'group',task:'transfer',stars:null};
+    assert.throws(()=>send('run2','owner',{...fee,kind:'paid'}));
+    send('run2','owner',fee);
+    version++;
+    const second=structuredClone(active('run2'));
+    assert.equal(second.commissions.group.stage,'checking');
+    finish('run3',true);
+    assert.equal(active('run3').commissions.group.stage,'due');
+    assert.equal(practiceView(state,'renter')[route].run3.commissions,undefined);
+    assert.deepEqual(active('run2'),second);
+    const {runs,...untouched}=state;
+    assert.deepEqual(Object.keys(runs),['run2','run3']);
+    assert.deepEqual(untouched,original);
+  });
+}
