@@ -1,7 +1,19 @@
+import DOMPurify from 'dompurify';
 import FirstRent from '../broker/FirstRent.jsx';
 import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {viewingLocalToUtc,viewingTimeLabel,viewingZone} from '../../utils/viewingTime.js';
+
+// A template can contain formatting and user text. Keep its reading order
+// without loading images, links or active markup in the approval screen.
+function previewText(html) {
+  const fragment=DOMPurify.sanitize(html,{RETURN_DOM_FRAGMENT:true,ALLOWED_ATTR:[],
+    ALLOWED_TAGS:['p','div','li','td','th','tr','br','h1','h2','h3','h4','table','tbody','thead']});
+  fragment.querySelectorAll('p,div,li,td,th,tr,br,h1,h2,h3,h4').forEach(node=>{
+    node.after(node.matches('td,th')?'  ':'\n');
+  });
+  return fragment.textContent.trim();
+}
 
 // Practice alerts stay on the existing verified offer, including for a
 // renter with no workspace membership. Never retain a previous case's inbox.
@@ -149,11 +161,12 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       <button className={button} disabled={busy} onClick={()=>run('decline')}>Decline rental offer</button>
     </div>}
     {owner&&prep&&<section aria-label="Broker draft" className="space-y-2">
-      {!prep.proposal?<p>Waiting for {prep.broker} to prepare the draft. Refresh this offer to check for updates.</p>:<>
+      {prep.otherOwner?<p>The owner who appointed the broker needs to review this draft.</p>:
+        !prep.proposal?<p>Waiting for {prep.broker} to prepare the draft. Refresh this offer to check for updates.</p>:<>
         <h4 className="font-semibold">Review the draft from {prep.broker}</h4>
         <p>{prep.templateName} · The accepted offer above supplies the rent, dates and terms.</p>
         <details open><summary>Draft wording</summary>
-          <div className="whitespace-pre-wrap break-words">{prep.preview}</div>
+          <div className="whitespace-pre-wrap break-words">{previewText(prep.preview)}</div>
         </details>
         {prep.ready?<button type="button" className={button} disabled={busy||!data.actionsEnabled}
           onClick={()=>run('agreement')}>Approve draft and link renter account</button>:

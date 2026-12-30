@@ -11,16 +11,24 @@ export async function readOfferTerms(q,row) {
   return row;
 }
 
-export function handoverClause(choice) {
+export function handoverClause(choice,language) {
   if (typeof choice!=='boolean') {return '';}
+  if (language==='Sinhala') {
+    return choice?'යතුරු භාර දීමට පෙර පළමු මාසයේ කුලිය ලැබිය යුතුය.':
+      'පළමු මාසයේ කුලිය එකඟ වූ දිනයට ගෙවිය යුතුය. යතුරු භාර දීමට පෙර එය ගෙවීම අවශ්‍ය නොවේ.';
+  }
+  if (language==='Tamil') {
+    return choice?'சாவியை ஒப்படைக்கும் முன் முதல் மாத வாடகை பெறப்பட வேண்டும்.':
+      'முதல் மாத வாடகையை ஒப்புக்கொண்ட தேதியில் செலுத்த வேண்டும். சாவியை ஒப்படைக்கும் முன் செலுத்த வேண்டியதில்லை.';
+  }
   return choice?'The first month’s rent must be received before key handover.':
     'The first month’s rent is payable on the agreed rent due date. Payment before key handover is not required.';
 }
 
-export function draftContent(template,choice) {
-  const clause=handoverClause(choice);
+export function draftContent(template,choice,language) {
+  const clause=handoverClause(choice,language);
   if (!clause) {return template;}
   const paragraph='<p>'+clause+'</p>';
   if (/<\/body>/i.test(template)) {return template.replace(/<\/body>/i,paragraph+'$&');}
-  return template+( /<[a-z][^>]*>/i.test(template)?paragraph:'\n\n'+clause);
+  return template+(/<[a-z][^>]*>/i.test(template)?paragraph:'\n\n'+clause);
 }

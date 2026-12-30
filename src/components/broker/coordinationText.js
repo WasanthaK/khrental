@@ -143,6 +143,8 @@ export function guidance(view,renterName) {
   const message=view.phase==='draft'&&view.turn==='broker'?
     '{name} needs to prepare the draft for the owner.|{name} හිමිකරුට කෙටුම්පත සකස් කළ යුතුයි.':view.phase==='viewing'&&view.turn==='broker'?
     '{name} needs to arrange a viewing.|{name} නිවස පෙන්වීමට වේලාවක් යොදා ගත යුතුයි.':namedUpdates[view.phase];
+  const fallback=view.phase==='draft'&&view.turn==='broker'?
+    'The broker will prepare the draft for the owner.|තැරැව්කරු හිමිකරුට කෙටුම්පත සකස් කරයි.':updates[view.phase];
   const proposed=view.phase==='signing'&&view.meeting;
   const signingUpdate=name?
     '{name} will confirm the signing details with both parties.|{name} දෙපාර්ශ්වය සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරයි.'.replaceAll('{name}',()=>name):
@@ -151,7 +153,7 @@ export function guidance(view,renterName) {
     heading:mine||reply?'Your turn|ඔබේ වාරයයි':waitingFor[view.turn]||'For your information|ඔබේ දැනගැනීමට',
     detail:reply?labels.update:proposed?(mine?
       'Confirm the signing details with the owner and renter.|හිමිකරු සහ කුලීකරු සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරගන්න.':signingUpdate):
-      mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):updates[view.phase],
+      mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):fallback,
     primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',draft:'proposeDraft',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
   };
 }

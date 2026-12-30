@@ -1,3 +1,5 @@
+import {populateMergeFields} from '../../utils/documentUtils.js';
+import {offerReceipt} from './offerContract.js';
 import {readOfferTerms,draftContent} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
@@ -133,16 +135,16 @@ const approved=String.raw`SELECT p.actor_id,p.public_id,p.display_name,p.distric
 // A proposal pins the accepted offer and the exact template, without
 // granting the broker access to the lease, workspace or applicant account.
 async function draftOptions(q,e,o) {
-  const templates=await q(`SELECT id,name,version,content FROM dbo.agreement_templates WITH(HOLDLOCK)
+  const templates=await q(`SELECT id,name,version,content,language FROM dbo.agreement_templates WITH(HOLDLOCK)
     WHERE tenant_id=@tenant AND LEN(LTRIM(RTRIM(content)))>0 ORDER BY name,id`,{tenant:e.tenant_id});
-  const options=templates.map(({id,name,version,content})=>({
-    id,name,version,content:hash(draftContent(content,o.firstRentBeforeKeys)),
-    key:hash([e.id,o.version,o.application_version,id,version,content,o.firstRentBeforeKeys])
+  const options=templates.map(({id,name,version,content,language})=>({
+    id,name,version,content:hash(draftContent(content,o.firstRentBeforeKeys,language)),
+    key:hash([e.id,o.version,o.application_version,id,version,content,language,o.firstRentBeforeKeys])
   }));
   return {templates,options};
 }
 
-export async function ownerDraftReview(q,e,o,env) {
+export async function ownerDraftReview(q,e,o,env,actorId) {
   if (!flag(env)||e.country_code!=='LK') {return null;}
   const row=await one(q,`SELECT *,SYSUTCDATETIME() AS moment FROM dbo.lk_broker_cases WITH(UPDLOCK,HOLDLOCK)
     WHERE enquiry_id=@id AND tenant_id=@tenant AND property_id=@property`,
@@ -153,13 +155,21 @@ export async function ownerDraftReview(q,e,o,env) {
   const profile=await one(q,approved+' AND p.actor_id=@broker AND p.public_id=@profile',
     {owner:row.principal,renter:e.seeker_id,tenant:e.tenant_id,broker:row.broker_id,profile:s.profile});
   if (!profile) {return null;}
-  const base={principal:row.principal,broker:profile.display_name};
+  if (!sameId(actorId,row.principal)) {return {otherOwner:true};}
+  const base={broker:profile.display_name};
   const {templates,options}=await draftOptions(q,e,o);
   const i=options.findIndex(t=>t.key===s.proposal?.key);
   if (i===-1) {return base;}
+  const {content,language}=templates[i];
+  const offer=offerReceipt(o);
+  const preview=await populateMergeFields(draftContent(content,o.firstRentBeforeKeys,language),{
+    language,agreement:{startDate:offer.startDate,endDate:offer.endDate},
+    property:{name:e.listing_title},unit:{unitnumber:offer.unitLabel},
+    rentee:{name:e.seeker_name,email:e.seeker_email},
+    terms:{monthlyRent:offer.rent,depositAmount:offer.deposit,additionalTerms:offer.terms,currency:offer.currency}
+  });
   return {...base,proposal:hash([s.profile,s.revision,s.proposal.key]),ready:s.checklist==='ready',
-    templateId:options[i].id,templateName:options[i].name,
-    preview:draftContent(templates[i].content,o.firstRentBeforeKeys)};
+    templateId:options[i].id,templateName:options[i].name,preview};
 }
 
 async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {

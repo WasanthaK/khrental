@@ -1,3 +1,4 @@
+import {draftContent} from '../src/api/enquiries/offerTerms.js';
 import {reviewProfiles} from '../src/api/enquiries/brokerReview.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -193,6 +194,7 @@ test('Accepted offer goes to the appointed broker, then only the owner can revie
   const data={templateId:template.id,checklist:'ready'};
   assert.equal(project(f,null,'owner',now).turn,'owner');
   assert.equal(project(f,appointed,'owner',now).turn,'broker');
+  assert.match(guidance(project(f,appointed,'owner',now)).detail,/broker will prepare/i);
   const broker=project(f,appointed,'broker',now);
   assert.ok(broker.actions.includes('proposeDraft'));
   assert.equal(broker.templates[0].content,undefined);
@@ -207,4 +209,20 @@ test('Accepted offer goes to the appointed broker, then only the owner can revie
   const changed=act(f,s,'owner','replace',{...terms,broker:randomUUID()});
   assert.equal(changed.proposal,undefined);
   assert.equal(project(f,act(f,s,'owner','takeOver'),'owner',now).turn,'owner');
+});
+
+test('First rent wording follows the template language and leaves earlier drafts alone',()=>{
+  const template='<body><p>{{monthlyRent}}</p></body>';
+  assert.equal(draftContent(template,undefined,'Sinhala'),template);
+  for (const [language,checked,later] of [
+    ['English','must be received','agreed rent due date'],
+    ['Sinhala','ලැබිය යුතුය','එකඟ වූ දිනයට'],
+    ['Tamil','பெறப்பட வேண்டும்','ஒப்புக்கொண்ட தேதியில்']
+  ]) {
+    for (const value of [true,false]) {
+      const draft=draftContent(template,value,language);
+      assert.ok(draft.includes(value?checked:later));
+      assert.ok(draft.endsWith('</p></body>'));
+    }
+  }
 });

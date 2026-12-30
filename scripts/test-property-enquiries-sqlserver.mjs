@@ -67,7 +67,7 @@ try {
       rentamount DECIMAL(18,2),depositamount DECIMAL(18,2),startdate DATETIMEOFFSET,enddate DATETIMEOFFSET,title NVARCHAR(255),content NVARCHAR(MAX),terms NVARCHAR(MAX),
       needs_document_generation BIT,signature_status NVARCHAR(100),signature_completed_at DATETIMEOFFSET,signeddate DATETIMEOFFSET,
       createdat DATETIMEOFFSET DEFAULT SYSUTCDATETIME(),updatedat DATETIMEOFFSET DEFAULT SYSUTCDATETIME());
-    CREATE TABLE agreement_templates(id UNIQUEIDENTIFIER PRIMARY KEY,tenant_id UNIQUEIDENTIFIER,name NVARCHAR(255),version INT,content NVARCHAR(MAX));
+    CREATE TABLE agreement_templates(id UNIQUEIDENTIFIER PRIMARY KEY,tenant_id UNIQUEIDENTIFIER,name NVARCHAR(255),version INT,content NVARCHAR(MAX),language NVARCHAR(100));
     CREATE TABLE tenancy_lifecycle_events(id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),tenant_id UNIQUEIDENTIFIER,agreement_id UNIQUEIDENTIFIER,event_type NVARCHAR(100),actor_user_id UNIQUEIDENTIFIER,metadata NVARCHAR(MAX));
     CREATE TABLE tenancy_deposit_transactions(id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),tenant_id UNIQUEIDENTIFIER,agreement_id UNIQUEIDENTIFIER,transaction_type NVARCHAR(50),status NVARCHAR(50),amount DECIMAL(18,2));
     CREATE TABLE tenancy_move_in_checklists(id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),tenant_id UNIQUEIDENTIFIER,agreement_id UNIQUEIDENTIFIER,status NVARCHAR(50));

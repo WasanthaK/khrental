@@ -38,13 +38,13 @@ const plugin={name:'rental-offer-fixture',enforce:'pre',resolveId(source,importe
 let vite,server,browser,page;
 const snapshot=()=>({offer,preparation,actionsEnabled:open,applicationAccepted:true,applicationVersion:1,units:[],templates:[{id:templateId,name:'Synthetic template',version:1}],canReplaceAgreement:cancelled,agreement:offer?.agreementId?{id:agreementId,status:cancelled?'cancelled':'draft',signatureStatus:null}:null});
 try{
- vite=await createViteServer({configFile:false,plugins:[plugin,react()],server:{middlewareMode:true},appType:'custom'});
+ vite=await createViteServer({configFile:false,optimizeDeps:{entries:['src/components/properties/PropertyOffer.jsx','src/pages/RentalJourney.jsx','src/components/broker/Coordination.jsx']},plugins:[plugin,react()],server:{middlewareMode:true},appType:'custom'});
  const app=express();app.use(express.json());
  app.all('/api/owner-enquiries/:id/coordination',(req,res)=>{
    if(req.method==='POST'){
      brokerState=change(facts(),brokerState,'broker',req.body,now).state;
      preparation={ready:true,broker:'Sample broker',templateId,templateName:'Home lease',proposal:'a'.repeat(64),
-       preview:draftContent('Home lease',offer.firstRentBeforeKeys)};
+       preview:draftContent('<h2>Home lease</h2><p>Rent &amp; deposit</p><img src=x onerror="window.badPreview=true">',offer.firstRentBeforeKeys)};
    }
    res.json({data:{view:project(facts(),brokerState,'broker',now)}});
  });
@@ -76,7 +76,7 @@ try{
  });
  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const origin='http://127.0.0.1:'+server.address().port;
  browser=await puppeteer.launch({headless:true,protocolTimeout:20000,args:['--no-sandbox','--disable-dev-shm-usage']});
- page=await browser.newPage();page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ page=await browser.newPage();page.setDefaultNavigationTimeout(60000);page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.setRequestInterception(true);page.on('request',r=>r.url().startsWith(origin)||r.url().startsWith('data:')?r.continue():r.abort());
  const click=async text=>{await page.evaluate(text=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===text);if(!b){throw new Error('Missing button '+text);}b.click();},text);};
  const fill=async(selector,value)=>page.$eval(selector,(e,value)=>{if(['date','datetime-local'].includes(e.type)){e.value=value;}else{Object.getOwnPropertyDescriptor(e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,value);}e.dispatchEvent(new Event('input',{bubbles:true}));},value);
@@ -224,6 +224,9 @@ try{
    const review='section[aria-label="Broker draft"]';
    await page.waitForSelector(review);
    assert.match(await page.$eval(review,e=>e.innerText),required?/before key handover/:/agreed rent due date/);
+   assert.match(await page.$eval(review,e=>e.innerText),/Home lease\s+Rent & deposit/);
+   assert.equal(await page.$(review+' img'),null);
+   assert.equal(await page.evaluate(()=>!!window.badPreview),false);
    assert.equal(await page.$('[id$="-template"]'),null);
    await page.screenshot({path:'enquiry-browser-proof/owner-rule-'+required+'-review.png',fullPage:true});
    await click('Approve draft and link renter account');
