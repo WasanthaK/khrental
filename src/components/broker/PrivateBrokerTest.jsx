@@ -2,6 +2,7 @@ import PrivateCommission from './PrivateCommission.jsx';
 import PrivateDraft,{reviewPrompt} from './PrivateDraft.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {actions,choose,milestones,people} from './lettingText.js';
+import {sriTime} from './coordinationText.js';
 
 function wording(t) {
   const money=rent=>t('Rs. |රු. ')+rent.toLocaleString('en-US');
@@ -13,13 +14,27 @@ function wording(t) {
     enquire:'Ask {broker} for a viewing|නිවස බැලීමට {broker}ගෙන් වෙලාවක් ඉල්ලන්න',
     prepareAdvert:'Prepare the agreed advert · Rs. 50,000|එකඟ වූ දැන්වීම සකසන්න · රු. 50,000',
     counter:'Ask for Rs. 48,000 a month|මසකට රු. 48,000ක් ඉල්ලන්න',
-    provideSlips:'Add the two sample bank slips|ආදර්ශ බැංකු රිසිට්පත් දෙක එක් කරන්න',
+    provideSlips:'Add one sample slip for the deposit and another for the first month’s rent.|තැන්පතුවට සහ පළමු මාසයේ කුලියට වෙන වෙනම ආදර්ශ බැංකු රිසිට්පත් එක් කරන්න.',
     checkDeposit:'Confirm the Rs. 100,000 deposit|රු. 100,000ක තැන්පතුව තහවුරු කරන්න',
-    checkRent:'Confirm the first Rs. 48,000 rent|පළමු මාසයේ රු. 48,000ක කුලිය තහවුරු කරන්න'
+    checkRent:'Confirm you received the first month’s rent of Rs. 48,000.|පළමු මාසයේ රු. 48,000ක කුලිය ලැබුණු බව තහවුරු කරන්න.'
   }[key]||actions[key]);
 
   // Never use an actor's button label as instructions for someone who is waiting.
-  function stepMessage({action,actor},waiting,revised,route) {
+  function stepMessage(flow,waiting,revised,route) {
+    const {action,actor}=flow.next;
+    if (action==='returnCopy'&&flow.history.at(-1)?.action==='missingPage') {
+      return t(waiting?
+        'One page is missing. {owner} needs to resubmit the full notarised copy.|එක් පිටුවක් අඩුයි. {owner} නොතාරිස්වරයා සහතික කළ සම්පූර්ණ පිටපත නැවත යැවිය යුතුයි.':
+        'One page is missing. Include the missing page and resubmit the entire notarised agreement.|එක් පිටුවක් අඩුයි. අඩු පිටුවත් ඇතුළුව නොතාරිස්වරයා සහතික කළ සම්පූර්ණ ගිවිසුම නැවත යවන්න.');
+    }
+    if (action==='returnCopy'&&!waiting) {
+      return t('Submit every page of the signed, notarised agreement for review.|අත්සන් කර නොතාරිස්වරයා සහතික කළ ගිවිසුමේ සියලු පිටු පරීක්ෂාවට යවන්න.');
+    }
+    if (action==='confirmKeys'&&!waiting) {
+      return t(actor==='owner'?
+        '{renter} confirmed receiving the keys. Confirm to complete the handover.|යතුරු ලැබුණු බව {renter} තහවුරු කළා. යතුරු භාරදීම අවසන් කිරීමට ඔබත් තහවුරු කරන්න.':
+        'Confirm that you received the keys from {owner}.|{owner}ගෙන් යතුරු ලැබුණු බව තහවුරු කරන්න.');
+    }
     if(action==='sign') {
       const paper=route==='notary';
       if(!waiting) {
@@ -60,6 +75,9 @@ function wording(t) {
   }
 
   function completed(event) {
+    if (event.action==='confirmKeys') {
+      return t(event.actor==='owner'?'Handover completed|යතුරු භාරදීම අවසන් කළා':'Received the keys|යතුරු ලැබුණු බව තහවුරු කළා');
+    }
     if(event.action==='issue'&&event.rent) {
       return t(`Offered {renter} ${perMonth(event.rent)}|{renter}ට ${perMonth(event.rent)}ක කුලියක් යෝජනා කළා`);
     }
@@ -69,6 +87,16 @@ function wording(t) {
   }
 
   function practiceButton(action,flow) {
+    if (action==='returnCopy') {
+      return t(flow.history.at(-1)?.action==='missingPage'?'Resubmit complete sample copy|සම්පූර්ණ ආදර්ශ පිටපත නැවත යවන්න':'Submit sample copy|ආදර්ශ පිටපත යවන්න');
+    }
+    if (action==='confirmKeys') {
+      return t(flow.next.actor==='owner'?'Complete practice handover|ආදර්ශ යතුරු භාරදීම අවසන් කරන්න':'I received the practice keys|මට ආදර්ශ යතුරු ලැබුණා');
+    }
+    if (action==='giveKeys') {return t('I gave {renter} the practice keys|මම {renter}ට ආදර්ශ යතුරු දුන්නා');}
+    if (action==='provideSlips') {return t('Add both sample slips|ආදර්ශ රිසිට්පත් දෙකම එක් කරන්න');}
+    if (action==='checkDeposit') {return t('Confirm sample deposit|ආදර්ශ තැන්පතුව තහවුරු කරන්න');}
+    if (action==='checkRent') {return t('Confirm sample rent|ආදර්ශ කුලිය තහවුරු කරන්න');}
     if(action==='scheduleSigning') {return t('Arrange practice signing|ආදර්ශ අත්සන් සඳහා වේලාවක් යොදන්න');}
     if(action==='sign') {return t(actions.sign);}
     if (action==='issue') {
@@ -114,6 +142,12 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const next=flow?.next;
   const t=label=>choose(label,si,next?.actor);
   const {money,completed,stepMessage,practiceButton}=wording(t);
+  const signingPlan=at=>[
+    t('Practice signing only|ආදර්ශ අත්සන් කිරීම පමණයි'),
+    sriTime(at,si),t('Sri Lanka time|ශ්‍රී ලංකා වේලාව'),
+    t(route==='notary'?'Sample notary’s office, Colombo|ආදර්ශ නොතාරිස් කාර්යාලය, කොළඹ':
+      'Sample home, Lake Road, Colombo|ආදර්ශ නිවස, ලේක් පාර, කොළඹ')
+  ].join(' · ');
   const revising=next?.action==='issue'&&flow.history.at(-1)?.action==='relay';
   const comparing=revising||next?.action==='relay';
   const missingRent=comparing&&!(Number.isSafeInteger(flow.requestedRent)&&flow.requestedRent>0);
@@ -122,7 +156,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const mine=next?.actor===test.role;
   const reviewing=next?.action==='shareDraft'||next?.action==='approveDraft';
   const send=(mode,details={})=>{
-    if(mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign'].includes(next?.action))) {submitted.current=true;}
+    if(mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign','returnCopy',
+      'provideSlips','checkDeposit','checkRent','giveKeys','confirmKeys'].includes(next?.action))) {submitted.current=true;}
     load({action:'privateTest',mode,version:test.version,route,...details});
   };
   return <section className="lk-flow" lang={si?"si":"en"} data-role={next?.actor||commission?.actor||test.role||'broker'} data-private-practice>
@@ -159,7 +194,15 @@ export default function PrivateBrokerTest({test,busy,load}) {
           {next?<>
             <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|ඊළඟ වාරය ·')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
             {missingRent?<p className="lk-warning">{t('Refresh progress to see {renter}’s requested rent.|{renter} ඉල්ලූ කුලිය බැලීමට ප්‍රගතිය නැවත බලන්න.')}</p>:<>
-              <p className="lk-next">{(!example&&reviewPrompt(flow,waiting,t))||stepMessage(next,waiting,revising,route)}</p>
+              <p className="lk-next">{(!example&&reviewPrompt(flow,waiting,t))||stepMessage(flow,waiting,revising,route)}</p>
+              {flow.signingAt&&<p data-signing-plan>{signingPlan(flow.signingAt)}</p>}
+              {mine&&!example&&test.role==='owner'&&next.action==='confirmKeys'&&<p className="lk-warning">
+                {Number.isSafeInteger(flow.closingFee)?<>
+                  {t('When you confirm, the fee due to {broker} is |ඔබ තහවුරු කළ විට {broker}ට ගෙවිය යුතු ගාස්තුව ')}
+                  <strong>{money(flow.closingFee)}</strong>{t('.|යි.')}
+                </>:t('When you confirm, the agreed fee is due to {broker}.|ඔබ තහවුරු කළ විට එකඟ වූ ගාස්තුව {broker}ට ගෙවිය යුතුයි.')}
+                {' '}{t('No money will move.|මුදල් හුවමාරු වන්නේ නැහැ.')}
+              </p>}
               {comparing&&<dl className="lk-rent-comparison">
                 <dt>{t('Previous monthly offer|කලින් යෝජනා කළ මාසික කුලිය')}</dt><dd>{money(flow.rent)}</dd>
                 <dt>{t('{renter}’s requested rent|{renter} ඉල්ලූ මාසික කුලිය')}</dt><dd>{money(flow.requestedRent)}</dd>
@@ -189,7 +232,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
         </div>
         {flow.history.length>0&&<details>
           <summary>{t('Review completed steps|කළ පියවර බලන්න')}</summary>
-          <ol>{flow.history.map((event,i)=><li key={i}>{t(people[event.actor])} · {completed(event)}{event.draftVersion&&<> · {t('Version|පිටපත')} {event.draftVersion}</>} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
+          <ol>{flow.history.map((event,i)=><li key={i}>{t(people[event.actor])} · {completed(event)}{event.draftVersion&&<> · {t('Version|පිටපත')} {event.draftVersion}</>}
+            {event.signingAt&&<> · {signingPlan(event.signingAt)}</>} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
         </details>}
         <p>{t('Access ends|අවසරය අවසන් වන දිනය')} {new Date(test.expiresAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'})} · Sri Lanka</p>
       </>}

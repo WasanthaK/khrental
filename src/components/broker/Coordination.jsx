@@ -10,7 +10,15 @@ import './letting.css';
 const enabled=globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true';
 const t=text=>translate(text,document.documentElement.lang.startsWith('si'));
 const day=86400000;
+const places={
+  other:'Agree on a place separately|ස්ථානය වෙනම එකඟ කරගන්න',
+  home:'Rental property|කුලියට දෙන දේපළ',
+  notary:'Notary’s office|නොතාරිස් කාර්යාලය'
+};
 const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);
+
+const actionTitle=(key,view)=>t(key==='schedule'&&view.meeting?
+  'Change signing plan|අත්සන් කිරීමේ සැලැස්ම වෙනස් කරන්න':labels[key]);
 
 function Action({action,view,busy,close,send}) {
   const appoint=['invite','replace'].includes(action);
@@ -26,13 +34,16 @@ function Action({action,view,busy,close,send}) {
         end:fromInput(values.get('end')),fee:Number(values.get('fee'))});
     }
     if (appoint || action==='acceptWork') {data.agree=values.has('agree');}
-    if (action==='schedule') {data.at=fromInput(values.get('at'));}
+    if (action==='schedule') {
+      data.at=fromInput(values.get('at'));
+      data.place=values.get('place');
+    }
     if (action==='counter') {data.rent=Number(values.get('rent'));}
     if (field) {data[field.key]=values.get(field.key);}
     send(action,data);
   };
   return <form className="lk-form" onSubmit={submit}>
-    <h4>{t(labels[action])}</h4>
+    <h4>{actionTitle(action,view)}</h4>
     {appoint&&<>
       <label>{t('District|දිස්ත්‍රික්කය')}
         <select value={district} onChange={e=>filter(e.target.value)}>
@@ -61,7 +72,15 @@ function Action({action,view,busy,close,send}) {
       <option value="">{t('Choose one|එකක් තෝරන්න')}</option>
       {field.choices.map(c=><option key={c} value={c}>{t(outcomes[c]||progressNotes[c])}</option>)}
     </select></label>}
-    {action==='schedule'&&<label>{t('Suggested time in Sri Lanka · confirm separately with the notary|යෝජිත වේලාව · නොතාරිස් සමඟ වෙනම තහවුරු කරන්න')}<input name="at" type="datetime-local" required/></label>}
+    {action==='schedule'&&<>
+      <label>{t('Signing date and time in Sri Lanka|අත්සන් කරන දිනය සහ ශ්‍රී ලංකා වේලාව')}
+        <input name="at" type="datetime-local" required defaultValue={view.meeting?toInput(view.meeting):''}/></label>
+      <label>{t('Suggested meeting place|යෝජිත ස්ථානය')}
+        <select name="place" defaultValue={view.meetingPlace||'other'}>
+          {Object.entries(places).map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
+        </select></label>
+      <p>{t('This is a suggestion. Confirm the details directly with everyone attending.|මෙය යෝජනාවක් පමණි. පැමිණෙන සියලු දෙනා සමඟ විස්තර තහවුරු කරගන්න.')}</p>
+    </>}
     {action==='counter'&&<label>{t('Monthly rent requested in rupees|ඉල්ලන මාසික කුලිය රුපියල්වලින්')}<input name="rent" type="number" min="1" max="99999999" required/></label>}
     <button className="lk-primary" type="submit" disabled={busy}>{t('Confirm|තහවුරු කරන්න')}</button>
     <button type="button" onClick={close} disabled={busy}>{t('Cancel|අවලංගු කරන්න')}</button>
@@ -145,13 +164,17 @@ export function Coordination({id,call,renterName}) {
       {view.requested&&<p>{t('Requested rent|ඉල්ලූ කුලිය')} · {rupees(view.requested)}</p>}
       {view.deadline&&<p>{t('Current deadline|අවසන් වේලාව')} · {sriTime(view.deadline)}</p>}
       {view.visit&&<p>{t('Viewing|නිවස බලන වේලාව')} · {sriTime(view.visit)}</p>}
-      {view.meeting&&<p>{t('Suggested time only|යෝජිත වේලාව පමණයි')} · {sriTime(view.meeting)}</p>}
+      {view.meeting&&<div data-signing-plan>
+        <p>{t('Suggested signing|අත්සන් කිරීමට යෝජිත දිනය')} · {sriTime(view.meeting,document.documentElement.lang.startsWith('si'))} · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
+        <p>{t(places[view.meetingPlace]||places.other)}</p>
+        {view.meetingPlace==='notary'&&<p>{t('Confirm the time and address with the notary. Quixo has not booked an appointment.|වේලාව සහ ලිපිනය නොතාරිස්වරයා සමඟ තහවුරු කරගන්න. Quixo හමුවක් වෙන් කර නැහැ.')}</p>}
+      </div>}
       {warning&&<p role="alert">{warning}</p>}
       {action&&!current&&<p role="status">{t('The task changed. Review it before continuing.|වැඩය වෙනස් වී ඇත. නැවත බලන්න.')}</p>}
       {current?<Action action={current} busy={busy} view={view} close={()=>select(null)} send={send}/>:
         <div className="lk-buttons">{view.actions.filter(k=>k!=='viewing').map(key=>
           <button type="button" key={key} data-task={key} className={key===primary?'lk-primary':'lk-secondary'}
-            disabled={busy} onClick={()=>select({key,revision:view.revision})}>{t(labels[key])}</button>)}
+            disabled={busy} onClick={()=>select({key,revision:view.revision})}>{actionTitle(key,view)}</button>)}
           <button type="button" disabled={busy} data-refresh onClick={()=>{warn('');refresh();}}>{t('Refresh|නැවත බලන්න')}</button>
         </div>}
       {view.history?.length>0&&<details data-history><summary>{t('Recent activity|මෑත කටයුතු')}</summary>

@@ -118,7 +118,10 @@ export function project(f,s,role,now) {
     view.late=now>=view.replyBy;
   }
   if (s?.request && s.request.offer===f.offerVersion && ['relay','respond'].includes(p.phase)) {view.requested=s.request.rent;}
-  if (p.active && s?.appointment && s.appointment.document===f.document && ['signing','signature'].includes(p.phase)) {view.meeting=s.appointment.at;}
+  if (p.active && s?.appointment && s.appointment.document===f.document && ['signing','signature'].includes(p.phase)) {
+    view.meeting=s.appointment.at;
+    if (s.appointment.place) {view.meetingPlace=s.appointment.place;}
+  }
   if (p.active && (s?.reminder?.turn===role || (s?.reminder?.turn==='both' && !broker)) && s.reminder.phase===p.phase && s.reminder.document===f.document) {view.reminder=true;}
   if (!p.closed && !p.stopped) {
     if (f.offer==='offered') {view.deadline=f.offerEnd;}
@@ -177,9 +180,15 @@ export function change(f,previous,role,body,now) {
   case 'prepare':
     exact(data,['checklist']);oneOf(data.checklist,['ready','correction']);
     s.draft=f.document;s.checklist=data.checklist;event.checklist=data.checklist;break;
-  case 'schedule':
-    exact(data,['at']);guard(expiry(data.at,now) && data.at<s.end && data.at<f.hold,400);
-    s.appointment={at:data.at,document:f.document};event.meeting=data.at;break;
+  case 'schedule':{
+    // Older clients suggest a time only. Never store a free-text address here.
+    const hasPlace=data!=null&&Object.hasOwn(data,'place');
+    exact(data,hasPlace?['at','place']:['at']);
+    if (hasPlace) {oneOf(data.place,['home','notary','other']);}
+    guard(expiry(data.at,now) && data.at<s.end && data.at<f.hold,400);
+    s.appointment={at:data.at,document:f.document,place:data.place??'other'};
+    event.meeting=data.at;break;
+  }
   case 'remind':
     exact(data,[]);s.reminder={at:now,turn:v.turn,phase:v.phase,document:f.document};event.turn=v.turn;break;
   default:guard(false);

@@ -127,10 +127,14 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
       assert.equal((await read('owner')).phase,'prepare');
     } else if (stage==='agreed') {
       assert.equal((await read('relief')).phase,'signing');
-      await ok(command('relief','schedule',{at:Date.now()+3600000}));
+      await ok(command('relief','schedule',{at:Date.now()+3600000,place:'notary'}));
+      for (const who of ['owner','renter','relief']) {
+        assert.equal((await read(who)).meetingPlace,'notary');
+      }
       assert.equal((await read('renter')).meeting,(await read('owner')).meeting);
     } else if (stage==='paused') {
       assert.equal((await read('relief')).phase,'paused');
+      assert.equal((await read('renter')).meetingPlace,undefined);
       assert.equal((await command('relief','schedule',{at:Date.now()+1800000})).status,404);
     } else if (stage==='first') {
       const active=await read('relief');

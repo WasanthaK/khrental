@@ -67,6 +67,28 @@ test('Approved terms are fixed. A revised draft cancels the old checklist and pr
   assert.equal(project({...ready,document:'changed'},meeting,'renter',now).meeting,undefined);
   assert.throws(()=>act(ready,meeting,'broker','schedule',{at:offer.hold}),{status:400});
 });
+test('The proposed venue follows the active signing version and accepts no address or extra fields',()=>{
+  const ready={...lease,approved:true};
+  const suggest=data=>act(ready,appointed,'broker','schedule',data);
+  const at=now+day;
+  for (const place of ['home','notary','other']) {
+    const s=suggest({at,place});
+    for (const who of ['owner','broker','renter']) {
+      const current=project(ready,s,who,now);
+      assert.equal(current.meetingPlace,place);
+      assert.equal(current.meeting,at);
+      assert.match(guidance(current).detail,who==='broker'?/^Confirm the signing details/:/will confirm the signing details/);
+      assert.equal(project({...ready,document:'changed'},s,who,now).meetingPlace,undefined);
+      assert.equal(project({...ready,paused:true},s,who,now).meetingPlace,undefined);
+    }
+    assert.equal(project({...ready,signer:'renter'},s,'renter',now).meetingPlace,place);
+  }
+  for (const data of [{at,place:'address'},{at,place:null},{at,place:'home',address:'private'}]) {
+    assert.throws(()=>suggest(data),{status:400});
+  }
+  assert.equal(project(ready,suggest({at}),'owner',now).meetingPlace,'other');
+  assert.throws(()=>act(ready,appointed,'renter','schedule',{at,place:'home'}),{status:404});
+});
 test('Review and both signatures come from the current lease version. Handover is never authorised by a broker',()=>{
   const v={approvals:[],signatures:[]},c={versions:[{signatures:[{person:'owner'}]},v],files:['private advice']};
   const db={starts:true,cases:[c],sharedRevision:2};
