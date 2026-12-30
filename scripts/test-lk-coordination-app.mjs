@@ -86,7 +86,18 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await request('relief')).status,404);
   await mediaFixtures({q,tenantId,screens});
   await placements({request,ok,q,tenantId,terms});
+  // A different property with no listing row. Keep both previous open
+  // enquiries so the duplicate-enquiry guard is still exercised independently.
+  const fresh=randomUUID();
+  await q(`INSERT dbo.properties(id,tenant_id,name,address,country_code,propertytype,status,checklistitems,rentalvalues)
+    VALUES(@fresh,@tenantId,'Hill cottage','Never disclose','LK','house','inactive','[]','{"rent":48000}');
+    DELETE FROM dbo.public_listing_preferences WHERE property_id=@fresh AND tenant_id=@tenantId`,{fresh,tenantId});
   await screens('homePlacement');
+  const browserRows=await q(`SELECT e.id FROM dbo.property_enquiries e JOIN dbo.lk_broker_cases c ON c.enquiry_id=e.id
+    WHERE e.tenant_id=@tenantId AND e.property_id=@fresh AND e.consent_version='owner-broker-v1'
+    AND JSON_VALUE(c.details,'$.status')='revoked'`,{tenantId,fresh});
+  assert.equal(browserRows.length,2);
+  await q('UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE tenant_id=@tenantId AND property_id=@fresh',{tenantId,fresh});
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');
@@ -257,6 +268,7 @@ async function placements({request,ok,q,tenantId,terms}){
     const id=response.json.data.id;
     ids.push(id);
     assert.equal((await ok(submit(who,body))).id,id);
+    assert.equal((await submit(who,{...body,requestId:randomUUID()})).json.code,'ENQUIRY_ALREADY_OPEN');
     const path='/'+id+'/coordination';
     const task=(await ok(request('broker',undefined,path))).view;
     assert.equal(task.turn,'broker');

@@ -131,7 +131,7 @@ export async function mediaScreens(open,errors){
   console.log('LK_MEDIA_BROWSER=PASS owner broker anonymous link captions photos 4_exports withdrawal no_enquiry');
 }
 
-// The previous SQL case has ended. Re-appoint on the private home and use
+// Use another home with no public listing record and exercise
 // the actual owner, broker and renter pages with separate authenticated sessions.
 export async function placementScreens(open,errors){
   const click=async(page,s)=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
@@ -142,7 +142,7 @@ export async function placementScreens(open,errors){
   };
   const owner=await open('principal',1100);
   await click(owner,'[data-homes=owner] > summary');
-  await choose(owner,'property','Private name');
+  await choose(owner,'property','Hill cottage');
   await choose(owner,'agent','Sample Broker');
   assert.equal(await owner.$eval('[name=fee]',el=>el.value),'48000');
   await click(owner,'[data-appoint] [name=agree]');
@@ -152,7 +152,7 @@ export async function placementScreens(open,errors){
   await click(broker,'[data-accept-home]');
   await broker.waitForSelector('[data-home-status=accepted]',{visible:true});
   assert.match(await broker.$eval('[data-homes]',el=>el.innerText),/හිමිකරු/);
-  assert.doesNotMatch(await broker.$eval('[data-homes]',el=>el.innerText),/Private name|Never disclose/);
+  assert.doesNotMatch(await broker.$eval('[data-homes]',el=>el.innerText),/Hill cottage|Never disclose/);
   await owner.bringToFront();
   await click(owner,'[data-homes] .lk-body > button');
   await click(owner,'[data-publish-home]');
@@ -174,7 +174,8 @@ export async function placementScreens(open,errors){
     await click(renter,'.enquiry-consent input');
     const sent=renter.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/property-enquiries'));
     await click(renter,'.enquiry-send');
-    assert.equal((await sent).status(),201);
+    const result=await sent;
+    assert.equal(result.status(),201,(await result.json()).code);
     assert.ok(await renter.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   await owner.bringToFront();

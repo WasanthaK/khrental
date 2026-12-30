@@ -21,7 +21,7 @@ try {
   }
   await pool.request().query('CREATE DATABASE r5proof'); await pool.close();
   pool=await new sql.ConnectionPool({...config,database:'r5proof'}).connect();
-  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261026_02_property_iso_country.sql','20261103_01_management_billing.sql']) {
+  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261018_01_invoice_payment_references.sql','20261026_02_property_iso_country.sql','20261103_01_management_billing.sql']) {
     await pool.request().batch(fs.readFileSync(`migrations/${file}`,'utf8'));
   }
   Object.assign(process.env,{MSSQL_SERVER:'127.0.0.1',MSSQL_PORT:String(port),MSSQL_DATABASE:'r5proof',MSSQL_USER:'sa',MSSQL_PASSWORD:password,MSSQL_AUTHENTICATION:'sql-password',MSSQL_ENCRYPT:'false',MSSQL_TRUST_SERVER_CERTIFICATE:'true',ALLOW_LEGACY_AUTH_HEADERS:'false'});
@@ -81,6 +81,11 @@ try {
   };
 
   const app=express();app.use(express.json());app.use('/api',createSessionAuthMiddleware());app.use('/api/tenancies',createTenancyOnboardingRouter());
+  const {createBillingRouter}=await import('../src/api/platform/billingRouter.js');
+  const capturedInvoices=[];
+  app.use('/api/test-billing',createBillingRouter({sendInvoiceEmail:async message=>{
+    capturedInvoices.push(message);return {accepted:true,provider:'capture'};
+  }}));
   app.use('/api/tenancy-exit',createTenancyExitRouter());
   app.use('/api/maintenance',createMaintenanceLifecycleRouter());
   const {createMssqlRouter}=await import('../src/api/mssql/index.js');
@@ -320,6 +325,28 @@ try {
       const paid=required && month==='2026-01';
       assert.equal(row.credits,paid?1:0);
       assert.equal(row.outstanding,paid?0:150000);
+      if(month==='2026-01'){
+        const invoice=await one("SELECT id FROM invoices WHERE agreementid=@id AND billingperiod=@month",{id,month});
+        const url='/api/test-billing/invoices/'+invoice.id;
+        const before=capturedInvoices.length;
+        const issued=await request(url+'/issue',{});
+        assert.equal(issued.status,200,JSON.stringify(issued.json.error));
+        assert.equal(issued.json.data.invoice.status,paid?'paid':'pending');
+        assert.equal(capturedInvoices.length,before+1,JSON.stringify(issued.json.data.delivery));
+        assert.ok(capturedInvoices[before].attachments[0]);
+        assert.match(capturedInvoices[before].text,paid?/Amount due: 0\.00\./:/Amount due: 150000\.00\./);
+        if(paid){assert.match(capturedInvoices[before].text,/Paid in full/);}
+        const account=await request(url+'/account',undefined,a.renter);
+        assert.equal(account.status,200,JSON.stringify(account.json.error));
+        assert.equal(account.json.data.outstandingBalance,paid?0:150000);
+        assert.equal(account.json.data.receipts.length,paid?1:0);
+        assert.equal((await request(url+'/issue',{})).status,409);
+        assert.equal(capturedInvoices.length,before+1);
+        assert.equal((await bill(month)).skipped.length,1);
+        const [receipts]=await q("SELECT COUNT(*) n FROM payment_receipts WHERE invoice_id=@invoice",{invoice:invoice.id});
+        assert.equal(receipts.n,paid?1:0);
+        console.log('FIRST_RENT_ISSUE_SQL=PASS '+timing+' renter_balance receipt email_capture repeated_issue');
+      }
     }
     console.log('FIRST_RENT_BALANCE_SQL=PASS '+timing+' retry next_month');
     await q("UPDATE agreements SET status='closed' WHERE id=@id",{id});
