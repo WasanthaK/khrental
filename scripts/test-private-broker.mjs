@@ -75,13 +75,13 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         view=(await desk('maya')).privateTest;
         const handover=view.routes[route].group;
         assert.deepEqual(handover.signed,['owner','renter']);
-        assert.deepEqual(handover.receipts,['checkDeposit','checkRent']);
+        assert.deepEqual(handover.receipts,route==='simple'?['checkDeposit']:['checkDeposit','checkRent']);
         assert.equal(handover.history.filter(step=>step.action==='missingPage').length,route==='notary'?1:0);
         console.log('PRIVATE_DRAFT_SQL=PASS '+route+' old_client stale_version role_gate approvals_v3');
         continue;
       }
       const who=people[next.actor];
-      view=(await desk(who,act(route,view.version))).privateTest;
+      view=(await desk(who,{...act(route,view.version),...(next.action==='issue'?{firstRentBeforeKeys:false}:{})})).privateTest;
     }
     const result=view.routes[route].group;
     assert.equal(result.next,null);
@@ -213,12 +213,17 @@ export async function revisedOfferScreens(route,open,wait,click,errors) {
   assert.deepEqual(await owner.$$eval('.lk-rent-comparison > *',els=>els.map(e=>e.innerText)),
     ['Previous monthly offer','Rs. 50,000','Ravi’s requested rent','Rs. 48,000']);
   assert.ok(await owner.$eval('[data-private-practice]',el=>el.scrollWidth<=el.clientWidth+1));
+  const rule='[data-private-practice] input[name=firstRentBeforeKeys]';
+  assert.equal(await owner.$eval(rule,el=>el.checked),false);
+  if (route==='notary') {await owner.click(rule);}
   await click(owner,send);
   await wait(owner,'Waiting for Ravi');
   assert.equal(await owner.$('.lk-rent-comparison'),null);
   assert.equal(await owner.$('[data-private-practice] .lk-primary'),null);
   const renter=await participant('ravi',390);
   await wait(renter,'Accept Rs. 48,000 a month and reserve');
+  assert.equal(await renter.$(rule),null);
+  await wait(renter,route==='simple'?'First rent is due on the agreed date':'must be received before key handover');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_REVISED_OFFER_BROWSER=PASS '+route+' preview owner_send renter_receives');
 }

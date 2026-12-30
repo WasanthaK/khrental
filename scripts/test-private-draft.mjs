@@ -166,11 +166,12 @@ export async function handoverScreens(route,open,wait,click,errors) {
     await click(owner,'English');
     await refresh(renter);
   }
-  await click(renter,'Add both sample slips');
+  await click(renter,route==='simple'?'Add sample deposit slip':'Add both sample slips');
   await wait(renter,'Maya needs to confirm receipt of the Rs. 100,000 deposit.');
   await refresh(owner);
   await click(owner,'Confirm sample deposit');
-  await click(owner,'Confirm sample rent');
+  if(route==='notary') {await click(owner,'Confirm sample rent');}
+  else {await wait(owner,'I gave Ravi the practice keys');assert.doesNotMatch(await owner.$eval(root,el=>el.innerText),/Confirm sample rent/);}
   await click(owner,'I gave Ravi the practice keys');
   await wait(owner,'Ravi needs to confirm receiving the keys.');
   await refresh(renter);

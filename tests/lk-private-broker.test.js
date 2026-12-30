@@ -130,3 +130,36 @@ test('Existing group turns and previous examples remain intact when testing the 
     assert.equal(practiceView(p).notary.group.next.action,'invite');
   }
 });
+
+for(const route of ['simple','notary']) {
+  for(const required of [false,true]) {
+    test('First rent before keys '+route+' required='+required+' follows latest offer through signing',()=>{
+      let state=emptyPractice(),issued=0;
+      for(let version=1;version<45;version++){
+        const view=role=>practiceView(state,role)[route].group;
+        const {next}=view('owner');
+        if (!next) {break;}
+        const {actor,action}=next;
+        const body={action:'privateTest',mode:'act',route,version};
+        if(action==='issue'){
+          body.firstRentBeforeKeys=issued++===0?!required:required;
+          assert.throws(()=>advancePractice(state,body,'broker',version));
+        } else {assert.throws(()=>advancePractice(state,{...body,firstRentBeforeKeys:!required},actor,version));}
+        if(action==='shareDraft'||action==='approveDraft'){
+          const draft=view(actor).draft;
+          assert.equal(JSON.stringify(draft.clauses).includes('due before keys'),required);
+          Object.assign(body,{mode:'review',choice:'approve',read:true,draftId:draft.id});
+        }
+        if(action==='checkRent'){assert.ok(required);}
+        advancePractice(state,body,actor,version);
+        state=JSON.parse(JSON.stringify(state));
+      }
+      const result=practiceView(state,'owner')[route].group;
+      assert.equal(result.next,null);
+      assert.equal(result.firstRentBeforeKeys,required);
+      assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
+      assert.deepEqual(result.confirmed,['renter','owner']);
+      assert.equal(result.commissionDue,true);
+    });
+  }
+}

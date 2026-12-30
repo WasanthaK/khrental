@@ -7,7 +7,9 @@ import {exact,guard} from './coordination.js';
 const day=86400000;
 const start=Date.UTC(2027,0,1);
 const routes=['simple','notary'];
-function scenario(route,withLink,{earlier=0,changes=[]}={}) {
+function scenario(route,withLink,{earlier=0,changes=[]}={},rules=[]) {
+  // Previous practice runs and the automated example used both receipts.
+  const offer=index=>['owner','issue',{until:start+7*day,firstRentBeforeKeys:rules[index]??true}];
   const reviews=[];
   const prepare=limit=>['broker','prepareDraft',{limit,route}];
   const share=['owner','shareDraft'];
@@ -28,13 +30,13 @@ function scenario(route,withLink,{earlier=0,changes=[]}={}) {
     ['broker','acceptWork',{agree:true}],['broker','prepareAdvert',{rent:50000,channel:'both'}],
     ['broker','publish'],...(withLink?[['renter','enquire']]:[]),
     ['broker','bookVisit',{at:start+day}],['broker','inviteApplicant',{consent:true}],
-    ['renter','apply',{consent:true}],['broker','recommend'],['owner','issue',{until:start+7*day}],
-    ['renter','counter',{rent:48000}],['broker','relay'],['owner','issue',{until:start+7*day}],
+    ['renter','apply',{consent:true}],['broker','recommend'],offer(0),
+    ['renter','counter',{rent:48000}],['broker','relay'],offer(1),
     ['renter','acceptOffer'],['broker','removeAdverts'],prepare(2500),...reviews,
     share,['renter','approveDraft'],['broker','scheduleSigning',{at:start+2*day}],
     ['owner','sign',{version,confirm:true}],['renter','sign',{version,confirm:true}],
     ...(route==='notary'?[['owner','returnCopy'],['reviewer','missingPage'],['owner','returnCopy'],['reviewer','acceptCopy']]:[]),
-    ['renter','provideSlips'],['owner','checkDeposit'],['owner','checkRent'],['owner','giveKeys'],
+    ['renter','provideSlips'],['owner','checkDeposit'],...(rules[1]===false?[]:[['owner','checkRent']]),['owner','giveKeys'],
     ['renter','confirmKeys'],['owner','confirmKeys']
   ];
 }
@@ -48,7 +50,7 @@ function replay(route,track,example,role) {
   const original=scenario(route,withLink);
   const past=count-original.findIndex(([,action])=>action==='shareDraft');
   const review=track.reviews?.[route]??{earlier:!example&&past>0&&past<=3?past:0,changes:[]};
-  const steps=scenario(route,withLink,review);
+  const steps=scenario(route,withLink,review,track.rules?.[route]);
   guard(Number.isInteger(count)&&count>=0&&count<=steps.length,409);
   let state=newLetting(start);
   const history=[];
@@ -72,7 +74,8 @@ function replay(route,track,example,role) {
     const event={actor,action,automated:example||actor==='reviewer'};
     if (action==='scheduleSigning') {event.signingAt=state.signingAt;}
     // An earlier offer keeps its own rent when a later offer replaces it.
-    if (action==='issue') {event.rent=state.rent;}
+    if (action==='issue') {event.rent=state.rent;event.firstRentBeforeKeys=state.firstRentBeforeKeys;}
+    if (action==='provideSlips') {event.depositOnly=state.firstRentBeforeKeys===false;}
     if (['prepareDraft','shareDraft','approveDraft','returnDraft','correct','sign'].includes(action)) {
       event.draftVersion=state.version;
     }
@@ -83,7 +86,7 @@ function replay(route,track,example,role) {
   const done=count===steps.length;
   if (done) {
     guard(state.phase==='closed'&&state.signed.length===2&&state.confirmed.length===2&&
-      state.receipts.length===2&&state.proof?.length===2&&state.fees[0]?.status==='due'&&
+      state.receipts.length===(state.firstRentBeforeKeys?2:1)&&state.proof?.length===state.receipts.length&&state.fees[0]?.status==='due'&&
       (route==='simple'||state.copyAccepted),409);
   }
   const fee=done?state.fees[0].fee:null;
@@ -96,7 +99,7 @@ function replay(route,track,example,role) {
   const latest=draftTerms(review.changes).change;
   const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
   const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
-  return {draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  return {firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
     ...(action==='scheduleSigning'?{signingAt:steps[count][2].at}:action==='sign'?{signingAt:state.signingAt}:{}),
     ...(role==='owner'&&!example&&action==='confirmKeys'&&actor==='owner'?{closingFee:state.fee}:{}),
     requestedRent:state.requested??null,
@@ -121,13 +124,20 @@ export function advancePractice(progress,body,role,version) {
     return;
   }
   const deciding=body?.mode==='review';
-  exact(body,['action','route','mode','version',...(deciding?['draftId','choice','read']:[])]);
+  const choosing=Object.hasOwn(body||{},'firstRentBeforeKeys');
+  exact(body,['action','route','mode','version',...(choosing?['firstRentBeforeKeys']:[]),...(deciding?['draftId','choice','read']:[])]);
   const {route,mode}=body;
   guard(body.action==='privateTest'&&routes.includes(route)&&['act','step','finish','withLink','review'].includes(mode),400);
   guard(body.version===version,409);
   const example=mode!=='act'&&!deciding;
   const track=example?examples(progress,route):progress;
   const {next,total,legacy,draft,review}=replay(route,track,example);
+  if (choosing) {
+    guard(mode==='act'&&next?.action==='issue'&&role==='owner'&&typeof body.firstRentBeforeKeys==='boolean',400);
+    track.rules??={};track.rules[route]??=[];
+    const index=track[route]===scenario(route,!legacy).findIndex(([,action])=>action==='issue')?0:1;
+    track.rules[route][index]=body.firstRentBeforeKeys;
+  }
   if (mode==='withLink') {
     guard(!next&&legacy&&track===progress.examples&&!track.fees?.[route],409);
     progress.linkExamples??={};
@@ -165,6 +175,6 @@ export function advancePractice(progress,body,role,version) {
   }
   track[route]=mode==='finish'?total:track[route]+1;
   // Only the fictional paper-copy reviewer is automated in the three-person track.
-  if (!example&&scenario(route,!legacy,track.reviews?.[route])[track[route]]?.[0]==='reviewer') {track[route]++;}
+  if (!example&&scenario(route,!legacy,track.reviews?.[route],track.rules?.[route])[track[route]]?.[0]==='reviewer') {track[route]++;}
   replay(route,track,example);
 }

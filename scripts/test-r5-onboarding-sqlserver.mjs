@@ -265,6 +265,38 @@ try {
   };
   const exitAt=(agreementId,suffix,...rest)=>request(`/api/tenancy-exit/agreements/${agreementId}${suffix}`,...rest);
   const onboardingAt=(agreementId,suffix,...rest)=>request(`/api/tenancies/${agreementId}${suffix}`,...rest);
+  for (const required of [false,true]) {
+    const id=await tenancyFixture('Test handover '+required,'draft','completed');
+    const at=(suffix,...args)=>onboardingAt(id,suffix,...args);
+    const terms=JSON.stringify({firstRentBeforeKeys:required});
+    await q(`UPDATE agreements SET terms=@terms WHERE id=@id;
+      UPDATE properties SET checklistitems=N'["Inspect rooms"]' WHERE id=(SELECT propertyid FROM agreements WHERE id=@id)`,{id,terms});
+    assert.equal((await at('/checklist',{})).status,201);
+    const get=async()=>(await at('/onboarding')).json.data;
+    const check=(await get()).checklist.items[0];
+    assert.equal((await at('/checklist/items/'+check.id,{status:'completed'},a.owner,a.tenantId,'PATCH')).status,200);
+    assert.equal((await at('/activate',{})).status,409,'deposit still required');
+    const ref='deposit-'+required;
+    assert.equal((await at('/deposits',{...deposit,paymentReference:ref})).status,201);
+    const payment={received:true,amount:'150000.00',reference:'RENT-TEST-01'};
+    assert.equal((await get()).readiness.canActivate,!required);
+    assert.equal((await at('/first-rent',payment,a.renter)).status,403);
+    if (required) {
+      assert.equal((await at('/activate',{})).status,409);
+      assert.equal((await at('/first-rent',{...payment,amount:'149999.99'})).status,400);
+      assert.equal((await at('/first-rent',{...payment,reference:ref})).status,409);
+      assert.equal((await at('/first-rent',{...payment,received:false})).status,400);
+      assert.equal((await get()).readiness.canActivate,false);
+      for(let i=0;i<2;i++) {assert.equal((await at('/first-rent',payment)).status,200);}
+      assert.equal((await at('/first-rent',{...payment,reference:'different'})).status,409);
+    } else {assert.equal((await at('/first-rent',payment)).status,409);}
+    assert.equal((await get()).readiness.canActivate,true);
+    assert.equal((await at('/activate',{})).status,200);
+    const confirmations=await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_confirmed'",{id});
+    assert.equal(confirmations.length,required?1:0);
+    await q("UPDATE agreements SET status='closed' WHERE id=@id",{id});
+    console.log('FIRST_RENT_SQL=PASS required='+required+' deposit signature retry renter_denied activation');
+  }
   const deniedWithoutWrites=async(label,expected,operation)=>{
     const before=await domainSnapshot();
     const result=await operation();

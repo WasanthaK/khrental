@@ -1,3 +1,4 @@
+import {readOfferTerms,draftContent} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
@@ -72,14 +73,22 @@ async function facts(q,e,row,env) {
   const viewing=await one(q,'SELECT * FROM dbo.property_viewings WITH(UPDLOCK,HOLDLOCK) WHERE enquiry_id=@id',{id:e.id});
   const a=await one(q,'SELECT status,version FROM dbo.property_applications WITH(HOLDLOCK) WHERE enquiry_id=@id',{id:e.id});
   const o=await one(q,'SELECT * FROM dbo.property_rental_offers WITH(HOLDLOCK) WHERE enquiry_id=@id',{id:e.id});
+  await readOfferTerms(q,o);
   guard(!o || (sameId(e.tenant_id,o.tenant_id) && sameId(e.property_id,o.property_id) && o.currency==='LKR'));
   const f={
     enquiry:e.status,enquiryVersion:e.version,viewing:viewing?.status,viewingVersion:viewing?.version,
     viewingAt:stamp(viewing?.starts_at),viewingsEnabled:env.PROPERTY_VIEWINGS_ENABLED==='true',
     application:a?.status,applicationVersion:a?.version,offer:o?.status,offerVersion:o?.version,
+    firstRentBeforeKeys:o?.firstRentBeforeKeys,
     rent:o?Number(o.rent):null,deposit:o?Number(o.deposit):null,offerEnd:stamp(o?.offer_until),hold:stamp(o?.hold_until),
     authorised:!!row?.authorised,name:row?.display_name,document:null
   };
+  if (o?.status==='accepted' && row?.authorised) {
+    const {options}=await draftOptions(q,e,o);
+    f.templates=options;
+    f.dates=[o.start_date,o.end_date].map(d=>new Date(d).toISOString().slice(0,10));
+    f.fees=Number(o.fees);
+  }
   if (o?.status==='agreement') {
     const agreement=await one(q,'SELECT id,status,signature_status,signature_sent_at,signature_completed_at,signeddate,content FROM dbo.agreements WHERE id=@agreement AND tenant_id=@tenant AND propertyid=@property AND renteeid=@renter',
       {...key,agreement:o.agreement_id});
@@ -102,6 +111,11 @@ async function facts(q,e,row,env) {
         Object.assign(f,progressFromLease(db,revision));
       }
     }
+    // An accepted broker proposal has already been checked. A different
+    // template or revision must go back for checks.
+    const prepared=row&&JSON.parse(row.details).proposal;
+    if (prepared && prepared.version+1===o.version && !revision &&
+        prepared.content===hash(agreement.content)) {f.prepared=true;}
     f.document=hash([agreement.id,agreement.content,revision,o.version]);
   }
   return {f,viewing};
@@ -115,6 +129,38 @@ const approved=String.raw`SELECT p.actor_id,p.public_id,p.display_name,p.distric
  AND ${PERSONAL_RENTAL_EMAIL_PROOF_SQL}
  AND p.review_status='approved' AND p.actor_id<>@owner AND p.actor_id<>@renter
  AND NOT EXISTS(SELECT 1 FROM dbo.tenant_memberships m WHERE m.tenant_id=@tenant AND m.app_user_id=p.actor_id AND m.status='active')`;
+
+// A proposal pins the accepted offer and the exact template, without
+// granting the broker access to the lease, workspace or applicant account.
+async function draftOptions(q,e,o) {
+  const templates=await q(`SELECT id,name,version,content FROM dbo.agreement_templates WITH(HOLDLOCK)
+    WHERE tenant_id=@tenant AND LEN(LTRIM(RTRIM(content)))>0 ORDER BY name,id`,{tenant:e.tenant_id});
+  const options=templates.map(({id,name,version,content})=>({
+    id,name,version,content:hash(draftContent(content,o.firstRentBeforeKeys)),
+    key:hash([e.id,o.version,o.application_version,id,version,content,o.firstRentBeforeKeys])
+  }));
+  return {templates,options};
+}
+
+export async function ownerDraftReview(q,e,o,env) {
+  if (!flag(env)||e.country_code!=='LK') {return null;}
+  const row=await one(q,`SELECT *,SYSUTCDATETIME() AS moment FROM dbo.lk_broker_cases WITH(UPDLOCK,HOLDLOCK)
+    WHERE enquiry_id=@id AND tenant_id=@tenant AND property_id=@property`,
+  {id:e.id,tenant:e.tenant_id,property:e.property_id});
+  if (!row) {return null;}
+  const s=JSON.parse(row.details),now=stamp(row.moment);
+  if (s.status!=='accepted'||s.start>now||s.end<=now) {return null;}
+  const profile=await one(q,approved+' AND p.actor_id=@broker AND p.public_id=@profile',
+    {owner:row.principal,renter:e.seeker_id,tenant:e.tenant_id,broker:row.broker_id,profile:s.profile});
+  if (!profile) {return null;}
+  const base={principal:row.principal,broker:profile.display_name};
+  const {templates,options}=await draftOptions(q,e,o);
+  const i=options.findIndex(t=>t.key===s.proposal?.key);
+  if (i===-1) {return base;}
+  return {...base,proposal:hash([s.profile,s.revision,s.proposal.key]),ready:s.checklist==='ready',
+    templateId:options[i].id,templateName:options[i].name,
+    preview:draftContent(templates[i].content,o.firstRentBeforeKeys)};
+}
 
 async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
   const who=actor.actorId;

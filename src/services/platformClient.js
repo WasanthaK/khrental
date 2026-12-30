@@ -144,6 +144,10 @@ export const recordManualAgreementSignature = async (agreementId) => {
   }
 };
 
+export const confirmFirstRent = async (agreementId, confirmation) => {
+  return tenancyRequest(`/${encodeURIComponent(agreementId)}/first-rent`,{method:'POST',body:confirmation});
+};
+
 export const recordTenancyDeposit = async (agreementId, transaction) => {
   try {
     const payload = await tenancyRequest(`/${encodeURIComponent(agreementId)}/deposits`, {

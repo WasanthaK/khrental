@@ -1,3 +1,4 @@
+import FirstRent from '../broker/FirstRent.jsx';
 import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {viewingLocalToUtc,viewingTimeLabel,viewingZone} from '../../utils/viewingTime.js';
@@ -62,6 +63,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   const request=useCallback((action,details)=>call({path:'/'+enquiry.id+'/lease-review',method:'POST',
     body:{agreementId,action,data:details}}),[call,enquiry.id,agreementId]);
   const path='/'+enquiry.id+'/offer';
+  const [rentRule,setRentRule]=useState(null);
   const receive=value=>setData(previous=>(previous?.offer?.version??0)>(value?.offer?.version??0)?previous:value);
   const refresh=async()=>{
     try{const value=await call({path});if(alive.current){receive(value);}}
@@ -75,13 +77,13 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     if(busy){return;}setBusy(true);setError('');setNotice('');
     try{
       const body={action,version:data?.offer?.version??0,
-        ...(action==='issue'?{...draft,unitId:draft.unitId||null,applicationVersion:data.applicationVersion,
+        ...(action==='issue'?{...draft,...(enquiry.country==='LK'?{firstRentBeforeKeys:rentRule??data.offer?.firstRentBeforeKeys??false}:{}),unitId:draft.unitId||null,applicationVersion:data.applicationVersion,
           offerUntil:viewingLocalToUtc(draft.offerUntil,enquiry.country),holdUntil:viewingLocalToUtc(draft.holdUntil,enquiry.country)}:{}),
-        ...(action==='accept'?{consent}:{}),...(action==='agreement'?{templateId}:{})};
+        ...(action==='accept'?{consent}:{}),...(action==='agreement'?data.preparation?{templateId:data.preparation.templateId,proposal:data.preparation.proposal}:{templateId}:{})};
       const key=JSON.stringify(body);
       if(pending.current?.key!==key){pending.current={key,id:crypto.randomUUID()};}
       const value=await call({path,method:'POST',body:{...body,requestId:pending.current.id}});
-      if(!alive.current){return;}pending.current=null;receive(value);setConsent(false);
+      if(!alive.current){return;}pending.current=null;receive(value);setConsent(false);setRentRule(null);
       // Exact retries return current state, which may have changed since the
       // original request. The receipt below, not the attempted action, is truth.
       setNotice('Your request was recorded. Check the current offer and agreement status below.');
@@ -90,6 +92,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   };
   if(data?.unavailable){return null;}
   const offer=data?.offer,active=data?.agreement?.status==='active';
+  const prep=data?.preparation;
   const accepted=offer && ['accepted','agreement'].includes(offer.status);
   const zone=viewingZone(enquiry.country);
   const label=value=>zone?viewingTimeLabel(value,zone)+' ('+zone+')':new Date(value).toISOString();
@@ -111,6 +114,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     {offer&&<div className="rounded bg-slate-50 p-3 space-y-2">
       <p>Offer version {offer.version} · <strong>{active?'Tenancy active':accepted?'Offer accepted':offer.status}</strong> · {offer.unitLabel||'Whole property'}</p>
       <p>Monthly rent: {offer.currency} {offer.rent} · Security deposit: {offer.currency} {offer.deposit} · Other fees: {offer.currency} {offer.fees}</p>
+      <FirstRent value={offer.firstRentBeforeKeys}/>
       <p>Rental dates: {offer.startDate} to {offer.endDate} (property local dates)</p>
       <p className="whitespace-pre-wrap break-words">{offer.terms}</p>
       {!active && offer.status==='offered' && <p>Accept before {label(offer.offerUntil)}. If accepted, reservation ends {label(offer.holdUntil)}.</p>}
@@ -133,6 +137,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
         <input id={field+'-'+key} type={type} required step={type==='number'?'0.01':undefined} min={type==='number'?'0':undefined}
           value={draft[key]} disabled={busy} onInput={type==='number'?undefined:e=>update(key,e.currentTarget.value)} onChange={e=>update(key,e.target.value)} className="border rounded p-2 w-full max-w-sm" />
       </div>)}
+      {enquiry.country==='LK'&&<FirstRent disabled={busy} value={rentRule??offer?.firstRentBeforeKeys??false} onChange={setRentRule}/>}
       <label className="block" htmlFor={field+'-terms'}>Terms, fees and reservation expiry conditions</label>
       <textarea id={field+'-terms'} required maxLength={8000} value={draft.terms} disabled={busy} onChange={e=>update('terms',e.target.value)} className="border rounded p-2 w-full min-h-28" />
       <button disabled={busy} type="submit" className={button}>Issue rental offer</button>
@@ -143,7 +148,19 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       <button className={button} disabled={busy||!consent} onClick={()=>run('accept')}>Accept offer and reserve</button>{' '}
       <button className={button} disabled={busy} onClick={()=>run('decline')}>Decline rental offer</button>
     </div>}
-    {data?.actionsEnabled&&owner&&(offer?.status==='accepted'||data.canReplaceAgreement)&&<div className="space-y-3">
+    {owner&&prep&&<section aria-label="Broker draft" className="space-y-2">
+      {!prep.proposal?<p>Waiting for {prep.broker} to prepare the draft. Refresh this offer to check for updates.</p>:<>
+        <h4 className="font-semibold">Review the draft from {prep.broker}</h4>
+        <p>{prep.templateName} · The accepted offer above supplies the rent, dates and terms.</p>
+        <details open><summary>Draft wording</summary>
+          <div className="whitespace-pre-wrap break-words">{prep.preview}</div>
+        </details>
+        {prep.ready?<button type="button" className={button} disabled={busy||!data.actionsEnabled}
+          onClick={()=>run('agreement')}>Approve draft and link renter account</button>:
+          <p>The broker flagged a correction. Resolve it with the broker before approving.</p>}
+      </>}
+    </section>}
+    {data?.actionsEnabled&&owner&&!prep&&(offer?.status==='accepted'||data.canReplaceAgreement)&&<div className="space-y-3">
       {data.canReplaceAgreement&&<p>The previous draft was cancelled before signing. Select a template to prepare its replacement with the same accepted terms and reservation deadline. The cancelled agreement remains in history.</p>}
       <label className="block" htmlFor={field+'-template'}>Agreement template</label>
       <select id={field+'-template'} value={templateId} disabled={busy} onChange={e=>setTemplateId(e.target.value)} className="border rounded p-2">

@@ -130,7 +130,7 @@ function permitted(s,role,now) {
     list=role===s.invited?['acceptWork','declineWork']:role==='owner'?['takeOver']:[];
     return list;
   }
-  if (s.phase==='credit') {list=list.filter(a=>!s.receipts.includes(a));}
+  if (s.phase==='credit') {list=list.filter(a=>!s.receipts.includes(a)&&(a!=='checkRent'||s.firstRentBeforeKeys!==false));}
   if (!s.referenceConsent || s.check==='checked') {list=list.filter(a=>!['reportPending','waitForCheck'].includes(a));}
   if (role==='owner' && s.lead!=='owner' && open) {
     if (!s.question) {list.push('ask');}
@@ -212,7 +212,10 @@ function command(s,role,action,v,now) {
   case 'decline':noInput();s.live=false;go('declined');break;
   case 'issue':
   case 'keepRent':
-    exact(v,['until']);
+    exact(v,Object.hasOwn(v,'firstRentBeforeKeys')?['until','firstRentBeforeKeys']:['until']);
+    if (Object.hasOwn(v,'firstRentBeforeKeys')) {
+      check(typeof v.firstRentBeforeKeys==='boolean');s.firstRentBeforeKeys=v.firstRentBeforeKeys;
+    }
     s.offerUntil=deadline(v.until,now);
     if (s.phase==='countered' && action==='issue') {s.rent=s.requested;}
     s.requested=null;s.offerNumber++;go('offered');break;
@@ -253,15 +256,15 @@ function command(s,role,action,v,now) {
   case 'acceptCopy':noInput();s.copyAccepted=now;go('payment');break;
   case 'provideSlips':
     // Only practice references. Never accept an account number, image or real bank data here.
-    noInput();s.proof=['DP-300','TX-301'];go('credit');break;
+    noInput();s.proof=s.firstRentBeforeKeys===false?['DP-300']:['DP-300','TX-301'];go('credit');break;
   case 'checkDeposit':
   case 'checkRent':
     noInput();s.receipts.push(action);
-    if (s.receipts.length===2) {go('keys');}
+    if (s.receipts.length===s.proof.length) {go('keys');}
     break;
   case 'giveKeys':
     noInput();
-    check(s.receipts.length===2 && s.signed.length===2 && (s.route==='simple'||s.copyAccepted));
+    check(s.receipts.includes('checkDeposit') && (s.firstRentBeforeKeys===false||s.receipts.includes('checkRent')) && s.signed.length===2 && (s.route==='simple'||s.copyAccepted));
     go('received');break;
   case 'confirmKeys':
     noInput();s.confirmed.push(role);

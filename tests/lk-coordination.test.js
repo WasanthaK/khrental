@@ -186,3 +186,25 @@ test('Waiting messages use the assigned broker or the owner-visible enquiry name
   }
   assert.equal(guidance({...invitation,role:'broker',actions:['update'],turn:'owner'}).detail,labels.update);
 });
+
+test('Accepted offer goes to the appointed broker, then only the owner can review the pinned proposal',()=>{
+  const template={id:randomUUID(),name:'Home',version:1,key:'v1',content:'private'};
+  const f={...offer,offer:'accepted',templates:[template],firstRentBeforeKeys:false};
+  const data={templateId:template.id,checklist:'ready'};
+  assert.equal(project(f,null,'owner',now).turn,'owner');
+  assert.equal(project(f,appointed,'owner',now).turn,'broker');
+  const broker=project(f,appointed,'broker',now);
+  assert.ok(broker.actions.includes('proposeDraft'));
+  assert.equal(broker.templates[0].content,undefined);
+  assert.equal(broker.firstRentBeforeKeys,false);
+  for(const role of ['owner','renter']){assert.throws(()=>act(f,appointed,role,'proposeDraft',data));}
+  assert.throws(()=>act(f,appointed,'broker','proposeDraft',{...data,firstRentBeforeKeys:true}));
+  assert.throws(()=>act(f,appointed,'broker','proposeDraft',{...data,templateId:randomUUID()}));
+  const s=act(f,appointed,'broker','proposeDraft',data);
+  assert.equal(project(f,s,'owner',now).phase,'reviewProposal');
+  assert.equal(project(f,s,'renter',now).templates,undefined);
+  assert.equal(project({...f,templates:[{...template,key:'v2'}]},s,'owner',now).turn,'broker');
+  const changed=act(f,s,'owner','replace',{...terms,broker:randomUUID()});
+  assert.equal(changed.proposal,undefined);
+  assert.equal(project(f,act(f,s,'owner','takeOver'),'owner',now).turn,'owner');
+});
