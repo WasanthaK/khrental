@@ -175,6 +175,8 @@ export async function placementScreens(open,errors){
     const text=await renter.$eval('.enquiry-consent',el=>el.innerText);
     assert.match(text,/Sample Broker/);
     assert.match(text,who==='visitor'?/owner/:/හිමිකරු/);
+    assert.match(await renter.$eval('.seeker-intro',el=>el.innerText),/Sample Broker/);
+    if(who==='visitorSi'){assert.match(await renter.$eval('#enquiry-message-title',el=>el.innerText),/දැනගන්න/);}
     await renter.type('#enquiry-message','Is a visit possible?');
     assert.ok(await renter.$eval('.enquiry-send',el=>el.disabled));
     await click(renter,'.enquiry-consent input');
