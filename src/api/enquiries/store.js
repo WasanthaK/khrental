@@ -1,3 +1,5 @@
+import {enquiryPlacement} from './brokerMedia.js';
+import {attachPlacement} from './homePlacement.js';
 import { assertManagementWrite } from '../managementBilling/store.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
 import {getMssqlPool,sql} from '../mssql/pool.js';
@@ -80,7 +82,7 @@ export const createEnquiryStore = ({poolProvider=getMssqlPool}={}) => {
       if (!enquiry) {throw enquiryError(404,'ENQUIRY_NOT_FOUND','Enquiry not found.');}
       return work(query,enquiry);
     }),
-    submit:(actor,input) => transaction(async query => {
+    submit:(actor,input,env={}) => transaction(async query => {
       const user = await requireActor(query,actor);
       const args={...input,seekerId:actor.actorId};
       const previous=(await query(`SELECT * FROM dbo.property_enquiries WITH(UPDLOCK,HOLDLOCK)
@@ -95,6 +97,10 @@ export const createEnquiryStore = ({poolProvider=getMssqlPool}={}) => {
         AND pref.public_id=@listingId AND pref.country_code=@country`,args))[0];
       const publicListing=toPublicDTO(available);
       if (!publicListing) {throw enquiryError(409,'LISTING_UNAVAILABLE','This property is no longer available for enquiries.');}
+      const placement=input.country==='LK'?await enquiryPlacement(query,env,input.listingId,actor.actorId):null;
+      if(placement?.id.toLowerCase()!==input.placementId){
+        throw enquiryError(409,'PLACEMENT_CHANGED','The broker changed. Check who will receive your message and agree again.');
+      }
       const open=(await query(`SELECT TOP(1) id FROM dbo.property_enquiries WITH(UPDLOCK,HOLDLOCK)
         WHERE seeker_id=@seekerId AND listing_public_id=@listingId AND status IN('pending','responded')`,args))[0];
       if (open) {throw enquiryError(409,'ENQUIRY_ALREADY_OPEN','You already have an open enquiry for this property. Check your enquiries below.');}
@@ -106,10 +112,11 @@ INSERT INTO dbo.property_enquiries
         (listing_public_id,tenant_id,property_id,seeker_id,seeker_name,seeker_email,country_code,
          listing_title,message,consent_version,request_id,payload_hash)
         OUTPUT INSERTED.id INTO @rental_changed VALUES(@listingId,@tenantId,@propertyId,@seekerId,@name,@email,@country,
-          @title,@message,'owner-contact-v1',@requestId,@payloadHash);
+          @title,@message,@consentVersion,@requestId,@payloadHash);
 SELECT a.* FROM dbo.property_enquiries a JOIN @rental_changed c ON c.id=a.id;`,
-      {...args,tenantId:available.tenant_id,propertyId:available.property_id,
+      {...args,consentVersion:placement?'owner-broker-v1':'owner-contact-v1',tenantId:available.tenant_id,propertyId:available.property_id,
         name:String(user.name||'Seeker').slice(0,200),email:user.email,title:publicListing.title}))[0];
+      if(placement){await attachPlacement(query,row,placement);}
       await audit(query,row,actor.actorId);
       return {receipt:seekerReceipt(row),created:true};
     }),

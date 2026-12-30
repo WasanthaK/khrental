@@ -85,6 +85,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await read('broker')).rent,undefined);
   assert.equal((await request('relief')).status,404);
   await mediaFixtures({q,tenantId,screens});
+  await placements({request,ok,q,tenantId,terms});
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');
@@ -205,6 +206,74 @@ export async function runCoordinationScreens(open,errors) {
 }
 
 // A second enquiry starts without an application, offer or lease.
+async function placements({request,ok,q,tenantId,terms}){
+  const home=randomUUID(),kit='/media-kit';
+  const read=who=>ok(request(who,undefined,kit));
+  await q(`INSERT dbo.properties(id,tenant_id,name,address,country_code,propertytype,status,checklistitems,rentalvalues)
+    VALUES(@home,@tenantId,'Private name','Never disclose','LK','house','inactive','[]','{"rent":48000}');
+    IF NOT EXISTS(SELECT 1 FROM dbo.public_listing_preferences WHERE property_id=@home)
+      INSERT dbo.public_listing_preferences(tenant_id,property_id,country_code) VALUES(@tenantId,@home,'LK');
+    UPDATE dbo.public_listing_preferences SET opted_out=1,public_headline='Lake house',location_label='Colombo' WHERE property_id=@home;`,{home,tenantId});
+  const [{listing}]=await q('SELECT public_id AS listing FROM dbo.public_listing_preferences WHERE property_id=@home',{home});
+  const route='/placement/'+listing;
+  const target=()=>ok(request('renter',undefined,route));
+  const appoint={action:'appoint',property:home,broker:terms.broker,fee:48000,agree:true,days:30};
+  const first=await read('owner');
+  assert.ok(first.placements.homes.some(r=>r.id.toLowerCase()===home&&r.private));
+  assert.equal((await request('owner',{...appoint,property:randomUUID()},kit)).status,404);
+  assert.equal((await request('owner',{...appoint,agree:false},kit)).status,400);
+  const result=await ok(request('owner',appoint,kit));
+  const [row]=result.placements.items;
+  assert.equal(row.status,'invited');
+  assert.equal((await request('owner',appoint,kit)).status,409);
+  const action=({id,revision},action)=>({action,id,revision});
+  assert.equal((await request('owner',action(row,'publishHome'),kit)).status,409);
+  assert.deepEqual((await read('relief')).placements.items,[]);
+  const broker=await read('broker');
+  assert.doesNotMatch(JSON.stringify(broker.placements),/Private name|Never disclose|@|tenant_id/);
+  const [offer]=broker.placements.items;
+  const accepted=await ok(request('broker',action(offer,'acceptHome'),kit));
+  assert.equal(accepted.placements.items[0].status,'accepted');
+  assert.deepEqual(await target(),{});
+  assert.equal((await q('SELECT opted_out FROM dbo.public_listing_preferences WHERE property_id=@home',{home}))[0].opted_out,true);
+  const current=(await read('owner')).placements.items[0];
+  const published=await ok(request('owner',action(current,'publishHome'),kit));
+  const live=published.placements.items[0];
+  assert.equal(live.status,'published');
+  const ad=published.kits.find(k=>k.assigned);
+  assert.ok(ad&&ad.status==='ready');
+  assert.equal((await publicAdvert(q,process.env,ad.code)).home.monthlyRent,48000);
+  assert.deepEqual(await target(),{id:live.id,name:'Sample Broker'});
+  const submit=(who,body)=>request(who,body,'');
+  const message={listingId:listing,country:'LK',consent:true,message:'When can I visit?',requestId:randomUUID()};
+  assert.equal((await submit('renter',message)).status,409);
+  assert.equal((await submit('renter',{...message,placementId:randomUUID()})).status,409);
+  const ids=[];
+  for(const who of ['renter','other']){
+    const body={...message,requestId:randomUUID(),placementId:live.id};
+    const response=await submit(who,body);
+    assert.equal(response.status,201,JSON.stringify(response.json));
+    const id=response.json.data.id;
+    ids.push(id);
+    assert.equal((await ok(submit(who,body))).id,id);
+    const path='/'+id+'/coordination';
+    const task=(await ok(request('broker',undefined,path))).view;
+    assert.equal(task.turn,'broker');
+    assert.ok(task.actions.includes('viewing'));
+    assert.equal((await ok(request('owner',undefined,path))).view.lead,'broker');
+    assert.equal((await request('relief',undefined,path)).status,404);
+  }
+  const jobs=(await ok(request('broker',undefined,'/broker-desk'))).items;
+  for(const id of ids){assert.ok(jobs.some(j=>j.id===id));}
+  await ok(request('owner',action(live,'stopHome'),kit));
+  assert.equal(await publicAdvert(q,process.env,ad.code),null);
+  assert.deepEqual(await target(),{});
+  for(const id of ids){assert.equal((await request('broker',undefined,'/'+id+'/coordination')).status,404);}
+  assert.equal((await submit('renter',{...message,placementId:live.id})).json.code,'PLACEMENT_CHANGED');
+  await q("UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE property_id=@home",{home});
+  console.log('LK_HOME_APPOINTMENT_SQL=PASS private accept publish consent two_enquiries retry revoke');
+}
+
 async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   const id=randomUUID(),home=randomUUID(),day=86400000;
   const future=n=>new Date(Date.now()+day*n).toISOString();

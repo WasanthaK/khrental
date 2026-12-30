@@ -1,3 +1,4 @@
+import {approvedPlacement,hasPlacements,placementAction,placementDesk} from './homePlacement.js';
 import {createHash,randomBytes} from 'node:crypto';
 import {guard,exact,sameId} from './coordination.js';
 import {isUuid} from './contract.js';
@@ -45,6 +46,7 @@ const profileSource=` FROM dbo.lk_broker_profiles b
  AND ${PERSONAL_RENTAL_EMAIL_PROOF_SQL}`;
 const outside=`NOT EXISTS (SELECT 1 FROM dbo.tenant_memberships tm WHERE tm.app_user_id=b.actor_id
   AND tm.tenant_id=@tenant AND tm.status='active')`;
+const eligible=approvedPlacement(profileSource,outside);
 const directory=`SELECT b.public_id AS id,b.display_name AS name,b.district,b.actor_id
  ${profileSource} AND b.actor_id<>@actor AND ${outside}`;
 
@@ -74,6 +76,22 @@ const lookup=async(q,row,env)=>{
   return publicHome(found,env);
 };
 
+// Require the exact appointment the renter saw. An old advert, a link
+// for a different home or a replacement broker cannot inherit this consent.
+export async function enquiryPlacement(q,env,listing,seeker){
+  if(!mediaKitsEnabled(env)||!isUuid(listing)||!inPilot(env,listing)||!await hasPlacements(q)){return null;}
+  const [row]=await q(`SELECT x.*,b.display_name FROM dbo.lk_broker_placements x
+    JOIN dbo.lk_broker_profiles b ON b.actor_id=x.broker_id
+    JOIN dbo.public_listing_preferences pref ON pref.property_id=x.property_id AND pref.tenant_id=x.tenant_id
+    JOIN dbo.lk_broker_adverts ad ON ad.code=x.code AND ad.listing=pref.public_id AND ad.tenant_id=x.tenant_id
+    WHERE pref.public_id=@listing AND x.principal<>@seeker AND x.broker_id<>@seeker
+      AND x.stopped IS NULL AND x.accepted IS NOT NULL AND x.published IS NOT NULL
+      AND x.expires>SYSUTCDATETIME() AND ad.stopped IS NULL AND ${eligible}
+      AND NOT EXISTS(SELECT 1 FROM dbo.property_rental_offers o WHERE o.tenant_id=x.tenant_id
+        AND o.property_id=x.property_id AND o.accepted_at>=ad.issued)`,{listing,seeker});
+  return row&&await lookup(q,{listing,tenant_id:row.tenant_id},env)?row:null;
+}
+
 export async function publicAdvert(q,env,code) {
   if (!mediaKitsEnabled(env)||!isCode(code)) {return null;}
   const sql=current+' AND a.code=@code AND a.accepted IS NOT NULL AND a.starts<=SYSUTCDATETIME()';
@@ -92,15 +110,17 @@ const insert=`INSERT dbo.lk_broker_adverts(code,listing,tenant_id,principal,brok
 export async function syncMedia(q,env,action,e,principal,broker,oldBroker,state,now) {
   if(!mediaKitsEnabled(env)){return;}
   const args={listing:e.listing_public_id,tenant:e.tenant_id,actor:principal,broker:oldBroker};
+  const protect=await hasPlacements(q)?" AND NOT EXISTS(SELECT 1 FROM dbo.lk_broker_placements x WHERE x.code=lk_broker_adverts.code AND x.stopped IS NULL)":"";
   if (oldBroker && ['replace','takeOver','invite'].includes(action)) {
     await q(`UPDATE dbo.lk_broker_adverts SET stopped=SYSUTCDATETIME() WHERE listing=@listing
-      AND tenant_id=@tenant AND principal=@actor AND broker_id=@broker AND stopped IS NULL`,args);
+      AND tenant_id=@tenant AND principal=@actor AND broker_id=@broker AND stopped IS NULL${protect}`,args);
   }
   if(action!=='acceptWork'||!inPilot(env,args.listing)){return;}
   const existing=await q('SELECT * FROM dbo.lk_broker_adverts WITH(UPDLOCK,HOLDLOCK) WHERE listing=@listing AND broker_id=@broker AND stopped IS NULL',
     {...args,broker});
   if(existing.length) {
     const old=existing[0];
+    if(protect&&(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL AND expires>SYSUTCDATETIME()',{code:old.code})).length){return;}
     // Keep the original social posts working as the same broker moves from
     // advertising into the first enquiry. A closed mandate never revives.
     const [live]=await q(current+' AND a.code=@code',{code:old.code});
@@ -127,7 +147,17 @@ export async function mediaDesk({store,actor,owner,body,env}) {
       .map(r=>publicHome(r,env)).filter(Boolean):[];
     const profiles=owner?await q(directory+' ORDER BY b.display_name,b.public_id',args):[];
     if (!owner) {guard((await q('SELECT b.actor_id'+profileSource+' AND b.actor_id=@actor',args)).length);}
-    if (body!==undefined) {
+    const placements=await placementDesk({q,owner,args,checkWrite,profiles,body,eligible,advertise:async row=>{
+      guard(await lookup(q,row,env),409);
+      const code=publicCode();
+      const bind={...args,code,listing:row.listing,broker:row.broker_id,profile:row.profile_id,
+        enquiry:null,starts:row.starts,expires:row.expires,accepted:row.accepted};
+      await q(`UPDATE dbo.lk_broker_adverts SET stopped=SYSUTCDATETIME()
+        WHERE tenant_id=@tenant AND principal=@actor AND listing=@listing AND broker_id=@broker AND stopped IS NULL`,bind);
+      await q(insert,bind);
+      return code;
+    }});
+    if (body!==undefined&&!placementAction(body?.action)) {
       if (owner && body?.action==='handover') {
         exact(body,['action','listing','broker','days']);
         const {listing,broker,days}=body;
@@ -150,6 +180,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
         guard(isCode(code)&&['accept','stop'].includes(action),400);
         const [ad]=await q(current+scoped+' AND a.code=@code',{...args,code});
         guard(ad);
+        if(placements){guard(!(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL',{code})).length,409);}
         if(action==='accept'){
           guard(!owner&&!ad.accepted&&!ad.enquiry_id&&await lookup(q,ad,env));
           await q('UPDATE dbo.lk_broker_adverts SET accepted=SYSUTCDATETIME() WHERE code=@code AND accepted IS NULL',{code});
@@ -163,8 +194,9 @@ export async function mediaDesk({store,actor,owner,body,env}) {
     for(const ad of records){
       const home=owner?homes.find(h=>h.id===ad.listing):await lookup(q,ad,env);
       const status=!home?'unavailable':!ad.accepted?'invited':!ad.started?'scheduled':'ready';
-      kits.push({code:ad.code,broker:ad.broker,expires:ad.expires,status,home:home||null});
+      const assigned=placements&&(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL',{code:ad.code})).length;
+      kits.push({...(assigned?{assigned:true}:{}),code:ad.code,broker:ad.broker,expires:ad.expires,status,home:home||null});
     }
-    return owner?{kits,homes,brokers:profiles.map(({id,name,district})=>({id,name,district}))}:{kits};
+    return {kits,placements,...(owner?{homes,brokers:profiles.map(({id,name,district})=>({id,name,district}))}:{})};
   });
 }

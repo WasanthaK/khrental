@@ -829,9 +829,12 @@ export const createBillingRouter = ({ sendInvoiceEmail = sendBillingReminderEmai
           { tenantId: req.tenantId, invoiceId: invoice.id });
         assertDraftInvoice(locked);
         const chargeRows=await queryTransaction(tx,
-          'SELECT component_type,amount FROM invoice_components WITH(HOLDLOCK) WHERE tenant_id=@tenantId AND invoice_id=@invoiceId',
+          'SELECT * FROM invoice_components WITH(HOLDLOCK) WHERE tenant_id=@tenantId AND invoice_id=@invoiceId ORDER BY createdat,component_type,id',
           {tenantId:req.tenantId,invoiceId:invoice.id});
-        if (Number(locked.totalamount)!==totalAmount || chargeRows.length!==components.length) {
+        // A draft header may lag behind its editable components. Compare the
+        // actual charges reviewed above, then issue their recomputed total.
+        const byId=rows=>[...rows].sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+        if (JSON.stringify(byId(chargeRows))!==JSON.stringify(byId(components))) {
           throw createRequestError(409,'Review the updated charges before issuing.','INVOICE_STATE_CHANGED');
         }
         const credit=await reconcileFirstRent(tx,queryTransaction,locked,chargeRows,totalAmount);

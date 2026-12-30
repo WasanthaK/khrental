@@ -26,6 +26,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
   for (let i=0;i<2;i++) {
     await pool.request().batch(fs.readFileSync('migrations/20261227_01_lk_broker_coordination.sql','utf8'));
     await pool.request().batch(fs.readFileSync('migrations/20261228_01_lk_private_broker_tests.sql','utf8'));
+    await pool.request().batch(fs.readFileSync('migrations/20261231_01_lk_home_appointments.sql','utf8'));
   }
   const person=async(name,email=randomUUID()+'@example.invalid')=>{
     const authId=randomUUID();
