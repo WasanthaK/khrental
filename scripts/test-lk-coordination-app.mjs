@@ -299,8 +299,28 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   assert.equal((await current('renter')).firstRentBeforeKeys,true);
   assert.ok(drafting.templates.some(item=>item.id===templateId));
   assert.doesNotMatch(JSON.stringify(drafting),/Sample tenant|{{premises}}/);
-  const approve=proposal=>api('owner','offer',{action:'agreement',version:3,templateId,requestId:randomUUID(),...(proposal?{proposal}:{})});
+  const approve=(proposal,selected=templateId)=>api('owner','offer',{action:'agreement',version:3,templateId:selected,requestId:randomUUID(),...(proposal?{proposal}:{})});
   assert.equal((await approve()).status,409,'owner cannot skip broker preparation');
+  const {id:incomplete}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
+    VALUES(@tenantId,'Lease with questions','<p>{{input:Landlord name}} · {{paymentDueOrdinal}}</p>')`,{tenantId});
+  for (const [selected,checklist] of [[incomplete,'ready'],[templateId,'correction']]) {
+    const sent=await act('broker','proposeDraft',{checklist,templateId:selected});
+    assert.equal(sent.phase,'correctDraft');
+    assert.equal(sent.turn,'broker');
+    assert.ok(sent.actions.includes('proposeDraft'));
+    assert.doesNotMatch(JSON.stringify(sent),/Landlord name|payment due day|Sample tenant/);
+    const blocked=(await ok(api('owner','offer'))).preparation;
+    assert.ok(blocked.proposal);
+    assert.equal(blocked.ready,false);
+    assert.equal(blocked.missing,selected===incomplete);
+    if (blocked.missing) {assert.match(blocked.preview,/Enter Landlord name.*Enter payment due day/);}
+    assert.equal((await approve(blocked.proposal,selected)).status,409);
+    assert.equal((await current('owner')).turn,'broker');
+    assert.equal((await current('renter')).turn,'broker');
+    assert.equal((await ok(api('renter','offer'))).offer.agreementId,null);
+  }
+  console.log('BROKER_CORRECTION_SQL=PASS mandatory_fields approval_blocked private broker_resubmits');
+
   await act('broker','proposeDraft',{checklist:'ready',templateId});
   const prep=(await ok(api('owner','offer'))).preparation;
   assert.equal(prep.ready,true);
@@ -324,6 +344,7 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   await act('owner','takeOver');
   assert.equal((await approve(prep.proposal)).status,409,'prior broker proposal revoked');
   assert.equal((await ok(api('owner','offer'))).preparation,undefined);
+  assert.equal((await approve(null,incomplete)).status,409,'taking over cannot link an incomplete draft');
   console.log('BROKER_PREPARE_SQL=PASS current_offer owner_review renter_hidden takeover');
   assert.equal((await api('broker','coordination')).status,404);
   const links=()=>one(`SELECT

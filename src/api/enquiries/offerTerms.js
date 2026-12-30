@@ -1,3 +1,6 @@
+import {hasMissingAgreementFields,populateMergeFields} from '../../utils/documentUtils.js';
+import {offerReceipt} from './offerContract.js';
+
 // The issued snapshot is versioned and immutable. Never infer a choice for a legacy offer.
 export async function readOfferTerms(q,row) {
   if (!row) {return row;}
@@ -31,4 +34,17 @@ export function draftContent(template,choice,language) {
   const paragraph='<p>'+clause+'</p>';
   if (/<\/body>/i.test(template)) {return template.replace(/<\/body>/i,paragraph+'$&');}
   return template+(/<[a-z][^>]*>/i.test(template)?paragraph:'\n\n'+clause);
+}
+
+// Offer-bound terms are read-only after linking. Use the signing renderer
+// before creating the agreement and never infer missing answers.
+export async function reviewOfferTemplate(e,o,{content,language}) {
+  const offer=offerReceipt(o);
+  const preview=await populateMergeFields(draftContent(content,o.firstRentBeforeKeys,language),{
+    language,agreement:{startDate:offer.startDate,endDate:offer.endDate},
+    property:{name:e.listing_title},unit:{unitnumber:offer.unitLabel},
+    rentee:{name:e.seeker_name,email:e.seeker_email},
+    terms:{monthlyRent:offer.rent,depositAmount:offer.deposit,additionalTerms:offer.terms,currency:offer.currency}
+  });
+  return {preview,missing:hasMissingAgreementFields(preview)};
 }

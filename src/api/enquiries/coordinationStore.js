@@ -1,6 +1,4 @@
-import {populateMergeFields} from '../../utils/documentUtils.js';
-import {offerReceipt} from './offerContract.js';
-import {readOfferTerms,draftContent} from './offerTerms.js';
+import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
@@ -86,7 +84,10 @@ async function facts(q,e,row,env) {
     authorised:!!row?.authorised,name:row?.display_name,document:null
   };
   if (o?.status==='accepted' && row?.authorised) {
-    const {options}=await draftOptions(q,e,o);
+    const {options,review}=await draftOptions(q,e,o,JSON.parse(row.details).proposal);
+    // Only the readiness flag belongs in the broker task. The merged
+    // wording and private answers stay in the owner review.
+    f.draftMissing=review?.missing===true;
     f.templates=options;
     f.dates=[o.start_date,o.end_date].map(d=>new Date(d).toISOString().slice(0,10));
     f.fees=Number(o.fees);
@@ -134,14 +135,16 @@ const approved=String.raw`SELECT p.actor_id,p.public_id,p.display_name,p.distric
 
 // A proposal pins the accepted offer and the exact template, without
 // granting the broker access to the lease, workspace or applicant account.
-async function draftOptions(q,e,o) {
+async function draftOptions(q,e,o,proposal) {
   const templates=await q(`SELECT id,name,version,content,language FROM dbo.agreement_templates WITH(HOLDLOCK)
     WHERE tenant_id=@tenant AND LEN(LTRIM(RTRIM(content)))>0 ORDER BY name,id`,{tenant:e.tenant_id});
   const options=templates.map(({id,name,version,content,language})=>({
     id,name,version,content:hash(draftContent(content,o.firstRentBeforeKeys,language)),
     key:hash([e.id,o.version,o.application_version,id,version,content,language,o.firstRentBeforeKeys])
   }));
-  return {templates,options};
+  const selected=proposal?options.findIndex(t=>t.key===proposal.key):-1;
+  const review=selected<0?null:await reviewOfferTemplate(e,o,templates[selected]);
+  return {options,selected:options[selected],review};
 }
 
 export async function ownerDraftReview(q,e,o,env,actorId) {
@@ -157,19 +160,10 @@ export async function ownerDraftReview(q,e,o,env,actorId) {
   if (!profile) {return null;}
   if (!sameId(actorId,row.principal)) {return {otherOwner:true};}
   const base={broker:profile.display_name};
-  const {templates,options}=await draftOptions(q,e,o);
-  const i=options.findIndex(t=>t.key===s.proposal?.key);
-  if (i===-1) {return base;}
-  const {content,language}=templates[i];
-  const offer=offerReceipt(o);
-  const preview=await populateMergeFields(draftContent(content,o.firstRentBeforeKeys,language),{
-    language,agreement:{startDate:offer.startDate,endDate:offer.endDate},
-    property:{name:e.listing_title},unit:{unitnumber:offer.unitLabel},
-    rentee:{name:e.seeker_name,email:e.seeker_email},
-    terms:{monthlyRent:offer.rent,depositAmount:offer.deposit,additionalTerms:offer.terms,currency:offer.currency}
-  });
-  return {...base,proposal:hash([s.profile,s.revision,s.proposal.key]),ready:s.checklist==='ready',
-    templateId:options[i].id,templateName:options[i].name,preview};
+  const {selected,review}=await draftOptions(q,e,o,s.proposal);
+  if (!selected) {return base;}
+  return {...base,...review,proposal:hash([s.profile,s.revision,s.proposal.key]),
+    ready:s.checklist==='ready'&&!review.missing,templateId:selected.id,templateName:selected.name};
 }
 
 async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {

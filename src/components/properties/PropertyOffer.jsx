@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import {hasMissingAgreementFields} from '../../utils/documentUtils.js';
 import FirstRent from '../broker/FirstRent.jsx';
 import LeaseCaseReview from '../agreements/LeaseCaseReview.jsx';
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
@@ -68,7 +69,12 @@ function PracticeEntry({owner,request,agreementId,practice,open}) {
 const PropertyOffer=({enquiry,owner=false,call})=>{
   const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState({unitId:'',rent:'',deposit:'0',fees:'0',startDate:'',endDate:'',terms:'',offerUntil:'',holdUntil:''});
-  const [consent,setConsent]=useState(false),[templateId,setTemplateId]=useState('');
+  const [consentedOffer,setConsentedOffer]=useState(null),[templateId,setTemplateId]=useState('');
+  // A refresh can replace an offer while keeping this component mounted.
+  // Derive consent during render so the new version is never briefly accepted.
+  const consentKey=JSON.stringify([enquiry.id,data?.offer?.version,data?.offer?.firstRentBeforeKeys]);
+  const consent=consentedOffer===consentKey;
+  const si=document.documentElement.lang.startsWith('si');
   const alive=useRef(true),pending=useRef(null),field=useId();
   const [reading,setReading]=useState(false);
   const agreementId=data?.offer?.agreementId;
@@ -86,7 +92,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[path]);
   const run=async action=>{
-    if(busy){return;}setBusy(true);setError('');setNotice('');
+    if(busy||(action==='accept'&&!consent)){return;}setBusy(true);setError('');setNotice('');
     try{
       const body={action,version:data?.offer?.version??0,
         ...(action==='issue'?{...draft,...(enquiry.country==='LK'?{firstRentBeforeKeys:rentRule??data.offer?.firstRentBeforeKeys??false}:{}),unitId:draft.unitId||null,applicationVersion:data.applicationVersion,
@@ -95,7 +101,7 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       const key=JSON.stringify(body);
       if(pending.current?.key!==key){pending.current={key,id:crypto.randomUUID()};}
       const value=await call({path,method:'POST',body:{...body,requestId:pending.current.id}});
-      if(!alive.current){return;}pending.current=null;receive(value);setConsent(false);setRentRule(null);
+      if(!alive.current){return;}pending.current=null;receive(value);setConsentedOffer(null);setRentRule(null);
       // Exact retries return current state, which may have changed since the
       // original request. The receipt below, not the attempted action, is truth.
       setNotice('Your request was recorded. Check the current offer and agreement status below.');
@@ -105,6 +111,8 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
   if(data?.unavailable){return null;}
   const offer=data?.offer,active=data?.agreement?.status==='active';
   const prep=data?.preparation;
+  const incomplete=prep?.missing || hasMissingAgreementFields(prep?.preview);
+  const canApprove=prep?.ready===true && !incomplete;
   const accepted=offer && ['accepted','agreement'].includes(offer.status);
   const zone=viewingZone(enquiry.country);
   const label=value=>zone?viewingTimeLabel(value,zone)+' ('+zone+')':new Date(value).toISOString();
@@ -155,7 +163,10 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
       <button disabled={busy} type="submit" className={button}>Issue rental offer</button>
     </form>}
     {data?.actionsEnabled&&!owner&&offer?.status==='offered'&&<div className="space-y-3">
-      <label className="flex gap-2"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)} />
+      {consentedOffer&&!consent&&<p role="status" className="font-medium">{si?
+        'යෝජනාව වෙනස් වී ඇත. නව කොන්දේසි පරීක්ෂා කර ඔබ එකඟ නම් නැවත සලකුණු කරන්න.':
+        'The offer has changed. Review the new terms and tick the box again if you agree.'}</p>}
+      <label className="flex gap-2"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsentedOffer(e.target.checked?consentKey:null)} />
         I accept these exact rental terms and deadlines. I agree that preparing the agreement will link my existing verified account to this owner workspace with renter access. I will review and sign the agreement separately.</label>
       <button className={button} disabled={busy||!consent} onClick={()=>run('accept')}>Accept offer and reserve</button>{' '}
       <button className={button} disabled={busy} onClick={()=>run('decline')}>Decline rental offer</button>
@@ -163,14 +174,19 @@ const PropertyOffer=({enquiry,owner=false,call})=>{
     {owner&&prep&&<section aria-label="Broker draft" className="space-y-2">
       {prep.otherOwner?<p>The owner who appointed the broker needs to review this draft.</p>:
         !prep.proposal?<p>Waiting for {prep.broker} to prepare the draft. Refresh this offer to check for updates.</p>:<>
-        <h4 className="font-semibold">Review the draft from {prep.broker}</h4>
-        <p>{prep.templateName} · The accepted offer above supplies the rent, dates and terms.</p>
-        <details open><summary>Draft wording</summary>
+        <h4 className="font-semibold">{canApprove?
+          (si?prep.broker+' එවූ කෙටුම්පත පරීක්ෂා කරන්න':'Review the draft from '+prep.broker):
+          (si?prep.broker+' නිවැරදි කළ කෙටුම්පත නැවත එවිය යුතුයි.':prep.broker+' needs to correct and resend the draft.')}</h4>
+        {!canApprove&&<p role="status">{incomplete?
+          (si?'අවශ්‍ය තොරතුරු කිහිපයක් පහත කෙටුම්පතේ නැහැ. එය තවම අනුමත කළ නොහැකියි.':
+            'Required details are missing below. You can approve once the draft is complete.'):
+          (si?'තැරැව්කරු මුදල් නැවත පරීක්ෂා කරයි.':'The broker is checking the amounts.')}</p>}
+        <p>{prep.templateName} · {si?'කුලිය, දින සහ කොන්දේසි පිළිගත් යෝජනාව අනුවයි.':'The accepted offer above supplies the rent, dates and terms.'}</p>
+        <details open><summary>{si?'කෙටුම්පත':'Draft wording'}</summary>
           <div className="whitespace-pre-wrap break-words">{previewText(prep.preview)}</div>
         </details>
-        {prep.ready?<button type="button" className={button} disabled={busy||!data.actionsEnabled}
-          onClick={()=>run('agreement')}>Approve draft and link renter account</button>:
-          <p>The broker flagged a correction. Resolve it with the broker before approving.</p>}
+        {canApprove&&<button type="button" className={button} disabled={busy||!data.actionsEnabled}
+          onClick={()=>run('agreement')}>{si?'කෙටුම්පත අනුමත කර කුලීකරුගේ ගිණුම සම්බන්ධ කරන්න':'Approve draft and link renter account'}</button>}
       </>}
     </section>}
     {data?.actionsEnabled&&owner&&!prep&&(offer?.status==='accepted'||data.canReplaceAgreement)&&<div className="space-y-3">

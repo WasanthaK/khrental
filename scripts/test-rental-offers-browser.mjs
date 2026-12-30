@@ -7,15 +7,18 @@ import {createServer as createViteServer,transformWithEsbuild} from 'vite';
 import react from '@vitejs/plugin-react';
 import puppeteer from 'puppeteer';
 import {project,change} from '../src/api/enquiries/coordination.js';
-import {draftContent} from '../src/api/enquiries/offerTerms.js';
+import {reviewOfferTemplate} from '../src/api/enquiries/offerTerms.js';
 import {parseOfferAction} from '../src/api/enquiries/offerContract.js';
 const id='22222222-2222-4222-8222-222222222222',templateId='33333333-3333-4333-8333-333333333333',agreementId='44444444-4444-4444-8444-444444444444';
 const enquiry={id,title:'Synthetic rental',country:'LK',status:'responded',message:'Synthetic enquiry',response:'Synthetic reply'};
 let cancelled=false,brokerState=null,preparation=null;
+const incompleteId='55555555-5555-4555-8555-555555555555';
 const now=Date.now();
-const facts=()=>({authorised:true,name:'Sample broker',enquiry:'responded',offer:'accepted',offerVersion:offer.version,
+const facts=()=>({authorised:true,name:'Sample broker',enquiry:'responded',offer:offer.status,offerVersion:offer.version,
   hold:now+86400000,rent:100,deposit:200,fees:0,dates:[offer.startDate,offer.endDate],firstRentBeforeKeys:offer.firstRentBeforeKeys,
-  templates:[{id:templateId,key:'synthetic-key',name:'Home lease',version:1,content:'sample'}]});
+  draftMissing:preparation?.missing===true,
+  templates:[{id:templateId,key:'synthetic-key',name:'Home lease',version:1,content:'sample'},
+    {id:incompleteId,key:'missing',name:'Additional questions',version:1,content:'missing'}]});
 let offer=null,open=true,failNext=false,pendingRead=null,releaseRead=null,readStarted=null;
 const requests=new Map();
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {BrowserRouter} from 'react-router-dom';
@@ -40,17 +43,25 @@ const snapshot=()=>({offer,preparation,actionsEnabled:open,applicationAccepted:t
 try{
  vite=await createViteServer({configFile:false,optimizeDeps:{entries:['src/components/properties/PropertyOffer.jsx','src/pages/RentalJourney.jsx','src/components/broker/Coordination.jsx']},plugins:[plugin,react()],server:{middlewareMode:true},appType:'custom'});
  const app=express();app.use(express.json());
- app.all('/api/owner-enquiries/:id/coordination',(req,res)=>{
+ app.all('/api/owner-enquiries/:id/coordination',async(req,res)=>{
    if(req.method==='POST'){
      brokerState=change(facts(),brokerState,'broker',req.body,now).state;
-     preparation={ready:true,broker:'Sample broker',templateId,templateName:'Home lease',proposal:'a'.repeat(64),
-       preview:draftContent('<h2>Home lease</h2><p>Rent &amp; deposit</p><img src=x onerror="window.badPreview=true">',offer.firstRentBeforeKeys)};
+     const template=facts().templates.find(t=>t.id===req.body.data.templateId);
+     const content=template.id===incompleteId?'<p>{{input:Landlord name}} · {{paymentDueOrdinal}}</p>':
+       '<h2>Home lease</h2><p>Rent &amp; deposit</p><img src=x onerror="window.badPreview=true">';
+     const review=await reviewOfferTemplate({listing_title:enquiry.title},{...offer,start_date:offer.startDate,end_date:offer.endDate},{content});
+     preparation={...review,ready:brokerState.checklist==='ready'&&!review.missing,broker:'Sample broker',
+       templateId:template.id,templateName:template.name,proposal:'a'.repeat(64)};
    }
    res.json({data:{view:project(facts(),brokerState,'broker',now)}});
+ });
+ app.get('/api/property-enquiries/:id/coordination',(req,res)=>{
+   res.json({data:{view:brokerState&&offer?project(facts(),brokerState,'renter',now):null}});
  });
  app.get('/api/property-enquiries/journey',(req,res)=>res.json({data:{items:[enquiry],hasMore:false}}));
  app.get(['/api/owner-enquiries/:id/offer','/api/property-enquiries/:id/offer'],async(req,res)=>{
   const data=structuredClone(snapshot());
+  if(req.path.startsWith('/api/property-enquiries/')) {delete data.preparation;}
   if(pendingRead){const notify=readStarted;readStarted=null;pendingRead=false;notify?.();await new Promise(resolve=>{releaseRead=resolve;});}
   res.json({data});
  });
@@ -207,12 +218,54 @@ try{
    assert.equal(await page.$eval(choice,e=>e.checked),required);
    await page.goto(origin+'/rental-journey',{waitUntil:'networkidle0'});
    assert.equal(await page.$(choice),null);
-   assert.match(await page.$eval('[data-rent-rule]',e=>e.innerText),required?/before key handover/:/agreed date/);
-   await page.click('input[type=checkbox]');await click('Accept offer and reserve');
-   await page.waitForFunction(()=>document.body.innerText.includes('Offer version 2'));
+   assert.match(await page.$eval('[aria-label^="Rental offer for"] [data-rent-rule]',e=>e.innerText),required?/before key handover/:/agreed date/);
+   const consent='input[type=checkbox]';
+   for(const version of [2,3]){
+     await page.click(consent);
+     offer={...offer,firstRentBeforeKeys:!offer.firstRentBeforeKeys,version};
+     await click('Refresh rental offer');
+     await page.waitForFunction(v=>document.body.innerText.includes('Offer version '+v),{},version);
+     assert.equal(await page.$eval(consent,el=>el.checked),false);
+     assert.equal(await page.$$eval('button',bs=>bs.find(b=>b.textContent==='Accept offer and reserve').disabled),true);
+     assert.match(await page.$eval('[aria-label^="Rental offer for"] [data-rent-rule]',e=>e.innerText),offer.firstRentBeforeKeys?/before key handover/:/agreed date/);
+     assert.match(await page.evaluate(()=>document.body.innerText),/offer has changed/i);
+   }
+   await page.screenshot({path:'enquiry-browser-proof/renew-consent-'+required+'.png',fullPage:true});
+   await page.click(consent);await click('Accept offer and reserve');
+   await page.waitForFunction(()=>document.body.innerText.includes('Offer version 4'));
    await page.goto(origin+'/broker',{waitUntil:'networkidle0'});
    await page.waitForSelector('[data-task=proposeDraft]');
    assert.equal(await page.$(choice),null);
+   const review='section[aria-label="Broker draft"]';
+   await page.click('[data-task=proposeDraft]');
+   await page.select('select[name=checklist]',required?'correction':'ready');
+   await page.select('select[name=templateId]',required?templateId:incompleteId);
+   await page.click('form button[type=submit]');
+   await page.waitForSelector('[data-stage=correctDraft]');
+   assert.match(await page.$eval('[role=status]',el=>el.innerText),/Your turn/);
+   assert.match(await page.$eval('[data-task=proposeDraft]',el=>el.innerText),/Correct and resend/);
+   await page.screenshot({path:'enquiry-browser-proof/correct-broker-'+required+'.png',fullPage:true});
+   await page.evaluate(()=>{document.documentElement.lang='si';document.querySelector('[data-refresh]').click();});
+   await page.waitForFunction(()=>document.body.innerText.includes('ඔබේ වාරයයි')&&document.body.innerText.includes('නැවත යවන්න'));
+   await page.goto(origin+'/owner',{waitUntil:'networkidle0'});
+   await page.waitForSelector(review);
+   assert.match(await page.$eval(review,el=>el.innerText),/Sample broker needs to correct and resend/);
+   assert.match(await page.$eval(review,el=>el.innerText),required?/checking the amounts/:/Enter Landlord name/);
+   assert.equal(await page.$(review+' button'),null);
+   assert.equal(await page.$('[id$="-template"]'),null);
+   assert.equal(offer.agreementId,undefined);
+   await page.screenshot({path:'enquiry-browser-proof/correct-owner-'+required+'.png',fullPage:true});
+   await page.evaluate(()=>{document.documentElement.lang='si';});
+   await click('Refresh rental offer');
+   await page.waitForFunction(()=>document.body.innerText.includes('නිවැරදි කළ කෙටුම්පත නැවත එවිය යුතුයි'));
+   assert.equal(await page.$(review+' button'),null);
+   await page.goto(origin+'/rental-journey',{waitUntil:'networkidle0'});
+   await page.waitForSelector('[data-stage=correctDraft]');
+   assert.match(await page.$eval('[data-stage=correctDraft]',el=>el.innerText),/Sample broker needs to correct/);
+   assert.equal(await page.$(review),null);
+   assert.doesNotMatch(await page.evaluate(()=>document.body.innerText),/Landlord name|Enter payment due day|Unable to check access/);
+   await page.goto(origin+'/broker',{waitUntil:'networkidle0'});
+   await page.waitForSelector('[data-stage=correctDraft]');
    await page.click('[data-task=proposeDraft]');
    await page.select('select[name=checklist]','ready');
    await page.select('select[name=templateId]',templateId);
@@ -221,8 +274,8 @@ try{
    await page.waitForSelector('[data-stage=reviewProposal]');
    assert.equal(offer.agreementId,undefined);
    await page.goto(origin+'/owner',{waitUntil:'networkidle0'});
-   const review='section[aria-label="Broker draft"]';
    await page.waitForSelector(review);
+   console.log('OFFER_CORRECTION_BROWSER=PASS consent_reset broker_resubmit owner_blocked English Sinhala',required?'flagged':'missing');
    assert.match(await page.$eval(review,e=>e.innerText),required?/before key handover/:/agreed rent due date/);
    assert.match(await page.$eval(review,e=>e.innerText),/Home lease\s+Rent & deposit/);
    assert.equal(await page.$(review+' img'),null);

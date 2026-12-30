@@ -18,7 +18,8 @@ const places={
 };
 const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);
 
-const actionTitle=(key,view)=>t(key==='schedule'&&view.meeting?
+const actionTitle=(key,view)=>t(key==='proposeDraft'&&view.phase==='correctDraft'?
+  'Correct and resend draft|කෙටුම්පත නිවැරදි කර නැවත යවන්න':key==='schedule'&&view.meeting?
   'Change signing plan|අත්සන් කිරීමේ සැලැස්ම වෙනස් කරන්න':labels[key]);
 
 function Action({action,view,busy,close,send}) {
@@ -81,6 +82,7 @@ function Action({action,view,busy,close,send}) {
           <option value="">{t('Select a template|ආකෘතියක් තෝරන්න')}</option>
           {view.templates.map(item=><option key={item.id} value={item.id}>{item.name} (v{item.version})</option>)}
         </select></label>
+      {view.draftMissing&&view.templates.length>0&&<p>{t('If none fits, ask the owner to update the template.|සුදුසු ආකෘතියක් නැත්නම් එය යාවත්කාලීන කරන ලෙස හිමිකරුට කියන්න.')}</p>}
       {!view.templates.length&&<p>{t('Ask the owner to add an agreement template.|ගිවිසුම් ආකෘතියක් එක් කරන ලෙස හිමිකරුට කියන්න.')}</p>}
     </>}
     {action==='schedule'&&<>
@@ -159,7 +161,7 @@ export function Coordination({id,call,renterName}) {
         <div className="lk-role">{t(heading)}</div>
         <h3>{t(detail)}</h3>
         {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
-        {view.latest&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
+        {view.latest&&!view.draftMissing&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
       </div>
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}

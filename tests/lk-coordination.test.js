@@ -1,4 +1,4 @@
-import {draftContent} from '../src/api/enquiries/offerTerms.js';
+import {draftContent,reviewOfferTemplate} from '../src/api/enquiries/offerTerms.js';
 import {reviewProfiles} from '../src/api/enquiries/brokerReview.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -225,4 +225,44 @@ test('First rent wording follows the template language and leaves earlier drafts
       assert.ok(draft.endsWith('</p></body>'));
     }
   }
+});
+
+test('Only the broker can resubmit a flagged or incomplete proposal, then the owner reviews',()=>{
+  const template={id:randomUUID(),key:'lease',content:'sample',name:'Sample',version:1};
+  const initial={...offer,name:'Saman',offer:'accepted',templates:[template]};
+  for (const checklist of ['ready','correction']) {
+    const s=act(initial,appointed,'broker','proposeDraft',{templateId:template.id,checklist});
+    const f={...initial,draftMissing:checklist==='ready'};
+    for (const role of ['owner','renter','broker']) {
+      const v=project(f,s,role,now);
+      assert.equal(v.phase,'correctDraft');
+      assert.equal(v.turn,'broker');
+      const prompt=guidance(v);
+      assert.equal(v.actions.includes('proposeDraft'),role==='broker');
+      if (role==='broker') {
+        assert.equal(prompt.primary,'proposeDraft');
+        assert.match(prompt.detail,/correct|template/i);
+        assert.match(prompt.detail.split('|')[1],/[අ-ෆ]/);
+      } else {
+        assert.match(prompt.detail,/Saman/);
+        assert.equal(v.draftMissing,undefined);
+        assert.throws(()=>act(f,s,role,'proposeDraft',{templateId:template.id,checklist:'ready'}));
+      }
+    }
+    const fixed=act(f,s,'broker','proposeDraft',{templateId:template.id,checklist:'ready'});
+    assert.equal(project(initial,fixed,'owner',now).phase,'reviewProposal');
+    assert.equal(project(initial,fixed,'broker',now).turn,'owner');
+  }
+});
+
+test('Offer review rejects required questions and unfilled dates without requiring optional fields',async()=>{
+  const e={listing_title:'Home',seeker_name:'Sample tenant',seeker_email:'sample@example.invalid'};
+  const o={start_date:'2027-01-01',end_date:'2027-12-31',rent:48000,deposit:50000,fees:0,currency:'LKR',terms:'<No substitution>',firstRentBeforeKeys:true};
+  const render=content=>reviewOfferTemplate(e,o,{content,language:'English'});
+  for(const prompt of ['{{input:Landlord name}}','{{paymentDueOrdinal}}','{{input:හිමිකරුගේ නම}}','[start date]','{{unknown}}']){
+    assert.equal((await render(prompt)).missing,true,prompt);
+  }
+  const ready=await render('{{premises}} {{unitNumber}} {{renteeName}} {{monthlyRent}} {{additionalTerms}}');
+  assert.equal(ready.missing,false);
+  assert.match(ready.preview,/Home.*Sample tenant.*48,000.*&lt;No substitution&gt;/);
 });

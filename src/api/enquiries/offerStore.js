@@ -1,6 +1,6 @@
 import { isRehearsalOffer, REHEARSAL_EVENT, rehearsalColumn } from '../leaseRehearsal.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
-import {readOfferTerms,draftContent} from './offerTerms.js';
+import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
 import {sameId} from './coordination.js';
 import {ownerDraftReview} from './coordinationStore.js';
 import {randomUUID} from 'node:crypto';
@@ -192,6 +192,9 @@ export const createOfferStore=({poolProvider,env=process.env}={})=>{
               !sameId(preparation.templateId,template.id)) {
             throw conflict('RENTAL_DRAFT_CHANGED','Refresh the offer and review the current broker draft before continuing.');
           }
+        } else if (e.country_code==='LK' && (await reviewOfferTemplate(e,old,template)).missing) {
+          // Owner-led and replacement drafts are also locked once linked.
+          throw conflict('RENTAL_DRAFT_INCOMPLETE','Required details are missing. Check the template before linking the renter.');
         }
         const membership=(await q('SELECT id,role,status FROM dbo.tenant_memberships WITH(UPDLOCK,HOLDLOCK) WHERE tenant_id=@tenantId AND app_user_id=@seekerId',{tenantId:e.tenant_id,seekerId:e.seeker_id}))[0];
         if(membership&&(membership.status!=='active'||!['rentee','tenant'].includes(membership.role))){throw conflict('RENTAL_MEMBERSHIP_CONFLICT','Existing account access requires an authorised review.');}

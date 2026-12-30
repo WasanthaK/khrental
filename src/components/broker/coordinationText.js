@@ -14,6 +14,7 @@ export const tasks={
   offer:'Review the current offer|දැනට ඇති යෝජනාව බලන්න',
   relay:'Pass the rent request to the owner|කුලිය ගැන ඉල්ලීම හිමිකරුට යවන්න',
   respond:'Review the request. Only a new offer changes the rent.|ඉල්ලීම බලන්න. කුලිය වෙනස් වන්නේ අලුත් යෝජනාවකින් පමණයි.',
+  correctDraft:'Check the amounts and send a corrected draft to the owner.|මුදල් නැවත පරීක්ෂා කර නිවැරදි කළ කෙටුම්පත හිමිකරුට යවන්න.',
   reviewProposal:'Refresh the rental offer below and review the broker’s draft.|පහත කුලී යෝජනාව යාවත්කාලීන කර තැරැව්කරුගේ කෙටුම්පත පරීක්ෂා කරන්න.',
   draft:'Prepare the lease from the accepted offer|පිළිගත් යෝජනාව අනුව ගිවිසුම සකසන්න',
   prepare:'Check the agreed amounts for the draft|කෙටුම්පතට එකඟ වූ මුදල් බලන්න',
@@ -105,6 +106,7 @@ export const updates={
   offer:'The renter needs to reply to the offer.|කුලී නිවැසියා යෝජනාවට පිළිතුරු දිය යුතුයි.',
   relay:'The broker will pass the rent request to the owner.|තැරැව්කරු කුලිය ගැන ඉල්ලීම හිමිකරුට යවයි.',
   respond:'The owner will consider the requested rent.|හිමිකරු ඉල්ලූ කුලිය ගැන සලකා බලයි.',
+  correctDraft:'The broker needs to correct the draft and send it again.|තැරැව්කරු කෙටුම්පත නිවැරදි කර නැවත එවිය යුතුයි.',
   reviewProposal:'The owner needs to review the broker’s draft.|හිමිකරු තැරැව්කරුගේ කෙටුම්පත පරීක්ෂා කළ යුතුයි.',
   draft:'The owner will prepare the lease.|හිමිකරු ගිවිසුම සකස් කරයි.',
   prepare:'The agreed amounts need checking.|එකඟ වූ මුදල් පරීක්ෂා කළ යුතුයි.',
@@ -130,6 +132,7 @@ const namedUpdates={
   recommend:'{name} will send a recommendation to the owner.|{name} හිමිකරුට නිර්දේශයක් යවයි.',
   offer:'{name} needs to reply to the offer.|{name} යෝජනාවට පිළිතුරු දිය යුතුයි.',
   relay:'{name} will pass the rent request to the owner.|{name} කුලිය ගැන ඉල්ලීම හිමිකරුට යවයි.',
+  correctDraft:'{name} needs to correct the draft and send it again.|{name} කෙටුම්පත නිවැරදි කර නැවත එවිය යුතුයි.',
   prepare:'{name} needs to check the agreed amounts.|{name} එකඟ වූ මුදල් පරීක්ෂා කළ යුතුයි.',
   review:'{name} needs to review the latest agreement.|{name} නවතම ගිවිසුම පරීක්ෂා කළ යුතුයි.',
   signing:'{name} needs to arrange signing.|{name} අත්සන් කිරීමට වේලාවක් යොදා ගත යුතුයි.',
@@ -145,15 +148,18 @@ export function guidance(view,renterName) {
     '{name} needs to arrange a viewing.|{name} නිවස පෙන්වීමට වේලාවක් යොදා ගත යුතුයි.':namedUpdates[view.phase];
   const fallback=view.phase==='draft'&&view.turn==='broker'?
     'The broker will prepare the draft for the owner.|තැරැව්කරු හිමිකරුට කෙටුම්පත සකස් කරයි.':updates[view.phase];
+  const missing=view.phase==='correctDraft'&&view.draftMissing;
   const proposed=view.phase==='signing'&&view.meeting;
   const signingUpdate=name?
     '{name} will confirm the signing details with both parties.|{name} දෙපාර්ශ්වය සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරයි.'.replaceAll('{name}',()=>name):
     'The broker will confirm the signing details with both parties.|තැරැව්කරු දෙපාර්ශ්වය සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරයි.';
   return {
     heading:mine||reply?'Your turn|ඔබේ වාරයයි':waitingFor[view.turn]||'For your information|ඔබේ දැනගැනීමට',
-    detail:reply?labels.update:proposed?(mine?
+    detail:missing?
+      'Choose a suitable template with all required details and resend the draft.|අවශ්‍ය තොරතුරු ඇති සුදුසු ආකෘතියක් තෝරා කෙටුම්පත නැවත යවන්න.':
+      reply?labels.update:proposed?(mine?
       'Confirm the signing details with the owner and renter.|හිමිකරු සහ කුලීකරු සමඟ අත්සන් කිරීමේ විස්තර තහවුරු කරගන්න.':signingUpdate):
       mine?tasks[view.phase]:name&&message?message.replaceAll('{name}',()=>name):fallback,
-    primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',draft:'proposeDraft',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
+    primary:reply?'update':mine?({invitation:'acceptWork',recommend:'recommend',draft:'proposeDraft',correctDraft:'proposeDraft',prepare:'prepare',relay:'relay',signing:'schedule'})[view.phase]:null
   };
 }

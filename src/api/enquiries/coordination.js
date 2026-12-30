@@ -49,7 +49,9 @@ export function progress(f,s,now) {
     else {[phase,turn]=['prepare',lead];}
   } else if (f.offer==='accepted') {
     const proposed=active && s.proposal && f.templates?.some(t=>t.key===s.proposal.key);
-    [phase,turn]=proposed?['reviewProposal','owner']:['draft',lead];
+    if (!proposed) {[phase,turn]=['draft',lead];}
+    else if (s.checklist!=='ready' || f.draftMissing) {[phase,turn]=['correctDraft','broker'];}
+    else {[phase,turn]=['reviewProposal','owner'];}
   }
   else if (f.offer==='offered') {
     if (s?.request && s.request.offer===f.offerVersion) {
@@ -85,7 +87,7 @@ export function project(f,s,role,now) {
     if (broker && p.active) {
       if (p.phase==='viewing' && f.viewingsEnabled) {actions.push('viewing');}
       if (p.phase==='recommend') {actions.push('recommend');}
-      if (p.phase==='draft' || (p.phase==='reviewProposal' && s.checklist==='correction')) {actions.push('proposeDraft');}
+      if (p.phase==='draft' || p.phase==='correctDraft') {actions.push('proposeDraft');}
       if (p.phase==='prepare') {actions.push('prepare');}
       if (p.phase==='signing') {actions.push('schedule');}
       if (['signature','review','offer','apply','choose'].includes(p.phase) &&
@@ -99,6 +101,7 @@ export function project(f,s,role,now) {
   const view={phase:p.phase,turn:p.turn,lead:p.lead,role,actions,revision:token(f,s,p)};
   if (typeof f.firstRentBeforeKeys==='boolean' && (owner||renter||p.active)) {view.firstRentBeforeKeys=f.firstRentBeforeKeys;}
   if (actions.includes('proposeDraft')) {
+    if (p.phase==='correctDraft' && f.draftMissing) {view.draftMissing=true;}
     view.templates=(f.templates||[]).map(({id,name,version})=>({id,name,version}));
     view.dates=f.dates;
     view.fees=f.fees;
