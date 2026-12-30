@@ -8,7 +8,7 @@ const instant=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.
 const money=value=>typeof value==='string'&&/^(0|[1-9]\d{0,8})(\.\d{1,2})?$/.test(value);
 export const parseOfferAction=(body,owner=false)=>{
   const issue=body?.action==='issue';
-  const allowed=['action','version','requestId',...(issue?['applicationVersion','unitId','rent','deposit','fees','startDate','endDate','terms','offerUntil','holdUntil']:body?.action==='accept'?['consent']:body?.action==='agreement'?['templateId']:[])];
+  const allowed=['action','version','requestId',...(issue?['applicationVersion','unitId','rent','deposit','fees','firstRentBeforeKeys','startDate','endDate','terms','offerUntil','holdUntil']:body?.action==='accept'?['consent']:body?.action==='agreement'?['templateId','proposal']:[])];
   if(!body||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k))||!isUuid(body.requestId)||
       !Number.isInteger(body.version)||body.version<0||!(owner?['issue','withdraw','agreement']:['accept','decline','withdraw']).includes(body.action)){throw invalid();}
   const out={action:body.action,version:body.version};
@@ -19,15 +19,24 @@ export const parseOfferAction=(body,owner=false)=>{
         !instant(body.offerUntil)||!instant(body.holdUntil)||body.holdUntil<=body.offerUntil||
 // eslint-disable-next-line no-control-regex -- Intentionally reject ASCII control characters in untrusted input.
         typeof body.terms!=='string'||!body.terms.trim()||body.terms.length>8000||/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(body.terms)){throw invalid();}
+    if (Object.hasOwn(body,'firstRentBeforeKeys')) {
+      if (typeof body.firstRentBeforeKeys!=='boolean') {throw invalid();}
+      out.firstRentBeforeKeys=body.firstRentBeforeKeys;
+    }
     Object.assign(out,{applicationVersion:body.applicationVersion,unitId:body.unitId?.toLowerCase()||null,
       rent:Number(body.rent).toFixed(2),deposit:Number(body.deposit).toFixed(2),fees:Number(body.fees).toFixed(2),
       startDate:body.startDate,endDate:body.endDate,terms:body.terms.trim(),offerUntil:body.offerUntil,holdUntil:body.holdUntil});
   }
   if(body.action==='accept'){if(body.consent!==true){throw invalid();}out.consent=true;}
   if(body.action==='agreement'){if(!isUuid(body.templateId)){throw invalid();}out.templateId=body.templateId.toLowerCase();}
+  if (Object.hasOwn(body,'proposal')) {
+    if (typeof body.proposal!=='string'||!/^[a-f0-9]{64}$/.test(body.proposal)) {throw invalid();}
+    out.proposal=body.proposal;
+  }
   return {...out,requestId:body.requestId.toLowerCase(),payloadHash:createHash('sha256').update(JSON.stringify([owner,out])).digest('hex')};
 };
 export const offerReceipt=row=>row?{
+  ...(typeof row.firstRentBeforeKeys==='boolean'?{firstRentBeforeKeys:row.firstRentBeforeKeys}:{}),
   status:row.status,version:row.version,applicationVersion:row.application_version,
   unitLabel:row.unit_label||null,currency:row.currency,rent:Number(row.rent).toFixed(2),deposit:Number(row.deposit).toFixed(2),fees:Number(row.fees).toFixed(2),
   startDate:new Date(row.start_date).toISOString().slice(0,10),endDate:new Date(row.end_date).toISOString().slice(0,10),terms:row.terms,

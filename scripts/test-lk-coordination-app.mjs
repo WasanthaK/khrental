@@ -217,8 +217,8 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
       country_code,listing_title,message,consent_version,request_id,payload_hash)
     SELECT @id,public_id,@tenantId,@home,@renter,'Sample tenant',@email,'LK','Sample rental','Private owner note',
       'property-enquiry-v1',NEWID(),REPLICATE('b',64) FROM dbo.public_listing_preferences WHERE property_id=@home`,
-  {id,home,tenantId,renter:users.renter.id,email:users.renter.email});
-  const api=(who,path,body)=>request(who,body,'/'+id+'/'+path);
+  {id,home,tenantId,renter:users.applicant.id,email:users.applicant.email});
+  const api=(who,path,body)=>request(who==='renter'?'applicant':who,body,'/'+id+'/'+path);
   const current=async who=>(await ok(api(who,'coordination'))).view;
   const act=async(who,action,data={})=>(await ok(api(who,'coordination',{action,data,revision:(await current(who)).revision}))).view;
   const kits=(who,body)=>request(who,body,'/media-kit');
@@ -277,10 +277,11 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   await act('broker','recommend',{result:'proceed'});
   assert.equal((await current('owner')).turn,'owner');
   await ok(api('owner','application',{action:'accept',version:1,requestId:randomUUID(),note:'Approved in this example'}));
-  const issue=(version,rent)=>ok(api('owner','offer',{action:'issue',requestId:randomUUID(),version,rent:String(rent),unitId:null,
+  const issue=(version,rent)=>ok(api('owner','offer',{action:'issue',requestId:randomUUID(),version,firstRentBeforeKeys:version===1,rent:String(rent),unitId:null,
     applicationVersion:2,fees:'0',deposit:'100000',terms:'Example only',offerUntil:future(2),holdUntil:future(5),
     startDate:future(7).slice(0,10),endDate:future(372).slice(0,10)}));
   await issue(0,50000);
+  assert.equal((await current('broker')).firstRentBeforeKeys,false);
   await act('renter','counter',{rent:48000});
   await act('broker','relay');
   const counter=await current('owner');
@@ -289,19 +290,94 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   const accept=version=>api('renter','offer',{action:'accept',version,requestId:randomUUID(),consent:true});
   assert.equal((await accept(1)).status,409);
   await ok(accept(2));
-  assert.equal((await current('broker')).phase,'draft');
-  assert.equal((await current('broker')).history,undefined);
-  assert.equal((await current('renter')).history,undefined);
+  const {id:templateId}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
+     VALUES(@tenantId,'Sample home lease','<p>{{premises}} · {{monthlyRent}} · {{renteeName}}</p>')`,{tenantId});
+  const drafting=await current('broker');
+  assert.equal(drafting.phase,'draft');
+  assert.equal(drafting.turn,'broker');
+  assert.equal(drafting.firstRentBeforeKeys,true);
+  assert.equal((await current('renter')).firstRentBeforeKeys,true);
+  assert.ok(drafting.templates.some(item=>item.id===templateId));
+  assert.doesNotMatch(JSON.stringify(drafting),/Sample tenant|{{premises}}/);
+  const approve=(proposal,selected=templateId)=>api('owner','offer',{action:'agreement',version:3,templateId:selected,requestId:randomUUID(),...(proposal?{proposal}:{})});
+  assert.equal((await approve()).status,409,'owner cannot skip broker preparation');
+  // Check earlier milestones before three draft submissions move the
+  // viewing out of the owner's twelve most recent events.
   const history=(await current('owner')).history;
   for (const key of ['view_confirmed','apply_submitted','offer_issue','offer_accept']) {
     assert.ok(history.some(event=>event.kind===key && Number.isFinite(event.at)),key);
   }
   assert.doesNotMatch(JSON.stringify(history),/Private|Example entrance|@/);
+  const {id:incomplete}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
+    VALUES(@tenantId,'Lease with questions','<p>{{input:Landlord name}} · {{paymentDueOrdinal}}</p>')`,{tenantId});
+  for (const [selected,checklist] of [[incomplete,'ready'],[templateId,'correction']]) {
+    const sent=await act('broker','proposeDraft',{checklist,templateId:selected});
+    assert.equal(sent.phase,'correctDraft');
+    assert.equal(sent.turn,'broker');
+    assert.ok(sent.actions.includes('proposeDraft'));
+    assert.doesNotMatch(JSON.stringify(sent),/Landlord name|payment due day|Sample tenant/);
+    const blocked=(await ok(api('owner','offer'))).preparation;
+    assert.ok(blocked.proposal);
+    assert.equal(blocked.ready,false);
+    assert.equal(blocked.missing,selected===incomplete);
+    if (blocked.missing) {assert.match(blocked.preview,/Enter Landlord name.*Enter payment due day/);}
+    assert.equal((await approve(blocked.proposal,selected)).status,409);
+    assert.equal((await current('owner')).turn,'broker');
+    assert.equal((await current('renter')).turn,'broker');
+    assert.equal((await ok(api('renter','offer'))).offer.agreementId,null);
+  }
+  console.log('BROKER_CORRECTION_SQL=PASS mandatory_fields approval_blocked private broker_resubmits');
+
+  await act('broker','proposeDraft',{checklist:'ready',templateId});
+  const prep=(await ok(api('owner','offer'))).preparation;
+  assert.equal(prep.ready,true);
+  assert.match(prep.preview,/before key handover/);
+  assert.match(prep.preview,/Sample rental.*48,000.*Sample tenant/);
+  assert.equal((await current('broker')).turn,'owner');
+  assert.equal((await ok(api('renter','offer'))).preparation,undefined);
+  assert.equal((await ok(api('renter','offer'))).offer.agreementId,null);
+  assert.equal((await approve('a'.repeat(64))).status,409);
+  assert.equal((await current('broker')).history,undefined);
+  assert.equal((await current('renter')).history,undefined);
+  const latest=(await current('owner')).history;
+  assert.ok(latest.length<=12);
+  assert.equal(latest.filter(event=>event.kind==='proposeDraft').length,3);
+  assert.doesNotMatch(JSON.stringify(latest),/Landlord name|payment due day|Private|Example entrance|@/);
   const held=await one('SELECT status,rent FROM dbo.property_rental_offers WHERE enquiry_id=@id',{id});
   assert.equal(await readAd(kit.code),null);
   console.log('LK_MEDIA_SQL=PASS instant_handover no_channel_approval privacy changed_rent removed_link reservation');
   assert.equal(held.status,'accepted');assert.equal(Number(held.rent),48000);
   await act('owner','takeOver');
+  assert.equal((await approve(prep.proposal)).status,409,'prior broker proposal revoked');
+  assert.equal((await ok(api('owner','offer'))).preparation,undefined);
+  assert.equal((await approve(null,incomplete)).status,409,'taking over cannot link an incomplete draft');
+  console.log('BROKER_PREPARE_SQL=PASS current_offer owner_review renter_hidden takeover');
   assert.equal((await api('broker','coordination')).status,404);
+  const links=()=>one(`SELECT
+    (SELECT COUNT(*) FROM dbo.rental_offer_agreement_links WHERE enquiry_id=@id) n,
+    (SELECT COUNT(*) FROM dbo.tenant_memberships WHERE tenant_id=@tenantId AND app_user_id=@renter) memberships`,
+  {id,tenantId,renter:users.applicant.id});
+  assert.deepEqual(await links(),{n:0,memberships:0});
+  await act('owner','invite',terms);
+  await act('broker','acceptWork',{agree:true});
+  await act('broker','proposeDraft',{checklist:'ready',templateId});
+  const refreshed=(await ok(api('owner','offer'))).preparation;
+  assert.notEqual(prep.proposal,refreshed.proposal);
+  assert.equal((await approve(prep.proposal)).status,409);
+  assert.deepEqual(await links(),{n:0,memberships:0});
+  const approval={action:'agreement',version:3,templateId,requestId:randomUUID(),proposal:refreshed.proposal};
+  const linked=await ok(api('owner','offer',approval));
+  assert.equal(linked.offer.status,'agreement');
+  assert.equal((await ok(api('owner','offer',approval))).offer.agreementId,linked.offer.agreementId);
+  assert.deepEqual(await links(),{n:1,memberships:1});
+  assert.equal((await current('broker')).phase,'checkDraft');
+  assert.equal((await current('broker')).turn,'owner');
+  const saved=await one('SELECT terms,content FROM dbo.agreements WHERE id=@id',{id:linked.offer.agreementId});
+  assert.equal(JSON.parse(saved.terms).firstRentBeforeKeys,true);
+  assert.match(saved.content,/before key handover/);
+  // Restore the owner-led case before the separate broker replacement checks.
+  await act('owner','takeOver');
+  assert.equal((await api('broker','coordination')).status,404);
+  console.log('BROKER_APPROVAL_SQL=PASS reappointment stale_blocked owner_only retry single_link single_membership');
   console.log('LK_BROKER_EARLY_SQL=PASS viewing broker_proposal renter_confirmation application privacy recommendation counteroffer owner_reissue reservation takeover');
 }

@@ -1,3 +1,4 @@
+import FirstRent from './FirstRent.jsx';
 import PrivateBrokerTest from './PrivateBrokerTest.jsx';
 import MediaKit,{kitsEnabled} from './MediaKit.jsx';
 import BrokerReview from './BrokerReview.jsx';
@@ -17,7 +18,8 @@ const places={
 };
 const describe=event=>t(progressNotes[event.note]||outcomes[event.result||event.checklist||event.action]);
 
-const actionTitle=(key,view)=>t(key==='schedule'&&view.meeting?
+const actionTitle=(key,view)=>t(key==='proposeDraft'&&view.phase==='correctDraft'?
+  'Correct and resend draft|කෙටුම්පත නිවැරදි කර නැවත යවන්න':key==='schedule'&&view.meeting?
   'Change signing plan|අත්සන් කිරීමේ සැලැස්ම වෙනස් කරන්න':labels[key]);
 
 function Action({action,view,busy,close,send}) {
@@ -39,6 +41,7 @@ function Action({action,view,busy,close,send}) {
       data.place=values.get('place');
     }
     if (action==='counter') {data.rent=Number(values.get('rent'));}
+    if (action==='proposeDraft') {data.templateId=values.get('templateId');}
     if (field) {data[field.key]=values.get(field.key);}
     send(action,data);
   };
@@ -72,6 +75,16 @@ function Action({action,view,busy,close,send}) {
       <option value="">{t('Choose one|එකක් තෝරන්න')}</option>
       {field.choices.map(c=><option key={c} value={c}>{t(outcomes[c]||progressNotes[c])}</option>)}
     </select></label>}
+    {action==='proposeDraft'&&<>
+      <p>{view.dates?.join(' – ')} · {t('Other fees|වෙනත් ගාස්තු')} {rupees(view.fees)}</p>
+      <label>{t('Agreement template|ගිවිසුම් ආකෘතිය')}
+        <select required name="templateId" defaultValue="">
+          <option value="">{t('Select a template|ආකෘතියක් තෝරන්න')}</option>
+          {view.templates.map(item=><option key={item.id} value={item.id}>{item.name} (v{item.version})</option>)}
+        </select></label>
+      {view.draftMissing&&view.templates.length>0&&<p>{t('If none fits, ask the owner to update the template.|සුදුසු ආකෘතියක් නැත්නම් එය යාවත්කාලීන කරන ලෙස හිමිකරුට කියන්න.')}</p>}
+      {!view.templates.length&&<p>{t('Ask the owner to add an agreement template.|ගිවිසුම් ආකෘතියක් එක් කරන ලෙස හිමිකරුට කියන්න.')}</p>}
+    </>}
     {action==='schedule'&&<>
       <label>{t('Signing date and time in Sri Lanka|අත්සන් කරන දිනය සහ ශ්‍රී ලංකා වේලාව')}
         <input name="at" type="datetime-local" required defaultValue={view.meeting?toInput(view.meeting):''}/></label>
@@ -148,7 +161,7 @@ export function Coordination({id,call,renterName}) {
         <div className="lk-role">{t(heading)}</div>
         <h3>{t(detail)}</h3>
         {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
-        {view.latest&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
+        {view.latest&&!view.draftMissing&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
       </div>
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
@@ -161,6 +174,7 @@ export function Coordination({id,call,renterName}) {
         <p>{view.broker} · {rupees(view.fee)}</p>
         <p>{sriTime(view.start)} – {sriTime(view.end)} · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p></details>}
       {view.rent&&<p>{t('Rent|කුලිය')} {rupees(view.rent)} · {t('Deposit|තැන්පතුව')} {rupees(view.deposit)}</p>}
+      <FirstRent value={view.firstRentBeforeKeys}/>
       {view.requested&&<p>{t('Requested rent|ඉල්ලූ කුලිය')} · {rupees(view.requested)}</p>}
       {view.deadline&&<p>{t('Current deadline|අවසන් වේලාව')} · {sriTime(view.deadline)}</p>}
       {view.visit&&<p>{t('Viewing|නිවස බලන වේලාව')} · {sriTime(view.visit)}</p>}

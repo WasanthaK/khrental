@@ -1,5 +1,8 @@
 import { isRehearsalOffer, REHEARSAL_EVENT, rehearsalColumn } from '../leaseRehearsal.js';
 import {PERSONAL_RENTAL_EMAIL_PROOF_SQL} from '../auth/seekerContext.js';
+import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
+import {sameId} from './coordination.js';
+import {ownerDraftReview} from './coordinationStore.js';
 import {randomUUID} from 'node:crypto';
 import {createEnquiryStore} from './store.js';
 import {enquiryError} from './contract.js';
@@ -7,7 +10,10 @@ import {assertOfferVersion,offerReceipt,canReplaceRentalDraft} from './offerCont
 import {PUBLIC_LISTING_ELIGIBILITY_SQL} from '../publicListings/store.js';
 
 const conflict=(code,message)=>enquiryError(409,code,message);
-const current=(q,id)=>q('SELECT * FROM dbo.property_rental_offers WITH(UPDLOCK,HOLDLOCK) WHERE enquiry_id=@id',{id});
+const current=async(q,id)=>{
+  const [row]=await q('SELECT * FROM dbo.property_rental_offers WITH(UPDLOCK,HOLDLOCK) WHERE enquiry_id=@id',{id});
+  return [await readOfferTerms(q,row)];
+};
 const audit=(q,row,actor=null,input=null,eventType=row.status)=>q(`INSERT INTO dbo.property_rental_offer_events
  (enquiry_id,actor_id,request_id,payload_hash,version,event_type,snapshot)
  VALUES(@id,@actorId,@requestId,@hash,@version,@eventType,@snapshot)`,
@@ -43,7 +49,7 @@ export const expireRentalOffers=async(q,propertyId,tenantId)=>{
       WHERE h.tenant_id=@tenantId AND h.property_id=@propertyId`,{propertyId,tenantId});
   for(const row of rows){await audit(q,row,null,null,'expired');}
 };
-export const createOfferStore=({poolProvider}={})=>{
+export const createOfferStore=({poolProvider,env=process.env}={})=>{
   const enquiries=createEnquiryStore(poolProvider?{poolProvider}:{});
   const scoped=(actor,id,owner,work,managementWrite=false)=>enquiries.withEnquiry(actor,id,owner,async(q,e)=>{
     const parent=(await q(`SELECT p.id,p.country_code,p.status FROM dbo.properties p WITH(UPDLOCK,HOLDLOCK)
@@ -59,7 +65,7 @@ export const createOfferStore=({poolProvider}={})=>{
     const templates=await q('SELECT id,name,version FROM dbo.agreement_templates WHERE tenant_id=@tenantId ORDER BY name,id',{tenantId:e.tenant_id});
     return {units:units.map(u=>({id:u.id,label:u.label||'Unit'})),templates};
   };
-  const read=async(q,e,owner)=>{
+  const read=async(q,e,owner,actorId)=>{
     const row=(await current(q,e.id))[0];
     const ap=(await q('SELECT status,version FROM dbo.property_applications WHERE enquiry_id=@id',{id:e.id}))[0];
     const a=row?.agreement_id?(await q('SELECT * FROM dbo.agreements WHERE id=@id AND tenant_id=@tenantId',{id:row.agreement_id,tenantId:e.tenant_id}))[0]:null;
@@ -78,7 +84,8 @@ export const createOfferStore=({poolProvider}={})=>{
         practice={shared:Boolean(shared)};
       }
     }
-    return {...(practice?{practice}:{}),offer:offerReceipt(row),applicationAccepted:ap?.status==='accepted',applicationVersion:ap?.version||0,
+    const preparation=owner&&row?.status==='accepted'?await ownerDraftReview(q,e,row,env,actorId):null;
+    return {...(preparation?{preparation}:{}),...(practice?{practice}:{}),offer:offerReceipt(row),applicationAccepted:ap?.status==='accepted',applicationVersion:ap?.version||0,
       agreement:a?{id:a.id,status:a.status,signatureStatus:a.signature_status,signedAt:a.signature_completed_at}:null,
       canReplaceAgreement:owner&&row?.status==='agreement'&&canReplaceRentalDraft(a),
       ...(owner?await options(q,e):{})};
@@ -108,13 +115,13 @@ export const createOfferStore=({poolProvider}={})=>{
     if(occupied||held){throw conflict('RENTAL_OCCUPANCY_CONFLICT','This property or unit has already been reserved or occupied.');}
   };
   return {
-    get:(actor,id,owner=false)=>scoped(actor,id,owner,(q,e)=>read(q,e,owner)),
+    get:(actor,id,owner=false)=>scoped(actor,id,owner,(q,e)=>read(q,e,owner,actor.actorId)),
     change:(actor,id,input,owner=false)=>scoped(actor,id,owner,async(q,e,parent)=>{
       const replay=(await q(`SELECT enquiry_id,payload_hash FROM dbo.property_rental_offer_events WITH(UPDLOCK,HOLDLOCK)
         WHERE actor_id=@actorId AND request_id=@requestId`,{actorId:actor.actorId,requestId:input.requestId}))[0];
       if(replay){
         if(String(replay.enquiry_id).toLowerCase()!==id.toLowerCase()||replay.payload_hash!==input.payloadHash){throw conflict('OFFER_REQUEST_CONFLICT','This request reference was used for different terms.');}
-        return read(q,e,owner);
+        return read(q,e,owner,actor.actorId);
       }
       const old=(await current(q,id))[0];assertOfferVersion(old,input);
       const ap=(await q('SELECT status,version FROM dbo.property_applications WITH(UPDLOCK,HOLDLOCK) WHERE enquiry_id=@id',{id}))[0];
@@ -177,8 +184,18 @@ export const createOfferStore=({poolProvider}={})=>{
           WHERE au.id=@seekerId AND (au.status IS NULL OR au.status='active')
           AND JSON_VALUE(CASE WHEN ISJSON(auth.metadata)=1 THEN auth.metadata ELSE N'{}' END,'$.global_email_verified')='true' AND ${PERSONAL_RENTAL_EMAIL_PROOF_SQL}`,{seekerId:e.seeker_id}))[0];
         if(!user){throw conflict('RENTAL_IDENTITY_UNAVAILABLE','The accepted applicant must have a verified usable account.');}
-        const template=(await q('SELECT id,content,version FROM dbo.agreement_templates WITH(UPDLOCK,HOLDLOCK) WHERE id=@id AND tenant_id=@tenantId',{id:input.templateId,tenantId:e.tenant_id}))[0];
+        const template=(await q('SELECT id,content,version,language FROM dbo.agreement_templates WITH(UPDLOCK,HOLDLOCK) WHERE id=@id AND tenant_id=@tenantId',{id:input.templateId,tenantId:e.tenant_id}))[0];
         if(!template?.content){throw conflict('RENTAL_TEMPLATE_REQUIRED','Select a populated agreement template in this workspace.');}
+        const preparation=!replacing&&await ownerDraftReview(q,e,old,env,actor.actorId);
+        if (preparation || input.proposal) {
+          if (!preparation?.proposal || preparation.proposal!==input.proposal || !preparation.ready ||
+              !sameId(preparation.templateId,template.id)) {
+            throw conflict('RENTAL_DRAFT_CHANGED','Refresh the offer and review the current broker draft before continuing.');
+          }
+        } else if (e.country_code==='LK' && (await reviewOfferTemplate(e,old,template)).missing) {
+          // Owner-led and replacement drafts are also locked once linked.
+          throw conflict('RENTAL_DRAFT_INCOMPLETE','Required details are missing. Check the template before linking the renter.');
+        }
         const membership=(await q('SELECT id,role,status FROM dbo.tenant_memberships WITH(UPDLOCK,HOLDLOCK) WHERE tenant_id=@tenantId AND app_user_id=@seekerId',{tenantId:e.tenant_id,seekerId:e.seeker_id}))[0];
         if(membership&&(membership.status!=='active'||!['rentee','tenant'].includes(membership.role))){throw conflict('RENTAL_MEMBERSHIP_CONFLICT','Existing account access requires an authorised review.');}
         const previousLink = replacing ? (await q('SELECT accepted_version FROM dbo.rental_offer_agreement_links WHERE agreement_id=@id AND enquiry_id=@enquiryId', {id:previous.id,enquiryId:id}))[0] : null;
@@ -188,13 +205,14 @@ export const createOfferStore=({poolProvider}={})=>{
         const rehearsal = previous ? previous.lease_rehearsal : isRehearsalOffer(e);
         const acceptedVersion = previousLink?.accepted_version || old.version;
         const agreementId=randomUUID();
-        const terms=JSON.stringify({monthlyRent:Number(old.rent),depositAmount:Number(old.deposit),feesAmount:Number(old.fees),
+        const terms=JSON.stringify({...(typeof old.firstRentBeforeKeys==='boolean'?{firstRentBeforeKeys:old.firstRentBeforeKeys}:{}),
+          monthlyRent:Number(old.rent),depositAmount:Number(old.deposit),feesAmount:Number(old.fees),
           startDate:new Date(old.start_date).toISOString().slice(0,10),endDate:new Date(old.end_date).toISOString().slice(0,10),
           additionalTerms:old.terms,currency:old.currency,offerUntil:new Date(old.offer_until).toISOString(),holdUntil:new Date(old.hold_until).toISOString(),rentalOfferEnquiry:id,rentalOfferVersion:acceptedVersion,agreementTemplateVersion:template.version});
         await q(`INSERT INTO dbo.agreements(id,tenant_id,templateid,renteeid,propertyid,unitid,status,startdate,enddate,rentamount,depositamount,title,content,terms,needs_document_generation)
           VALUES(@agreementId,@tenantId,@templateId,@seekerId,@propertyId,@unitId,'draft',@startDate,@endDate,@rent,@deposit,@title,@content,@terms,1)`,
         {agreementId,tenantId:e.tenant_id,templateId:template.id,seekerId:e.seeker_id,propertyId:e.property_id,unitId:old.unit_id||null,
-          startDate:old.start_date,endDate:old.end_date,rent:old.rent,deposit:old.deposit,title:e.listing_title,content:template.content,terms});
+          startDate:old.start_date,endDate:old.end_date,rent:old.rent,deposit:old.deposit,title:e.listing_title,content:draftContent(template.content,old.firstRentBeforeKeys,template.language),terms});
         await q(`INSERT INTO dbo.rental_offer_agreement_links(agreement_id,enquiry_id,accepted_version,application_version,unit_id,rent,deposit,start_date,end_date)
           VALUES(@agreementId,@id,@acceptedVersion,@applicationVersion,@unitId,@rent,@deposit,@startDate,@endDate)`,
         {agreementId,id,acceptedVersion,applicationVersion:old.application_version,unitId:old.unit_id||null,rent:old.rent,deposit:old.deposit,startDate:old.start_date,endDate:old.end_date});
@@ -213,8 +231,13 @@ export const createOfferStore=({poolProvider}={})=>{
           (input.action==='withdraw'||(!owner&&input.action==='decline'&&old.status==='offered'))){
         await q("UPDATE dbo.property_rental_offers SET status=@status,version=version+1,updated_at=SYSUTCDATETIME() WHERE enquiry_id=@id",{id,status:input.action==='decline'?'declined':'withdrawn'});
       }else{throw conflict('RENTAL_OFFER_CHANGED','This action is unavailable for the current offer.');}
-      row=(await current(q,id))[0];await audit(q,row,actor,input,input.action);
-      return read(q,e,owner);
+      row=(await current(q,id))[0];
+      if (input.action==='issue') {
+        delete row.firstRentBeforeKeys;
+        if(e.country_code==='LK' && typeof input.firstRentBeforeKeys==='boolean') {row.firstRentBeforeKeys=input.firstRentBeforeKeys;}
+      }
+      await audit(q,row,actor,input,input.action);
+      return read(q,e,owner,actor.actorId);
     },true)
   };
 };

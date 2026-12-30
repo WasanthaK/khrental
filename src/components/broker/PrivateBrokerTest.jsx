@@ -1,3 +1,4 @@
+import FirstRent from './FirstRent.jsx';
 import PrivateCommission from './PrivateCommission.jsx';
 import PrivateDraft,{reviewPrompt} from './PrivateDraft.jsx';
 import {useEffect,useRef,useState} from 'react';
@@ -22,6 +23,10 @@ function wording(t) {
   // Never use an actor's button label as instructions for someone who is waiting.
   function stepMessage(flow,waiting,revised,route) {
     const {action,actor}=flow.next;
+    if(action==='provideSlips'&&flow.firstRentBeforeKeys===false) {
+      return t(waiting?'{renter} needs to add the deposit slip.|{renter} තැන්පතු රිසිට්පත එක් කළ යුතුයි.':
+        'Add the sample bank slip for the deposit.|තැන්පතුවේ ආදර්ශ බැංකු රිසිට්පත එක් කරන්න.');
+    }
     if (action==='returnCopy'&&flow.history.at(-1)?.action==='missingPage') {
       return t(waiting?
         'One page is missing. {owner} needs to resubmit the full notarised copy.|එක් පිටුවක් අඩුයි. {owner} නොතාරිස්වරයා සහතික කළ සම්පූර්ණ පිටපත නැවත යැවිය යුතුයි.':
@@ -78,6 +83,7 @@ function wording(t) {
     if (event.action==='confirmKeys') {
       return t(event.actor==='owner'?'Handover completed|යතුරු භාරදීම අවසන් කළා':'Received the keys|යතුරු ලැබුණු බව තහවුරු කළා');
     }
+    if(event.depositOnly) {return t('Deposit slip received|තැන්පතු රිසිට්පත ලැබුණා');}
     if(event.action==='issue'&&event.rent) {
       return t(`Offered {renter} ${perMonth(event.rent)}|{renter}ට ${perMonth(event.rent)}ක කුලියක් යෝජනා කළා`);
     }
@@ -94,6 +100,7 @@ function wording(t) {
       return t(flow.next.actor==='owner'?'Complete practice handover|ආදර්ශ යතුරු භාරදීම අවසන් කරන්න':'I received the practice keys|මට ආදර්ශ යතුරු ලැබුණා');
     }
     if (action==='giveKeys') {return t('I gave {renter} the practice keys|මම {renter}ට ආදර්ශ යතුරු දුන්නා');}
+    if(action==='provideSlips'&&flow.firstRentBeforeKeys===false) {return t('Add sample deposit slip|ආදර්ශ තැන්පතු රිසිට්පත එක් කරන්න');}
     if (action==='provideSlips') {return t('Add both sample slips|ආදර්ශ රිසිට්පත් දෙකම එක් කරන්න');}
     if (action==='checkDeposit') {return t('Confirm sample deposit|ආදර්ශ තැන්පතුව තහවුරු කරන්න');}
     if (action==='checkRent') {return t('Confirm sample rent|ආදර්ශ කුලිය තහවුරු කරන්න');}
@@ -113,6 +120,7 @@ function wording(t) {
 }
 
 export default function PrivateBrokerTest({test,busy,load}) {
+  const [selection,selectRent]=useState(null);
   const [si,setSi]=useState(()=>document.documentElement.lang.startsWith('si'));
   const status=useRef(null);
   const submitted=useRef(false);
@@ -148,6 +156,9 @@ export default function PrivateBrokerTest({test,busy,load}) {
     t(route==='notary'?'Sample notary’s office, Colombo|ආදර්ශ නොතාරිස් කාර්යාලය, කොළඹ':
       'Sample home, Lake Road, Colombo|ආදර්ශ නිවස, ලේක් පාර, කොළඹ')
   ].join(' · ');
+  const choosing=!example&&next?.actor===test.role&&next?.action==='issue';
+  const stepId=route+':'+test.version;
+  const selectedRent=selection?.stepId===stepId?selection.value:flow.firstRentBeforeKeys??false;
   const revising=next?.action==='issue'&&flow.history.at(-1)?.action==='relay';
   const comparing=revising||next?.action==='relay';
   const missingRent=comparing&&!(Number.isSafeInteger(flow.requestedRent)&&flow.requestedRent>0);
@@ -158,7 +169,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const send=(mode,details={})=>{
     if(mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign','returnCopy',
       'provideSlips','checkDeposit','checkRent','giveKeys','confirmKeys'].includes(next?.action))) {submitted.current=true;}
-    load({action:'privateTest',mode,version:test.version,route,...details});
+    load({action:'privateTest',mode,version:test.version,route,...details,
+      ...(choosing&&mode==='act'?{firstRentBeforeKeys:selectedRent}:{})});
   };
   return <section className="lk-flow" lang={si?"si":"en"} data-role={next?.actor||commission?.actor||test.role||'broker'} data-private-practice>
     <div className="lk-body">
@@ -220,6 +232,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
         {commission&&<PrivateCommission t={t} key={route+kind} view={commission} kind={kind} example={example} busy={busy}
           chooseCase={choice=>navigate(true,route,choice)}
           send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars})}/>}
+        <FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
+          onChange={choosing?value=>selectRent({stepId,value}):undefined}/>
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with {renter}’s enquiry|{renter}ගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
           {!example&&mine&&!reviewing&&!missingRent&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{next.action==='prepareDraft'?

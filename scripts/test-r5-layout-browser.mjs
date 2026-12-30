@@ -42,7 +42,20 @@ const modules={
   mssqlApiClient:`export const isMssqlApiEnabled=()=>false;export const requestMssqlApi=()=>{throw Error('Unexpected SQL request')};`,
   eviaSignServiceLegacy:`export {};`,
   requestContext:`export const buildRequestContextHeaders=(headers={})=>({...headers,Authorization:'Bearer fixture-quixo-session','x-tenant-id':'fixture-tenant'});`,
-  platformClient:`const model=${JSON.stringify(model)};let schedule={};export const updateOwnerBillingSchedule=async(id,billingDay,paymentDueDay)=>{schedule={billingDay,paymentDueDay};return {data:schedule}};export const platform={from:()=>({select:()=>({eq:()=>({single:async()=>({data:{property:{name:'Demo home'},rentee:{name:'Demo renter'},terms:{monthlyRent:125000,depositAmount:125000}}})})})})};export const getTenancyOnboarding=async()=>{const currency=new URLSearchParams(location.search).get('currency')||'LKR';const owner=new URLSearchParams(location.search).has('owner');return {data:{...model,canSetBillingSchedule:owner,billingSchedule:schedule,agreement:{...model.agreement,status:owner?'active':model.agreement.status,terms:currency==='missing'?{}:currency==='malformed'?'{broken':JSON.stringify({currency})}}};};export const initializeMoveInChecklist=async()=>({error:{message:'Add required items to the property checklist.'}});export const activateTenancy=async()=>{throw Error('Must stay blocked')};export const recordManualAgreementSignature=async()=>{throw Error('No signatures')};export const recordTenancyDeposit=async()=>{throw Error('No funds')};export const updateMoveInChecklistItem=async()=>{throw Error('No inspection')};`,
+  platformClient:`const model=${JSON.stringify(model)};let schedule={};
+    const timing=new URLSearchParams(location.search).get('timing');
+    if (timing) {
+      model.firstRentBeforeKeys=timing==='before';
+      model.agreement.rentamount=125000;
+      model.canConfirmFirstRent=model.firstRentBeforeKeys;
+      if (model.canConfirmFirstRent) {model.readiness.checks.firstRentSatisfied=false;}
+    }
+    export const confirmFirstRent=async(id,confirmation)=>{
+      if (!model.canConfirmFirstRent || id!=='fixture') {throw Error('Unexpected confirmation');}
+      window.confirmation=confirmation;
+      model.readiness.checks.firstRentSatisfied=true;
+    };
+    export const updateOwnerBillingSchedule=async(id,billingDay,paymentDueDay)=>{schedule={billingDay,paymentDueDay};return {data:schedule}};export const platform={from:()=>({select:()=>({eq:()=>({single:async()=>({data:{property:{name:'Demo home'},rentee:{name:'Demo renter'},terms:{monthlyRent:125000,depositAmount:125000}}})})})})};export const getTenancyOnboarding=async()=>{const currency=new URLSearchParams(location.search).get('currency')||'LKR';const owner=new URLSearchParams(location.search).has('owner');return {data:{...model,canSetBillingSchedule:owner,billingSchedule:schedule,agreement:{...model.agreement,status:owner?'active':model.agreement.status,terms:currency==='missing'?{}:currency==='malformed'?'{broken':JSON.stringify({currency})}}};};export const initializeMoveInChecklist=async()=>({error:{message:'Add required items to the property checklist.'}});export const activateTenancy=async()=>{throw Error('Must stay blocked')};export const recordManualAgreementSignature=async()=>{throw Error('No signatures')};export const recordTenancyDeposit=async()=>{throw Error('No funds')};export const updateMoveInChecklistItem=async()=>{throw Error('No inspection')};`,
   fileService:`export const STORAGE_BUCKETS={FILES:'files'};export const BUCKET_FOLDERS={files:{AGREEMENTS:'agreements'}};`,
   storageApiService:`export const uploadTenantFile=async({file,path})=>{window.fixturePdf=btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())));return {path,url:'fixture.pdf'};};export const buildStorageUrl=()=>'';export const downloadTenantFile=()=>{};export const listTenantFiles=()=>{};`,
   tenancyExitService:`const noWrite=async()=>{throw Error('Read-only fixture')};export const addTenancySettlementItem=noWrite,approveTenancySettlement=noWrite,closeTenancy=noWrite,completeMoveOutInspection=noWrite,createRenewalDraft=noWrite,createTenancyNotice=noWrite,initializeMoveOutInspection=noWrite,reviewTenancySettlementItem=noWrite,settleTenancy=noWrite,updateMoveOutInspectionItem=noWrite;export const getTenancyExit=async()=>{const currency=new URLSearchParams(location.search).get('currency')||'LKR';return {data:{agreement:{id:'fixture',status:'closed',terms:currency==='missing'?{}:currency==='malformed'?'{broken':{currency}},notices:[],inspection:{status:'completed',items:[]},settlement:{status:'settled',deposit_received:125000,approved_deductions:1000,outstanding_invoices:2500,refund_amount:121500,amount_due:0,items:[{id:'deduction',description:'Synthetic deduction',item_type:'damage',amount:1000,status:'approved'}]}}};};`,
@@ -95,6 +108,37 @@ try {
   await ownerPage.waitForFunction(() => document.body.innerText.includes('Changes apply to future invoice drafts.'));
   assert.equal(await ownerPage.$eval(dueDay, input => input.value), '22');
   await ownerPage.close();
+  for (const [timing,width] of [['later',390],['before',390],['before',1440],['later',1440]]) {
+    const check=await browser.newPage();
+    check.on('pageerror',e=>errors.push(e.message));
+    await check.setViewport({width,height:850});
+    await check.goto(origin+'/dashboard/agreements/fixture/onboarding?timing='+timing);
+    await check.waitForSelector('[data-rent-rule]');
+    const ref='input[name="reference"]';
+    assert.equal(await check.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    if(timing==='before') {
+      assert.match(await check.$eval('[data-rent-rule]',el=>el.textContent),/must be received/);
+      await check.type('input[name="amount"]','125000');
+      const reference=width===390?'SIMULATED-R5-01':'TEST-123';
+      await check.type(ref,reference);
+      assert.equal(await check.$eval(ref,input=>input.form.checkValidity()),false);
+      await check.click('input[name="received"]');
+      if (width===390) {
+        assert.equal(await check.$eval(ref,input=>input.form.checkValidity()),false);
+        await check.type('input[name="combinedTotal"]','250000');
+      } else {assert.equal(await check.$('input[name="combinedTotal"]'),null);}
+      await check.$eval(ref,input=>input.form.requestSubmit());
+      await check.waitForFunction(()=>window.confirmation && document.querySelector('[data-rent-rule]') && !document.querySelector('input[name="reference"]'));
+      assert.deepEqual(await check.evaluate(()=>window.confirmation),{amount:'125000',reference,received:true,
+        ...(width===390?{combinedTotal:'250000'}:{})});
+    } else {
+      assert.match(await check.$eval('[data-rent-rule]',el=>el.textContent),/due on the agreed date/);
+      assert.equal(await check.$(ref),null);
+      assert.equal(await check.evaluate(()=>document.body.innerText.includes('First rent received')),false);
+    }
+    console.log('FIRST_RENT_ONBOARDING_BROWSER=PASS',timing,width);
+    await check.close();
+  }
   const assertAgreementLayout = (result) => {
     const pages=[...new Set(result.draws.map(d=>d.page))];assert.ok(pages.length>=4,'representative multipage contract');
     for(const [i,p] of pages.entries()) {

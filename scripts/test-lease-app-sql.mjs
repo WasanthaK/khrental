@@ -147,7 +147,8 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     users[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:users[side].id});
   }
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
-  const coordination=await coordinationChecks({origin,id,users,tenantId,one,q,screens});
+  const coordination=await coordinationChecks({origin,id,tenantId,one,q,screens,
+    users:{...users,applicant:await person('Sample tenant')}});
   await screens('share');
   await coordination('review');
   const ownerAlert=await single('owner');

@@ -56,7 +56,7 @@ export const verifyRentalOffers=async({pool,query:q,owner,foreignOwner,denyExpir
  };
  const available=async p=>Boolean((await q(`SELECT p.id ${PUBLIC_LISTING_ELIGIBILITY_SQL} AND pref.public_id=@listingId`,{listingId:p.listingId}))[0]);
  const p=await property(),c=await candidate(p);
- const issue=request('issue',0,true,terms());
+ const issue=request('issue',0,true,{...terms(),firstRentBeforeKeys:false});
  await denyExpired('owner rental offer issue',()=>store.change(owner,c.id,issue,true));
  const issued=await store.change(owner,c.id,issue,true);assert.equal(issued.offer.status,'offered');
  await assert.rejects(q("UPDATE property_rental_offers SET status='accepted',accepted_at=SYSUTCDATETIME(),consent_version=NULL WHERE enquiry_id=@id",{id:c.id}),e=>e.number===547,'Acceptance cannot omit retained consent evidence, even outside the HTTP contract');
@@ -79,6 +79,10 @@ export const verifyRentalOffers=async({pool,query:q,owner,foreignOwner,denyExpir
  const prepare=request('agreement',2,true,{templateId});
  await denyExpired('owner agreement preparation',()=>store.change(owner,c.id,prepare,true));
  const prepared=await store.change(owner,c.id,prepare,true),agreementId=prepared.offer.agreementId;
+ assert.equal(prepared.offer.firstRentBeforeKeys,false);
+ const created=(await q('SELECT terms,content FROM agreements WHERE id=@id',{id:agreementId}))[0];
+ assert.equal(JSON.parse(created.terms).firstRentBeforeKeys,false);
+ assert.match(created.content,/agreed rent due date/);
  assert.equal(prepared.offer.status,'agreement');assert.ok(agreementId);
  assert.deepEqual(await reservation(agreementId),{valid:true});
  assert.equal((await store.change(owner,c.id,prepare,true)).offer.agreementId,agreementId);
@@ -146,9 +150,12 @@ export const verifyRentalOffers=async({pool,query:q,owner,foreignOwner,denyExpir
  assert.equal(await available(p),true);
  // Cancel/recreate preserves the accepted commercial terms, identity and history.
  const replacementProperty=await property(),replacementCandidate=await candidate(replacementProperty);
- await store.change(owner,replacementCandidate.id,request('issue',0,true,terms()),true);
+ await store.change(owner,replacementCandidate.id,request('issue',0,true,{...terms(),firstRentBeforeKeys:true}),true);
  await store.change(replacementCandidate.actor,replacementCandidate.id,request('accept',1,false,{consent:true}));
  const cancelledDraft=await store.change(owner,replacementCandidate.id,request('agreement',2,true,{templateId}),true);
+ assert.equal(cancelledDraft.offer.firstRentBeforeKeys,true);
+ assert.match((await q('SELECT content FROM agreements WHERE id=@id',{id:cancelledDraft.offer.agreementId}))[0].content,/before key handover/);
+ console.log('OFFER_FIRST_RENT_SQL=PASS checked unchecked accepted_terms');
  await assert.rejects(store.change(owner,replacementCandidate.id,request('agreement',3,true,{templateId}),true),{code:'RENTAL_HOLD_EXPIRED'});
  await q("UPDATE agreements SET status='cancelled' WHERE id=@id",{id:cancelledDraft.offer.agreementId});
  assert.equal((await store.get(owner,replacementCandidate.id,true)).canReplaceAgreement,true);

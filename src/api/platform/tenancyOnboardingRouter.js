@@ -7,7 +7,7 @@ import { createTenantContextMiddleware } from '../tenant/context.js';
 import { authorizePermission } from './authorization.js';
 import { PERMISSIONS, isAdminRole, isTenantRole } from './permissionEngine.js';
 import {
-  evaluateTenancyActivationReadiness,
+  evaluateTenancyActivationReadiness, firstRentRule,
   loadRentalReservationReadiness,
   getActivationBlockingReasons,
   isAgreementSignatureComplete
@@ -228,7 +228,14 @@ const buildOnboardingProjection = async (tenantId, agreement) => {
     ? { status: agreement.rentee_membership_status, role: agreement.rentee_membership_role }
     : null;
   const rentalReservation=await loadRentalReservationReadiness({query:runSingleQuery,tenantId,agreement,enabled:process.env.PROPERTY_RENTAL_OFFERS_SCHEMA_READY==='true'});
+  const beforeKeys=firstRentRule(agreement);
+  const firstRentConfirmed=beforeKeys===true && !!await runSingleQuery(
+    `SELECT TOP (1) id FROM tenancy_lifecycle_events
+     WHERE tenant_id=@tenantId AND agreement_id=@agreementId AND event_type='first_rent_confirmed'
+       AND TRY_CONVERT(decimal(18,2),JSON_VALUE(metadata,'$.amount'))=@amount`,
+    {tenantId,agreementId:agreement.id,amount:Number(agreement.rentamount)});
   const readiness = evaluateTenancyActivationReadiness({
+    firstRentConfirmed,
     agreement,
     rentee,
     membership,
@@ -255,6 +262,7 @@ const buildOnboardingProjection = async (tenantId, agreement) => {
     invitation,
     deposit,
     checklist,
+    firstRentBeforeKeys:beforeKeys,
     readiness: {
       ...readiness,
       blockingReasons: getActivationBlockingReasons(readiness)
@@ -430,11 +438,84 @@ export const createTenancyOnboardingRouter = () => {
       requirePropertyScope(req, agreement.propertyid);
       const projection = await buildOnboardingProjection(req.tenantId, agreement);
       projection.canSetBillingSchedule = isAdminRole(req);
+      projection.canConfirmFirstRent = isAdminRole(req) && projection.firstRentBeforeKeys===true;
       projection.billingSchedule = readOwnerSchedule(await runSingleQuery(ownerScheduleQuery, {
         tenantId: req.tenantId, agreementId: agreement.id
       }));
       res.json({ data: projection, error: null });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // A bank-credit acknowledgement by the owner. It never creates a second
+  // invoice, processes a transfer, or records rent as a refundable deposit.
+  router.post('/:agreementId/first-rent',async (req,res,next)=>{
+    try {
+      requireManagementPermission(req);
+      if (!isAdminRole(req)) {throw createRequestError(403,'Only the owner can confirm rent.','OWNER_REQUIRED');}
+      const agreement=await loadAgreementContext(req.tenantId,req.params.agreementId);
+      requirePropertyScope(req,agreement.propertyid);
+      assertOutsideRehearsal(agreement,'first-rent');
+      const {received,amount,reference,combinedTotal}=req.body||{};
+      if (firstRentRule(agreement)!==true || !isAgreementSignatureComplete(agreement)) {
+        throw createRequestError(409,'Check the signed terms before confirming rent.','RENT_NOT_REQUIRED');
+      }
+      if (received!==true || typeof reference!=='string' || !reference.trim() || reference.length>255 ||
+          typeof amount!=='string'||!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)||Number(amount)<=0||
+          Number(amount)!==Number(agreement.rentamount) ||
+          (combinedTotal!==undefined && (typeof combinedTotal!=='string'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(combinedTotal)))) {
+        throw createRequestError(400,'Confirm the full first rent and enter the bank reference.','RENT_CONFIRMATION_INVALID');
+      }
+      await runManagementQuery(`SET XACT_ABORT ON;
+        BEGIN TRY
+          BEGIN TRANSACTION;
+          DECLARE @state nvarchar(50), @digest varchar(64)=CONVERT(varchar(64),HASHBYTES('SHA2_256',UPPER(CONVERT(nvarchar(255),@reference))),2);
+          SELECT @state=status FROM agreements WITH(UPDLOCK,HOLDLOCK)
+          WHERE tenant_id=@tenantId AND id=@agreementId AND rentamount=@amount
+            AND JSON_VALUE(terms,'$.firstRentBeforeKeys')='true'
+            AND (status='signed' OR signeddate IS NOT NULL OR signature_completed_at IS NOT NULL
+              OR signature_status IN ('signed','completed','complete','signing_complete','fully_signed'));
+          IF @state IS NULL OR @state IN ('closed','cancelled','active')
+            THROW 51104,'RENT_STATE_CHANGED',1;
+          -- A shared bank reference requires an explicit allocation. Only the
+          -- security deposit already recorded for this lease can share it.
+          DECLARE @combined decimal(18,2)=TRY_CONVERT(decimal(18,2),NULLIF(@combinedTotal,'')),
+            @deposit decimal(18,2), @depositId uniqueidentifier;
+          SELECT @deposit=amount,@depositId=id FROM tenancy_deposit_transactions WITH(UPDLOCK,HOLDLOCK)
+            WHERE tenant_id=@tenantId AND agreement_id=@agreementId AND transaction_type='security_deposit'
+              AND UPPER(payment_reference)=UPPER(@reference) AND status='received';
+          IF (@depositId IS NULL AND @combined IS NOT NULL)
+            OR (@depositId IS NOT NULL AND (@combined IS NULL OR @deposit<=0 OR
+              @combined<>@deposit+CONVERT(decimal(18,2),@amount)))
+            OR EXISTS(SELECT 1 FROM tenancy_deposit_transactions WITH(HOLDLOCK)
+              WHERE tenant_id=@tenantId AND status='received' AND UPPER(payment_reference)=UPPER(@reference)
+                AND (@depositId IS NULL OR id<>@depositId))
+            THROW 51106,'RENT_REFERENCE_ALREADY_USED',1;
+          IF EXISTS(SELECT 1 FROM tenancy_lifecycle_events WITH(UPDLOCK,HOLDLOCK)
+            WHERE tenant_id=@tenantId AND event_type='first_rent_confirmed' AND
+            ((agreement_id=@agreementId AND JSON_VALUE(metadata,'$.digest')<>@digest)
+            OR (agreement_id<>@agreementId AND JSON_VALUE(metadata,'$.digest')=@digest)))
+            THROW 51106,'RENT_ALREADY_RECORDED',1;
+          IF NOT EXISTS(SELECT 1 FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId
+            AND agreement_id=@agreementId AND event_type='first_rent_confirmed')
+          BEGIN
+            INSERT tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id,metadata)
+              VALUES(@tenantId,@agreementId,'first_rent_confirmed',@actor,
+                (SELECT @amount AS amount,@digest AS digest,@depositId AS depositId,@combined AS combinedTotal
+                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+          END;
+          COMMIT TRANSACTION;
+        END TRY
+        BEGIN CATCH
+          IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;
+          THROW;
+        END CATCH;`,{tenantId:req.tenantId,agreementId:agreement.id,actor:req.user.id,amount:amount.trim(),reference:reference.trim(),combinedTotal:combinedTotal??''});
+      res.json({data:{confirmed:true}});
+    } catch(error) {
+      if ([51104,51106].includes(error?.number)) {
+        return next(createRequestError(409,'Check the current agreement and payment reference. Do not pay again.','RENT_CONFIRMATION_CONFLICT'));
+      }
       next(error);
     }
   });
@@ -493,6 +574,10 @@ export const createTenancyOnboardingRouter = () => {
            ELSE
            BEGIN
              SET @transactionId=NEWID();
+             IF EXISTS(SELECT 1 FROM tenancy_lifecycle_events WITH(HOLDLOCK) WHERE tenant_id=@tenantId
+               AND event_type='first_rent_confirmed' AND JSON_VALUE(metadata,'$.digest')=
+                 CONVERT(varchar(64),HASHBYTES('SHA2_256',UPPER(CONVERT(nvarchar(255),@paymentReference))),2))
+               THROW 51106,'DEPOSIT_REFERENCE_CONFLICT',1;
              INSERT INTO tenancy_deposit_transactions (
                id,tenant_id,agreement_id,renteeid,propertyid,unitid,transaction_type,
                amount,status,payment_method,payment_reference,received_at,notes,recorded_by)
@@ -751,6 +836,12 @@ export const createTenancyOnboardingRouter = () => {
              THROW 51104,'TENANCY_STATE_CHANGED',1;
            IF @currentStatus <> 'active'
            BEGIN
+           IF EXISTS(SELECT 1 FROM agreements a WHERE a.tenant_id=@tenantId AND a.id=@agreementId
+             AND JSON_VALUE(CASE WHEN ISJSON(a.terms)=1 THEN a.terms ELSE N'{}' END,'$.firstRentBeforeKeys')='true'
+             AND NOT EXISTS(SELECT 1 FROM tenancy_lifecycle_events ev WITH(HOLDLOCK)
+               WHERE ev.tenant_id=a.tenant_id AND ev.agreement_id=a.id AND ev.event_type='first_rent_confirmed'
+                 AND TRY_CONVERT(decimal(18,2),JSON_VALUE(ev.metadata,'$.amount'))=a.rentamount AND a.rentamount>0))
+             THROW 51104,'FIRST_RENT_REQUIRED',1;
            IF NOT EXISTS(SELECT 1 FROM tenancy_move_in_checklists c WITH(HOLDLOCK)
              WHERE c.tenant_id=@tenantId AND c.agreement_id=@agreementId AND c.status='completed'
                AND EXISTS(SELECT 1 FROM tenancy_move_in_checklist_items i WITH(HOLDLOCK)

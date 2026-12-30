@@ -45,9 +45,14 @@ export function progress(f,s,now) {
     else if (f.signer) {[phase,turn]=['signature',f.signer];}
     else if (f.waiting) {[phase,turn]=['review',f.waiting];}
     else if (f.approved || f.sent) {[phase,turn]=['signing',lead];}
-    else if (s && s.draft===f.document) {[phase,turn]=['checkDraft','owner'];}
+    else if (f.prepared || (s && s.draft===f.document)) {[phase,turn]=['checkDraft','owner'];}
     else {[phase,turn]=['prepare',lead];}
-  } else if (f.offer==='accepted') {[phase,turn]=['draft','owner'];}
+  } else if (f.offer==='accepted') {
+    const proposed=active && s.proposal && f.templates?.some(t=>t.key===s.proposal.key);
+    if (!proposed) {[phase,turn]=['draft',lead];}
+    else if (s.checklist!=='ready' || f.draftMissing) {[phase,turn]=['correctDraft','broker'];}
+    else {[phase,turn]=['reviewProposal','owner'];}
+  }
   else if (f.offer==='offered') {
     if (s?.request && s.request.offer===f.offerVersion) {
       [phase,turn]=s.request.relayed || !active?['respond','owner']:['relay',lead];
@@ -82,6 +87,7 @@ export function project(f,s,role,now) {
     if (broker && p.active) {
       if (p.phase==='viewing' && f.viewingsEnabled) {actions.push('viewing');}
       if (p.phase==='recommend') {actions.push('recommend');}
+      if (p.phase==='draft' || p.phase==='correctDraft') {actions.push('proposeDraft');}
       if (p.phase==='prepare') {actions.push('prepare');}
       if (p.phase==='signing') {actions.push('schedule');}
       if (['signature','review','offer','apply','choose'].includes(p.phase) &&
@@ -93,6 +99,13 @@ export function project(f,s,role,now) {
     if (renter && p.active && p.phase==='offer') {actions.push('counter');}
   }
   const view={phase:p.phase,turn:p.turn,lead:p.lead,role,actions,revision:token(f,s,p)};
+  if (typeof f.firstRentBeforeKeys==='boolean' && (owner||renter||p.active)) {view.firstRentBeforeKeys=f.firstRentBeforeKeys;}
+  if (actions.includes('proposeDraft')) {
+    if (p.phase==='correctDraft' && f.draftMissing) {view.draftMissing=true;}
+    view.templates=(f.templates||[]).map(({id,name,version})=>({id,name,version}));
+    view.dates=f.dates;
+    view.fees=f.fees;
+  }
   if (owner) {view.appointed=!!s;}
   if (owner || broker) {
     if (s) {Object.assign(view,{fee:s.fee,start:s.start,end:s.end,status:s.status});}
@@ -161,7 +174,7 @@ export function change(f,previous,role,body,now) {
   case 'declineWork':
   case 'takeOver':
     exact(data,[]);s.status=action==='takeOver'?'revoked':'declined';
-    delete s.question;delete s.reminder;delete s.appointment;
+    delete s.question;delete s.reminder;delete s.appointment;delete s.proposal;
     if (s.request) {s.request.relayed=true;}
     break;
   case 'ask':exact(data,[]);s.question=now;break;
@@ -177,6 +190,14 @@ export function change(f,previous,role,body,now) {
     exact(data,['rent']);guard(amount(data.rent)&&data.rent!==f.rent,400);
     s.request={offer:f.offerVersion,rent:data.rent,relayed:false};event.rent=data.rent;break;
   case 'relay':exact(data,[]);s.request.relayed=true;event.rent=s.request.rent;break;
+  case 'proposeDraft':{
+    exact(data,['templateId','checklist']);
+    oneOf(data.checklist,['ready','correction']);
+    const template=f.templates?.find(item=>sameId(item.id,data.templateId));
+    guard(template,400);
+    s.proposal={key:template.key,version:f.offerVersion,content:template.content};
+    s.checklist=data.checklist;event.checklist=data.checklist;break;
+  }
   case 'prepare':
     exact(data,['checklist']);oneOf(data.checklist,['ready','correction']);
     s.draft=f.document;s.checklist=data.checklist;event.checklist=data.checklist;break;

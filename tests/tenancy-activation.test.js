@@ -201,3 +201,15 @@ for (const items of [undefined, [], [{label:'Keys',is_required:false,status:'com
     assert.equal(evaluateTenancyActivationReadiness(input).canActivate,false);
   });
 }
+
+test('First rent is an owner term, independent of the deposit and older agreements',()=>{
+  for (const required of [false,true]) {
+    const input=readyInput();
+    Object.assign(input.agreement,{rentamount:48000,terms:JSON.stringify({firstRentBeforeKeys:required})});
+    const pending=evaluateTenancyActivationReadiness(input);
+    assert.equal(pending.canActivate,!required);
+    assert.equal(getActivationBlockingReasons(pending).some(s=>s.includes('first month')),required);
+    assert.equal(evaluateTenancyActivationReadiness({...input,firstRentConfirmed:true}).canActivate,true);
+    assert.equal(evaluateTenancyActivationReadiness({...input,securityDepositReceived:0,firstRentConfirmed:true}).canActivate,false);
+  }
+});

@@ -42,6 +42,8 @@ export function privateDraft(state,changes) {
     ['Term and possession|කුලී කාලය සහ භාරදීම',
       'The term runs from 1 February 2027 to 31 January 2028. Maya and Ravi record the condition of the home, its contents and the keys at handover.|කුලී කාලය 2027 පෙබරවාරි 1 සිට 2028 ජනවාරි 31 දක්වා වේ. භාරදීමේදී මායා සහ රවි නිවසේ හා එහි භාණ්ඩවල තත්ත්වය සහ යතුරු පිළිබඳ විස්තර සටහන් කරති.'],
     ['Rent and payment|කුලිය සහ ගෙවීම',
+      state.firstRentBeforeKeys===false?
+        `Ravi pays Rs. ${rent} each month by the ${day}, including the first month. He can receive the keys before paying the first month’s rent.|රවි පළමු මාසය ඇතුළුව සෑම මසකම ${due} වැනිදා වන විට රු. ${rent}ක කුලිය ගෙවයි. පළමු මාසයේ කුලිය ගෙවීමට පෙර යතුරු ලබා ගත හැකියි.`:
       `Ravi pays Rs. ${rent} a month by the ${day} of each month. The first month’s rent is due before keys are handed over.|රවි සෑම මසකම ${due} වැනිදා වන විට රු. ${rent}ක මාසික කුලිය ගෙවයි. පළමු මාසයේ කුලිය යතුරු භාරදීමට පෙර ගෙවිය යුතුය.`,
       'Use bank transfer or bank deposit. Maya provides her receiving account privately. Each payer provides a separate slip for each payment.|බැංකු මාරුවකින් හෝ බැංකු තැන්පතුවකින් ගෙවන්න. මායා මුදල් ලැබිය යුතු ගිණුමේ විස්තර පෞද්ගලිකව ලබා දෙයි. ගෙවන අය සෑම ගෙවීමකටම වෙනම රිසිට්පතක් ලබා දෙති.'],
     ['Deposit and refund|තැන්පතුව සහ ආපසු ගෙවීම',
@@ -60,6 +62,8 @@ export function privateDraft(state,changes) {
       state.route==='notary'?
         'Both sign on paper with an external notary. Maya returns the complete notarised copy for review and archiving. The copy must be accepted before proceeding. No digital signature follows.|දෙදෙනාම බාහිර නොතාරිස්වරයකු ඉදිරියේ කඩදාසි ගිවිසුමට අත්සන් කරති. මායා නොතාරිස්වරයා සහතික කළ සම්පූර්ණ පිටපත පරීක්ෂා කර සුරැකීමට ලබා දෙයි. ඉදිරියට යාමට පෙර එය පිළිගත යුතුය. නැවත ඩිජිටල් අත්සන් අවශ්‍ය නැත.':
         'Maya and Ravi each sign the simple agreement and keep a copy.|මායා සහ රවි සරල ගිවිසුමට අත්සන් කර පිටපත බැගින් තබා ගනිති.',
+      state.firstRentBeforeKeys===false?
+        'Maya hands over the keys after both sign and she confirms the deposit. Both confirm handover.|දෙදෙනාම අත්සන් කර තැන්පතුව ලැබුණු බව මායා තහවුරු කළ පසු ඇය යතුරු භාර දෙයි. දෙදෙනාම භාරදීම තහවුරු කරති.':
       'Maya hands over the keys only after both sign and she separately confirms receipt of the deposit and first month’s rent. Both confirm handover.|දෙදෙනාම අත්සන් කර තැන්පතුව සහ පළමු මාසයේ කුලිය ලැබුණු බව මායා වෙන වෙනම තහවුරු කළ පසුව පමණක් ඇය යතුරු භාර දෙයි. දෙදෙනාම භාරදීම තහවුරු කරති.']
   ];
   const {route,version}=state;

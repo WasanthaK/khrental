@@ -20,7 +20,7 @@ import {isUuid,parseEnquiry,parseOwnerAction,enquiryError} from './contract.js';
 
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
 export const createEnquiriesRouter=({
-  owner=false,env=process.env,store=createEnquiryStore(),viewings=createViewingStore(),applications=createApplicationStore(),offers=createOfferStore(),
+  owner=false,env=process.env,store=createEnquiryStore(),viewings=createViewingStore(),applications=createApplicationStore(),offers=createOfferStore({env}),
   context=owner ? createTenantContextMiddleware({requireUser:true,requireTenant:true}) : createPersonalRentalIdentityMiddleware(),
   verifySeeker=resolvePersonalRentalContext,allowedOrigin='https://app.quixo.homes'
 }={})=>{

@@ -1,10 +1,11 @@
+import FirstRent from '../components/broker/FirstRent.jsx';
 import PracticeLease from '../components/agreements/LeaseDraftReview.jsx';
 import { requestMssqlApi } from '../services/mssqlApiClient.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
-  activateTenancy,
+  activateTenancy, confirmFirstRent,
   updateOwnerBillingSchedule,
   getTenancyOnboarding,
   initializeMoveInChecklist,
@@ -23,6 +24,19 @@ const CheckRow = ({ label, complete }) => (
     </span>
   </div>
 );
+
+function RentReference({transactions}) {
+  const [reference,setReference]=useState('');
+  const shared=reference.trim() && transactions.some(entry=>entry.transaction_type==='security_deposit' &&
+    entry.status==='received' && entry.payment_reference?.trim().toUpperCase()===reference.trim().toUpperCase());
+  return <>
+    <label className="block">Rent payment reference
+      <input className="block border p-2 rounded w-full" name="reference" maxLength={255} required
+        value={reference} onChange={event=>setReference(event.target.value)}/></label>
+    {shared&&<label className="block">This reference matches the deposit. Enter the full bank credit for both payments.
+      <input className="block border p-2 rounded w-full" name="combinedTotal" required type="number" min="0.01" step="0.01"/></label>}
+  </>;
+}
 
 const TenancyOnboarding = () => {
   const { id } = useParams();
@@ -78,6 +92,19 @@ const TenancyOnboarding = () => {
       toast.error(result.error || 'Invitation could not be sent');
     }
     setWorking(false);
+  };
+
+  const handleFirstRent=async event=>{
+    event.preventDefault();
+    const values=new FormData(event.currentTarget);
+    setWorking(true);
+    try {
+      await confirmFirstRent(id,{amount:values.get('amount'),reference:values.get('reference'),received:values.has('received'),
+        ...(values.has('combinedTotal')?{combinedTotal:values.get('combinedTotal')}:{})});
+      toast.success('First rent confirmed');
+      await load();
+    } catch(error) {toast.error(error.message||'Check the payment and try again.');}
+    finally {setWorking(false);}
   };
 
   const handleDepositSubmit = async (event) => {
@@ -277,6 +304,18 @@ const TenancyOnboarding = () => {
               </form>
             )}
             <div className="mt-5 space-y-3">
+              <FirstRent value={data.firstRentBeforeKeys}/>
+              {data.canConfirmFirstRent&&!isActive&&readiness.checks.firstRentSatisfied===false&&
+                (readiness.checks.agreementSigned?<form onSubmit={handleFirstRent} className="space-y-3 border rounded-lg p-4">
+                  <h3 className="font-medium">First month’s rent · {formatAmount(agreement.rentamount)}</h3>
+                  <p>Check the credit in your bank account. A transfer slip alone is not enough.</p>
+                  <label className="block">Rent received
+                    <input className="block border p-2 rounded w-full" name="amount" required type="number" min="0.01" step="0.01"/></label>
+                  <RentReference key={id} transactions={data.deposit?.transactions||[]}/>
+                  <label className="flex items-start gap-2"><input type="checkbox" name="received" required/>
+                    I checked the full rent was credited to my account.</label>
+                  <button disabled={working} className="bg-blue-700 rounded text-white px-4 py-2">Confirm first rent received</button>
+                </form>:<p>Complete signing before confirming the first rent.</p>)}
               <h3 className="font-medium">Deposit ledger</h3>
               {(data.deposit?.transactions || []).length === 0 ? <p className="text-sm text-gray-500">No payments recorded.</p> : data.deposit.transactions.map(transaction => (
                 <div key={transaction.id} className="border rounded-md p-3 text-sm break-words">
@@ -355,6 +394,7 @@ const TenancyOnboarding = () => {
               <CheckRow label="Property assigned" complete={readiness.checks.propertyAssigned} />
               <CheckRow label="Agreement signed" complete={readiness.checks.agreementSigned} />
               <CheckRow label="Security deposit satisfied" complete={readiness.checks.securityDepositSatisfied} />
+              {data.firstRentBeforeKeys===true&&<CheckRow label="First rent received" complete={readiness.checks.firstRentSatisfied}/>}
               <CheckRow label="Move-in checklist complete" complete={readiness.checks.moveInChecklistComplete} />
             </div>
 

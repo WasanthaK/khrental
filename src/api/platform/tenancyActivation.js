@@ -41,12 +41,21 @@ export const isActiveTenantMembership = (membership = null) => {
     && TENANT_MEMBERSHIP_ROLES.has(normalizeStatus(membership.role));
 };
 
+export const firstRentRule = agreement => {
+  let terms=agreement?.terms;
+  if (typeof terms==='string') {
+    try {terms=JSON.parse(terms);} catch {return null;}
+  }
+  return typeof terms?.firstRentBeforeKeys==='boolean'?terms.firstRentBeforeKeys:null;
+};
+
 export const evaluateTenancyActivationReadiness = ({
   agreement = {},
   rentee = {},
   membership = null,
   checklist = null,
   securityDepositReceived = 0,
+  firstRentConfirmed = false,
   rentalReservation = null
 } = {}) => {
   const requiredDeposit = Math.max(Number(agreement.depositamount) || 0, 0);
@@ -61,6 +70,9 @@ export const evaluateTenancyActivationReadiness = ({
     securityDepositSatisfied: requiredDeposit <= 0 || receivedDeposit >= requiredDeposit,
     moveInChecklistComplete: isMoveInChecklistComplete(checklist)
   };
+  if (firstRentRule(agreement)===true) {
+    checks.firstRentSatisfied=firstRentConfirmed===true && Number(agreement.rentamount)>0;
+  }
   if (rentalReservation && normalizeStatus(agreement.status) !== 'active') {
     checks.rentalReservationValid = rentalReservation.valid === true;
   }
@@ -84,6 +96,7 @@ export const getActivationBlockingReasons = (readiness = {}) => {
   if (!checks.membershipActive) {reasons.push('An active Tenant/Rentee membership is required.');}
   if (!checks.agreementSigned) {reasons.push('Agreement signature is not complete.');}
   if (!checks.securityDepositSatisfied) {reasons.push('Required security deposit has not been fully received.');}
+  if (checks.firstRentSatisfied===false) {reasons.push('Confirm receipt of the full first month’s rent before handing over the keys.');}
   if (!checks.moveInChecklistComplete) {reasons.push('Move-in checklist is not complete.');}
   if (checks.rentalReservationValid === false) {reasons.push('The accepted rental reservation is expired, withdrawn or changed. Review the current offer before activation.');}
 
