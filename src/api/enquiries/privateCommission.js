@@ -23,8 +23,8 @@ const directions={
   complete:{}
 };
 
-function fixture(route,kind,action) {
-  const id=(route==='simple'?'S':'N')+'-'+({paid:'1',unpaid:'2',group:'3'})[kind];
+function fixture(route,kind,action,home) {
+  const id=(route==='simple'?'S':'N')+'-'+(home?.toUpperCase()||({paid:'1',unpaid:'2',group:'3'})[kind]);
   if (action==='challenge') {
     return {method:'transfer',amount:48000,recipient:'Maya',date:'2027-01-04',ref:'RENT-'+id};
   }
@@ -44,8 +44,9 @@ function actionsFor(state,role) {
   if (state.rated[role]) {return [];}
   return directions[state.stage][role]||[];
 }
-function move(state,route,kind,event) {
+function move(state,route,kind,event,home) {
   const {actor,task,stars}=event;
+  const invoice='FEE-'+(home?home.toUpperCase()+'-':'')+route.toUpperCase();
   guard(actionsFor(state,actor).includes(task),409);
   if (ratings.includes(task)) {
     guard(Number.isInteger(stars)&&stars>=1&&stars<=5,400);
@@ -59,10 +60,10 @@ function move(state,route,kind,event) {
     state.stage='overdue';break;
   case 'claim':
     // Evidence of a fee due and a missing credit, never a fictitious paid receipt.
-    state.claim={invoice:'FEE-'+route.toUpperCase(),amount:state.amount,statement:'noCredit'};
+    state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='open';state.stage='claim';break;
   case 'challenge':
-    state.challenge=fixture(route,kind,task);
+    state.challenge=fixture(route,kind,task,home);
     state.dispute='review';state.stage='review';break;
   case 'review':
     guard(state.claim&&state.challenge&&state.challenge.recipient!=='Saman'&&state.challenge.amount!==state.amount,409);
@@ -74,14 +75,14 @@ function move(state,route,kind,event) {
     state.dispute='upheld';state.paused=true;state.stage='unpaid';break;
   case 'transfer':
   case 'deposit':
-    state.proof=fixture(route,kind,task);
+    state.proof=fixture(route,kind,task,home);
     state.stage='checking';break;
   case 'missing':
     // Trace the original transfer instead of asking the owner to pay twice.
-    state.claim={invoice:'FEE-'+route.toUpperCase(),amount:state.amount,statement:'noCredit'};
+    state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='tracing';state.stage='correction';break;
   case 'credit': {
-    const sample=fixture(route,kind,state.proof.method);
+    const sample=fixture(route,kind,state.proof.method,home);
     const bank={...sample,posted:true};
     const receipt={...sample,number:'RC-'+sample.ref};
     guard(matchesCredit(state.amount,state.proof,bank,receipt),409);
@@ -97,7 +98,7 @@ function reconstruct(track,route,kind,amount) {
   const events=track.fees?.[route]?.[kind]||[];
   guard(Array.isArray(events)&&events.length<=18,409);
   const state={stage:'due',amount,paused:false,rated:{},dispute:null};
-  for (const event of events) {move(state,route,kind,event);}
+  for (const event of events) {move(state,route,kind,event,track.home);}
   return {state,events};
 }
 
@@ -139,11 +140,11 @@ export function advanceFee(track,route,body,role,amount) {
     guard(actionsFor(state,role).includes(task));
     entry={actor:role,task,stars};
   }
-  move(state,route,kind,entry);
+  move(state,route,kind,entry,track.home);
   const updated=[...events,entry];
   if (!demo&&['review','appeal'].includes(state.stage)) {
     const review={actor:'reviewer',task:state.stage==='review'?'review':'decision',stars:null};
-    move(state,route,kind,review);
+    move(state,route,kind,review,track.home);
     updated.push(review);
   }
   guard(updated.length<=18,409);

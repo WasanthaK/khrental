@@ -30,7 +30,7 @@ const guidance={
 };
 
 function Slip({item,t}) {
-  return <p>{t(item.method==='transfer'?'Transfer|මුදල් මාරුව':'Bank deposit|බැංකු තැන්පතුව')} · Rs. {item.amount.toLocaleString('en-US')} → {item.recipient} · {item.date} · {item.ref}</p>;
+  return <p>{t(item.method==='transfer'?'Transfer|මුදල් මාරුව':'Bank deposit|බැංකු තැන්පතුව')} · {t('Rs. |රු. ')}{item.amount.toLocaleString('en-US')} → {item.recipient==='Saman'?t('{broker}'):item.recipient==='Maya'?t('{owner}'):item.recipient} · {item.date} · {item.ref}</p>;
 }
 
 export default function PrivateCommission({t,view,kind,example,chooseCase,busy,send}) {
@@ -39,7 +39,7 @@ export default function PrivateCommission({t,view,kind,example,chooseCase,busy,s
   const {actor,stage,tasks,history}=view;
   const rating=tasks.some(task=>task==='rateBroker'||task==='rateOwner');
   return <section className="lk-commission" aria-labelledby="fee-title" data-role={actor} data-fee-stage={stage}>
-    <h3 id="fee-title">{t('Broker fee|තැරැව්කරුගේ ගාස්තුව')} · Rs. {view.amount.toLocaleString('en-US')}</h3>
+    <h3 id="fee-title">{t('Broker fee|තැරැව්කරුගේ ගාස්තුව')} · {t('Rs. |රු. ')}{view.amount.toLocaleString('en-US')}</h3>
     {example&&<label>{t('Payment example|ගෙවීමේ උදාහරණය')}
       <select disabled={busy} value={kind} onChange={e=>chooseCase(e.target.value)}>
         <option value="paid">{t('Paid on time|නියමිත වේලාවට ගෙවීම')}</option>

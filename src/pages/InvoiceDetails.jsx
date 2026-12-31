@@ -1,3 +1,4 @@
+import {InvoiceAmounts,InvoiceReceipts} from '../components/invoices/InvoiceAmounts.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -323,9 +324,7 @@ const InvoiceDetails = () => {
       {notice && <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded" role="status">{notice}</div>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Invoice total</div><div className="text-lg font-semibold">{formatInvoiceTotal(invoice)}</div></div>
-        <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Outstanding</div><div className="text-lg font-semibold">{formatCurrency(outstandingBalance)}</div></div>
-        <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Billing period</div><div className="text-lg font-semibold">{invoice.billingperiod || 'N/A'}</div></div>
+        <InvoiceAmounts total={formatInvoiceTotal(invoice)} outstanding={formatCurrency(outstandingBalance)} period={invoice.billingperiod}/>
         <div className="rounded-lg border bg-white p-4"><div className="text-xs text-gray-500">Status</div><span className={`mt-1 inline-block rounded-full px-2 py-1 text-sm font-medium ${getStatusBadgeColor(invoice.status)}`}>{String(invoice.status || '').replaceAll('_', ' ')}</span></div>
       </div>
 
@@ -472,21 +471,7 @@ const InvoiceDetails = () => {
         ) : <p className="text-sm text-gray-500">No payment attempts recorded.</p>}
       </section>
 
-      <section className="rounded-lg border bg-white p-5">
-        <h2 className="text-lg font-semibold mb-4">Receipts</h2>
-        {receipts.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {receipts.map((receipt) => (
-              <div key={receipt.id} className="rounded-md border border-green-200 bg-green-50 p-3 text-sm">
-                <div className="font-medium">Receipt {receipt.receipt_number}</div>
-                <div>{formatCurrency(receipt.amount)} · {formatDate(receipt.issued_at)}</div>
-                {receipt.paymentmethod && <div className="mt-1 text-gray-600">Method: {receipt.paymentmethod}</div>}
-                {receipt.transactionreference && <div className="mt-1 text-gray-600">Reference: {receipt.transactionreference}</div>}
-              </div>
-            ))}
-          </div>
-        ) : <p className="text-sm text-gray-500">No verified receipts yet.</p>}
-      </section>
+      <InvoiceReceipts receipts={receipts} formatCurrency={formatCurrency} formatDate={formatDate}/>
 
       {showPaymentVerification && pendingPayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
