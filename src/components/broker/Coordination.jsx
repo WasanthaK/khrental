@@ -1,3 +1,4 @@
+import BrokerChoice from './BrokerChoice.jsx';
 import FirstRent from './FirstRent.jsx';
 import PrivateBrokerTest from './PrivateBrokerTest.jsx';
 import MediaKit,{kitsEnabled} from './MediaKit.jsx';
@@ -47,7 +48,6 @@ function Action({action,view,busy,close,send}) {
   };
   return <form className="lk-form" onSubmit={submit}>
     <h4>{actionTitle(action,view)}</h4>
-    {action==='allowBroker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
     {appoint&&<>
       <label>{t('District|දිස්ත්‍රික්කය')}
         <select value={district} onChange={e=>filter(e.target.value)}>
@@ -166,9 +166,6 @@ export function Coordination({id,call,renterName}) {
       </div>
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
-      {view.phase==='brokerConsent'&&view.role==='renter'&&<p data-broker-choice>
-        <strong>{view.broker}</strong> · {t('The owner proposes this broker to coordinate your viewing and next steps through signing. You can stay with the owner instead.|බැලීමේ සිට අත්සන් කිරීම දක්වා කටයුතු සඳහා හිමිකරු මෙම තැරැව්කරු යෝජනා කරයි. ඔබට හිමිකරු සමඟම ඉදිරියට යා හැකියි.')}
-      </p>}
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
       {view.question&&<p>{t('Owner requested a progress update.|හිමිකරු ප්‍රගතිය විමසුවා.')}</p>}
       {view.replyBy&&<p className={view.late?'lk-warning':''}>{view.late?
@@ -189,7 +186,9 @@ export function Coordination({id,call,renterName}) {
       </div>}
       {warning&&<p role="alert">{warning}</p>}
       {action&&!current&&<p role="status">{t('The task changed. Review it before continuing.|වැඩය වෙනස් වී ඇත. නැවත බලන්න.')}</p>}
-      {current?<Action action={current} busy={busy} view={view} close={()=>select(null)} send={send}/>:
+      {view.phase==='brokerConsent'&&view.role==='renter'?
+        <BrokerChoice key={view.revision} broker={view.broker} t={t} busy={busy} choices={view.actions}
+          send={send} refresh={()=>{warn('');refresh();}}/>:current?<Action action={current} busy={busy} view={view} close={()=>select(null)} send={send}/>:
         <div className="lk-buttons">{view.actions.filter(k=>k!=='viewing').map(key=>
           <button type="button" key={key} data-task={key} className={key===primary?'lk-primary':'lk-secondary'}
             disabled={busy} onClick={()=>select({key,revision:view.revision})}>{actionTitle(key,view)}</button>)}

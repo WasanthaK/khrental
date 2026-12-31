@@ -123,30 +123,72 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   await desk('other',{...act('simple',view.version),run:'run2'},404);
   await desk('maya',{...act('simple',view.version),run:'run2'},404);
   await desk('saman',{...act('simple',view.version-1),run:'run2'},409);
+  // Keep snapshots in memory. Never log the rows or leave the disposable database.
+  const unrelated=async()=>{
+    const rows={};
+    for(const table of ['lk_broker_placements','public_listing_preferences','property_enquiries',
+      'lk_broker_reviews','agreements','invoices','payments','payment_receipts']){
+      rows[table]=(await q('SELECT * FROM dbo.'+table)).map(row=>JSON.stringify(row)).sort();
+    }
+    return JSON.stringify(rows);
+  };
+  const snapshot=await unrelated();
+  const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
   for (const route of ['simple','notary']) {
-    for (const run of ['run2','run3']) {
-      const required=run==='run3';
+    let prior;
+    for (const run of ['run2','run3','home1','home2']) {
+      const home=run.startsWith('home');
+      const required=run==='run3'||run==='home1';
+      if(run==='home1'){prior=(await desk('maya')).privateTest.routes[route];}
       for(let i=0;view.routes[route][run].next&&i<40;i++) {
         const {actor,action}=view.routes[route][run].next;
         const who=people[actor];
         const command={...act(route,view.version),run};
+        if(home&&forms[action]){
+          await desk(who,command,400);
+          Object.assign(command,{mode:'home',step:forms[action],confirmed:true});
+          await desk(who,{...command,confirmed:false},400);
+          await desk(who==='maya'?'saman':'maya',command,404);
+        }
         if(action==='issue') {command.firstRentBeforeKeys=required;}
         if(action==='shareDraft'||action==='approveDraft') {
           const {draft}=(await desk(who)).privateTest.routes[route][run];
           Object.assign(command,{mode:'review',choice:'approve',read:true,draftId:draft.id});
         }
         view=(await desk(who,command)).privateTest;
+        if(home&&action==='acceptOffer'){assert.equal(view.routes[route][run].advertOpen,false);}
       }
       const result=view.routes[route][run];
       assert.equal(result.next,null);
       assert.deepEqual(result.confirmed,['renter','owner']);
       assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
       assert.equal(result.copyAccepted,route==='notary');
+      if(home){
+        const {account}=result;
+        assert.equal(account.outstanding,required?0:48000);
+        assert.equal(account.credited,required?48000:0);
+        assert.equal(account.receipts.length,Number(required));
+        const change=step=>({...act(route,view.version,'replacement'),run,step});
+        const proposal=change('replace');
+        view=(await desk('maya',proposal)).privateTest;
+        await desk('maya',proposal,409);
+        const decision=change(required?'keepOwner':'allowBroker');
+        await desk('saman',decision,409);
+        view=(await desk('ravi',decision)).privateTest;
+        assert.equal(view.routes[route][run].replacement.decision,decision.step);
+        assert.deepEqual(view.routes[route][run].account,account);
+        assert.equal((await desk('saman')).privateTest.routes[route][run].account,undefined);
+        const reread=(await desk('maya')).privateTest.routes[route];
+        assert.deepEqual(reread[run].account,account);
+        for(const old of ['run2','run3']){assert.deepEqual(reread[old],prior[old]);}
+      }
     }
     const reread=(await desk('maya')).privateTest.routes[route];
     assert.deepEqual(reread.group,original[route].group);
     assert.deepEqual(reread.example,original[route].example);
   }
+  assert.ok(await unrelated()===snapshot,'Practice must not modify ordinary rental or billing data');
+  console.log('PRIVATE_HOME_SQL=PASS appointment consent link_retirement replacement both_balances unchanged_ordinary_tables');
   console.log('PRIVATE_REPEATS_SQL=PASS both_routes both_rent_rules separate_sessions preserved_history');
   console.log('PRIVATE_FEE_SQL=PASS receipt_match two_way_blind_rating same_session_replay_denied appeal settlement private_only');
   const id=users.saman.id;

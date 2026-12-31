@@ -1,3 +1,4 @@
+import {HomeStep,PrivateAccount,homePrompts} from './PrivateHome.jsx';
 import FirstRent from './FirstRent.jsx';
 import PrivateCommission from './PrivateCommission.jsx';
 import PrivateDraft,{reviewPrompt} from './PrivateDraft.jsx';
@@ -92,7 +93,10 @@ function wording(t) {
     return milestones[event.action]?t(milestones[event.action]):task(event.action);
   }
 
-  function practiceButton(action,flow) {
+  function practiceButton(action,flow,home) {
+    if(home&&['bookVisit','inviteApplicant','apply','recommend','counter','relay','removeAdverts'].includes(action)){
+      return task(action);
+    }
     if (action==='returnCopy') {
       return t(flow.history.at(-1)?.action==='missingPage'?'Resubmit complete sample copy|සම්පූර්ණ ආදර්ශ පිටපත නැවත යවන්න':'Submit sample copy|ආදර්ශ පිටපත යවන්න');
     }
@@ -129,10 +133,11 @@ export default function PrivateBrokerTest({test,busy,load}) {
   },[busy,test.version]);
   // A fragment selects the view, never the signed-in person or their permissions.
   const [anchor,open]=useState(()=>window.location.hash);
-  const selected=/^#practice-(group|run2|run3|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
+  const selected=/^#practice-(group|run2|run3|home1|home2|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
   const route=selected?.[2]||'simple',example=selected?.[1]==='example';
   const run=selected?.[1]||'group';
-  const repeat=run==='run2'||run==='run3';
+  const home=run==='home1'||run==='home2';
+  const repeat=home||run==='run2'||run==='run3';
   const scope=repeat?{run}:{};
   const kind=example?(selected?.[3]==='unpaid'?'unpaid':'paid'):'group';
   const navigate=(target,toRoute,panel='journey')=>{
@@ -142,7 +147,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
     const follow=()=>{
       const hash=window.location.hash;
       open(hash);
-      if (/^#practice-(group|run2|run3|example)-(simple|notary)$/.test(hash)) {load();}
+      if (/^#practice-(group|run2|run3|home1|home2|example)-(simple|notary)$/.test(hash)) {load();}
     };
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
@@ -151,6 +156,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const reading=anchor===link;
   const flow=test.routes?.[route][run];
   const next=flow?.next;
+  const homeForm=home&&['invite','acceptWork','approveAdvert','enquire'].includes(next?.action);
   const t=label=>choose(label,si,next?.actor);
   const {money,completed,stepMessage,practiceButton}=wording(t);
   const signingPlan=at=>[
@@ -170,7 +176,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
   const mine=next?.actor===test.role;
   const reviewing=next?.action==='shareDraft'||next?.action==='approveDraft';
   const send=(mode,details={})=>{
-    if(mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign','returnCopy',
+    if(mode==='home'||mode==='review'||(mode==='act'&&['prepareDraft','scheduleSigning','sign','returnCopy',
       'provideSlips','checkDeposit','checkRent','giveKeys','confirmKeys'].includes(next?.action))) {submitted.current=true;}
     load({action:'privateTest',mode,version:test.version,route,...scope,...details,
       ...(choosing&&mode==='act'?{firstRentBeforeKeys:selectedRent}:{})});
@@ -203,6 +209,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <option value="group">{t('Original|මුල් වාරය')}</option>
             <option value="run2">{t('Run 2|2 වන වාරය')}</option>
             <option value="run3">{t('Run 3|3 වන වාරය')}</option>
+            {test.routes[route].home1&&<option value="home1">{t('Private home A|පෞද්ගලික නිවස A')}</option>}
+            {test.routes[route].home2&&<option value="home2">{t('Private home B|පෞද්ගලික නිවස B')}</option>}
           </select>
         </label>}
         <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')}{!comparing&&<> · {t('Monthly rent|මාසික කුලිය')} {money(flow.rent)}</>}</p>
@@ -219,7 +227,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
           {next?<>
             <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|ඊළඟ වාරය ·')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
             {missingRent?<p className="lk-warning">{t('Refresh progress to see {renter}’s requested rent.|{renter} ඉල්ලූ කුලිය බැලීමට ප්‍රගතිය නැවත බලන්න.')}</p>:<>
-              <p className="lk-next">{(!example&&reviewPrompt(flow,waiting,t))||stepMessage(flow,waiting,revising,route)}</p>
+              <p className="lk-next">{(home&&homePrompts[next.action]&&t(homePrompts[next.action]))||(!example&&reviewPrompt(flow,waiting,t))||stepMessage(flow,waiting,revising,route)}</p>
               {flow.signingAt&&<p data-signing-plan>{signingPlan(flow.signingAt)}</p>}
               {mine&&!example&&test.role==='owner'&&next.action==='confirmKeys'&&<p className="lk-warning">
                 {Number.isSafeInteger(flow.closingFee)?<>
@@ -242,6 +250,10 @@ export default function PrivateBrokerTest({test,busy,load}) {
             {flow.copyAccepted&&<p>{t('The corrected paper copy was accepted.|නිවැරදි කළ කඩදාසි පිටපත පිළිගත්තා.')}</p>}
           </>}
         </div>
+        {homeForm&&mine&&(next.action!=='enquire'||reading)&&
+          <HomeStep key={stepId+si} action={next.action} {...{t,si,busy,send}}/>}
+        {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}
+          replacement={flow.replacement} {...{t,si,busy,send}}/>}
         {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
           flow={flow} mine={mine} busy={busy} t={t} send={data=>send('review',data)}/>}
         {commission&&<PrivateCommission t={t} key={run+route+kind} view={commission} kind={kind} example={example} busy={busy}
@@ -251,8 +263,9 @@ export default function PrivateBrokerTest({test,busy,load}) {
           onChange={choosing?value=>selectRent({stepId,value}):undefined}/>
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with {renter}’s enquiry|{renter}ගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
-          {!example&&mine&&!reviewing&&!missingRent&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{next.action==='prepareDraft'?
-            t(flow.change?'Prepare the revised draft for {owner}|සංශෝධිත කෙටුම්පත {owner}ට සකසන්න':actions.prepareDraft):practiceButton(next.action,flow)}</button>}
+          {!example&&mine&&!homeForm&&!reviewing&&!missingRent&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{home&&next.action==='publish'?
+            t('Share with test group|පරීක්ෂණ කණ්ඩායමට පෙන්වන්න'):next.action==='prepareDraft'?
+            t(flow.change?'Prepare the revised draft for {owner}|සංශෝධිත කෙටුම්පත {owner}ට සකසන්න':actions.prepareDraft):practiceButton(next.action,flow,home)}</button>}
           {example&&next&&(next.action!=='enquire'||reading)&&<>
             <button className="lk-primary" disabled={busy} onClick={()=>send('step')}>{t('Play one step|එක් පියවරක් බලන්න')}</button>
             <button disabled={busy} onClick={()=>send('finish')}>{t('Run all remaining example steps|ඉතිරි ආදර්ශ පියවර සියල්ල බලන්න')}</button>

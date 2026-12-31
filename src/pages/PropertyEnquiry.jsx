@@ -1,3 +1,4 @@
+import EnquiryConsent from '../components/properties/EnquiryConsent.jsx';
 import SeekerLayout from '../components/layouts/SeekerLayout';
 import PropertyOffer from '../components/properties/PropertyOffer';
 import PropertyApplication from '../components/properties/PropertyApplication';
@@ -161,13 +162,8 @@ const PropertyEnquiry=()=>{
             <p id="enquiry-message-limit" className="enquiry-hint">{message.length.toLocaleString()} / 2,000 {si?'අක්ෂර · ගෙවීම් විස්තර හෝ පෞද්ගලික ලේඛන ඇතුළත් නොකරන්න.':'characters · Keep payment details and personal documents out of your message.'}</p>
             {verifying&&(recipient?.error?<button type="button" onClick={()=>recheck(n=>n+1)}>{si?'ලබන්නා නැවත පරීක්ෂා කරන්න':'Retry checking who will receive this'}</button>:
               <p role="status">{si?'ලබන්නා පරීක්ෂා කරමින්…':'Checking who will receive this…'}</p>)}
-            {!verifying&&<label className="enquiry-consent"><input type="checkbox" required checked={consent} disabled={state.busy}
-              aria-describedby="enquiry-consent-help"
-              onChange={e=>{setConsent(e.target.checked);requestId.current=crypto.randomUUID();}} />
-              <span>{broker?(si?'මගේ නම, තහවුරු කළ ඊමේල් ලිපිනය සහ පණිවිඩය හිමිකරුට ලබා දීමටත්, '+broker.name+' තැරැව්කරුට නිවස බැලීමේ සිට ගිවිසුම අත්සන් කරන තෙක් කටයුතු සම්බන්ධීකරණය කිරීමටත් මම එකඟ වෙමි.':
-                'I agree to share my name, verified email and message with the owner and let '+broker.name+' coordinate my viewing and next steps through signing.'):
-                (si?'පිළිතුරක් ලබා ගැනීමට මගේ නම, තහවුරු කළ ඊමේල් ලිපිනය සහ පණිවිඩය හිමිකරුට ලබා දීමට එකඟ වෙමි.':'I agree to share my name, verified email and this message with the property owner so they can reply.')}</span>
-            </label>}
+            {!verifying&&<EnquiryConsent broker={broker} si={si} consent={consent} busy={state.busy}
+              helpId="enquiry-consent-help" onChange={value=>{setConsent(value);requestId.current=crypto.randomUUID();}}/>}
             <p id="enquiry-consent-help" className="enquiry-hint">
               {si?'මගේ විමසීම් වෙතින් විමසීම ඉවත් කළ හැකියි. දුන් අවසරය ඕනෑම විටක ඉවත් කිරීමට ඊමේල් කරන්න.':'You can withdraw an open enquiry in My enquiries. To withdraw consent at any time, contact'}{' '}
               <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a>. {si?'හිමිකරු දැනටමත් පණිවිඩය කියවා තිබිය හැකියි.':'The owner may already have read your message.'}

@@ -1,3 +1,4 @@
+import {homeRuns,validateHomeStep,decideReplacement,privateAccount} from './privateHome.js';
 import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
 import {newLetting,runLetting} from './brokerJourney.js';
 import {draftTerms,nextTerm,privateDraft} from './privateDraft.js';
@@ -7,7 +8,7 @@ import {exact,guard} from './coordination.js';
 const day=86400000;
 const start=Date.UTC(2027,0,1);
 const routes=['simple','notary'];
-function scenario(route,withLink,{earlier=0,changes=[]}={},rules=[]) {
+function scenario(route,withLink,{earlier=0,changes=[]}={},rules=[],home=false) {
   // Previous practice runs and the automated example used both receipts.
   const offer=index=>['owner','issue',{until:start+7*day,firstRentBeforeKeys:rules[index]??true}];
   const reviews=[];
@@ -28,7 +29,7 @@ function scenario(route,withLink,{earlier=0,changes=[]}={},rules=[]) {
   return [
     ['owner','invite',{fee:50000,endAt:start+30*day,agree:true}],
     ['broker','acceptWork',{agree:true}],['broker','prepareAdvert',{rent:50000,channel:'both'}],
-    ['broker','publish'],...(withLink?[['renter','enquire']]:[]),
+    ...(home?[['owner','approveAdvert']]:[]),['broker','publish'],...(withLink?[['renter','enquire']]:[]),
     ['broker','bookVisit',{at:start+day}],['broker','inviteApplicant',{consent:true}],
     ['renter','apply',{consent:true}],['broker','recommend'],offer(0),
     ['renter','counter',{rent:48000}],['broker','relay'],offer(1),
@@ -47,10 +48,10 @@ const examples=(progress,route)=>progress.linkExamples?.[route]===undefined?prog
 function replay(route,track,example,role) {
   const count=track[route];
   const withLink=count===0||track.adverts?.[route]===true;
-  const original=scenario(route,withLink);
+  const original=scenario(route,withLink,{},[],track.home);
   const past=count-original.findIndex(([,action])=>action==='shareDraft');
   const review=track.reviews?.[route]??{earlier:!example&&past>0&&past<=3?past:0,changes:[]};
-  const steps=scenario(route,withLink,review,track.rules?.[route]);
+  const steps=scenario(route,withLink,review,track.rules?.[route],track.home);
   guard(Number.isInteger(count)&&count>=0&&count<=steps.length,409);
   let state=newLetting(start);
   const history=[];
@@ -67,7 +68,7 @@ function replay(route,track,example,role) {
       state=runLetting(state,actor,{action,revision:state.revision,data},now).state;
     }
     // The sample appointment includes the original price and advert permission.
-    if (action==='prepareAdvert') {
+    if (action==='prepareAdvert'&&!track.home) {
       guard(state.rent===50000&&state.phase==='permission',409);
       state=runLetting(state,'owner',{action:'approveAdvert',revision:state.revision,data:{}},now).state;
     }
@@ -99,7 +100,7 @@ function replay(route,track,example,role) {
   const latest=draftTerms(review.changes).change;
   const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
   const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
-  return {firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  return {...(done&&track.home?privateAccount(track,route,state,role):{}),firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
     ...(action==='scheduleSigning'?{signingAt:steps[count][2].at}:action==='sign'?{signingAt:state.signingAt}:{}),
     ...(role==='owner'&&!example&&action==='confirmKeys'&&actor==='owner'?{closingFee:state.fee}:{}),
     requestedRent:state.requested??null,
@@ -107,16 +108,19 @@ function replay(route,track,example,role) {
     receipts:state.receipts,confirmed:state.confirmed,commissionDue:role==='renter'?undefined:done&&(!commissions||Object.values(commissions).some(view=>!view.receipt))};
 }
 
-// Two independent replays per completed agreement. They share the group's
+// Independent replays per completed agreement. They share the group's
 // roster, expiry and optimistic version, never its decisions or receipts.
-const repeats=['run2','run3'];
+const repeats=['run2','run3',...homeRuns];
+function sample(progress,run) {
+  return progress.runs?.[run]??{...emptyPractice(),...(homeRuns.includes(run)?{home:run}:{})};
+}
 export function practiceView(progress,role) {
   return Object.fromEntries(routes.map(route=>{
     const group=replay(route,progress,false,role);
     const views={group,example:replay(route,examples(progress,route),true,role)};
     if (!group.next) {
       for (const run of repeats) {
-        views[run]=replay(route,progress.runs?.[run]??emptyPractice(),false,role);
+        views[run]=replay(route,sample(progress,run),false,role);
       }
     }
     return [route,views];
@@ -127,10 +131,29 @@ export function advancePractice(progress,body,role,version) {
   if (!Object.hasOwn(body??{},'run')) {return advanceTrack(progress,body,role,version);}
   const {run,...command}=body;
   guard(repeats.includes(run)&&routes.includes(command.route),400);
-  guard(['act','review'].includes(command.mode)||(command.mode==='fee'&&command.kind==='group'),400);
+  guard(['act','review'].includes(command.mode)||(command.mode==='fee'&&command.kind==='group')||
+    (homeRuns.includes(run)&&['home','replacement'].includes(command.mode)),400);
   guard(!replay(command.route,progress,false,role).next,409);
-  const track=progress.runs?.[run]??emptyPractice();
-  advanceTrack(track,command,role,version);
+  const track=sample(progress,run);
+  if(homeRuns.includes(run)) {
+    guard(command.action==='privateTest'&&track.home===run,400);
+    guard(command.version===version,409);
+    const {next}=replay(command.route,track,false,role);
+    if(command.mode==='replacement') {
+      guard(!next,409);
+      decideReplacement(track,command,role);
+      return;
+    }
+    guard(next||command.mode==='fee',409);
+    if(next){validateHomeStep(command,next);}
+  }
+  if(command.mode==='home') {
+    const {action,route}=command;
+    const act={action,route,version,mode:'act'};
+    advanceTrack(track,act,role,version);
+    // Accepting and submitting the proposed advert is one broker form.
+    if(command.step==='acceptHome'){advanceTrack(track,act,role,version);}
+  } else {advanceTrack(track,command,role,version);}
   progress.runs??={};
   progress.runs[run]=track;
 }
@@ -153,11 +176,11 @@ function advanceTrack(progress,body,role,version) {
   guard(body.version===version,409);
   const example=mode!=='act'&&!deciding;
   const track=example?examples(progress,route):progress;
-  const {next,total,legacy,draft,review}=replay(route,track,example);
+  const {next,total,legacy,draft,review,history}=replay(route,track,example);
   if (choosing) {
     guard(mode==='act'&&next?.action==='issue'&&role==='owner'&&typeof body.firstRentBeforeKeys==='boolean',400);
     track.rules??={};track.rules[route]??=[];
-    const index=track[route]===scenario(route,!legacy).findIndex(([,action])=>action==='issue')?0:1;
+    const index=history.filter(event=>event.action==='issue').length;
     track.rules[route][index]=body.firstRentBeforeKeys;
   }
   if (mode==='withLink') {
@@ -197,6 +220,6 @@ function advanceTrack(progress,body,role,version) {
   }
   track[route]=mode==='finish'?total:track[route]+1;
   // Only the fictional paper-copy reviewer is automated in the three-person track.
-  if (!example&&scenario(route,!legacy,track.reviews?.[route],track.rules?.[route])[track[route]]?.[0]==='reviewer') {track[route]++;}
+  if (!example&&scenario(route,!legacy,track.reviews?.[route],track.rules?.[route],track.home)[track[route]]?.[0]==='reviewer') {track[route]++;}
   replay(route,track,example);
 }

@@ -1,0 +1,222 @@
+// Render the application components offline. Every command goes through the
+// same private state engine in Node, with a separate browser context per role.
+import assert from 'node:assert/strict';
+import {build} from 'vite';
+import puppeteer from 'puppeteer';
+import {advancePractice,emptyPractice,practiceView} from '../src/api/enquiries/privateJourney.js';
+
+const entry=process.cwd()+'/private-home-test.jsx';
+const source=`
+  import {createRoot} from 'react-dom/client';
+  import Private from './src/components/broker/PrivateBrokerTest.jsx';
+  import './src/index.css';
+  import './src/components/broker/letting.css';
+  import './src/components/broker/media.css';
+  const root=createRoot(document.getElementById("root"));
+  window.showTest=v=>root.render(<div data-version={v.version}>
+    <Private test={v} busy={false} load={d=>{if(d) window.command=d}}/>
+  </div>);
+`;
+const bundle=await build({configFile:false,publicDir:false,envFile:false,logLevel:'error',
+  esbuild:{jsx:'automatic'},plugins:[{name:'private-home',resolveId:id=>id===entry?id:null,load:id=>id===entry?source:null}],
+  build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
+const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+const issues=[];
+async function verify(route,required,lang) {
+ const si=lang==='si'
+ const names={owner:si?'මායා':'Maya',broker:si?'සමන්':'Saman',renter:si?'රවි':'Ravi'}
+ const p=emptyPractice()
+ const run=required?'home1':'home2'
+ for(let i=1;i<40;i++) {
+   const next=practiceView(p,'owner')[route].group.next
+   if(!next) {break}
+   const b={action:'privateTest',mode:'act',version:i,route}
+   if(['shareDraft','approveDraft'].includes(next.action)){Object.assign(b,{mode:'review',choice:'approve',read:true,draftId:practiceView(p,next.actor)[route].group.draft.id})}
+   if(next.action==='issue'){b.firstRentBeforeKeys=true}
+   advancePractice(p,b,next.actor,i)
+ }
+ const before=practiceView(p,'owner')[route].group
+ assert.equal(before.next,null)
+ const people=['owner','broker','renter']
+ const contexts=await Promise.all(people.map(()=>browser.createBrowserContext()))
+ const pages=await Promise.all(contexts.map(c=>c.newPage()))
+ const byRole=Object.fromEntries(people.map((k,i)=>[k,pages[i]]))
+ let page=byRole.owner
+ for(const page of pages){
+   page.setDefaultTimeout(5500);
+   await page.setViewport({width:si?360:1180,height:844});
+   page.on('pageerror',e=>issues.push(e.message));
+   await page.setRequestInterception(true);
+   page.on('request',req=>{
+     if(req.isNavigationRequest()&&req.url().startsWith('http://127.0.0.1/')){
+       return req.respond({contentType:'text/html',body:'<!doctype html><html lang="'+lang+'"><body><main id="root"></main></body></html>'});
+     }
+     if(['xhr','fetch','document'].includes(req.resourceType())){issues.push('Unexpected network request');}
+     return req.abort();
+   });
+   await page.goto('http://127.0.0.1/#practice-'+run+'-'+route+'-journey');
+   for(const f of bundle.output){
+     if(f.fileName.endsWith('.css')){await page.addStyleTag({content:f.source});}
+     if(f.type==='chunk'){await page.addScriptTag({content:f.code});}
+   }
+ }
+ const label=route+' '+lang+' '+(required?'require':'defer')
+ const root='[data-private-practice] '
+ const checkbox='input[name="firstRentBeforeKeys"]'
+ const text=sel=>page.$eval(root+sel,e=>e.innerText)
+ const steps=[]
+ let requests=0
+ try {
+ for(let version=1;version<45;version++){
+   const next=practiceView(p,'owner')[route][run].next
+   const role=next?.actor||'owner'
+   page=byRole[role]
+   await Promise.all(people.filter(who=>who!==role).map(async who=>{
+     const other=byRole[who]
+     const routes=practiceView(p,who)
+     await other.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version,expiresAt:'2027-01-03T01:00:00Z',routes})
+     await other.waitForSelector('[data-version="'+version+'"] '+root.trim())
+     if(next) {
+       const status=await other.$eval(root+'[role="status"]',el=>el.innerText)
+       assert.ok(status.includes(names[role])&&status.includes(si?'ඊළඟ වාරය':'Waiting for'),status)
+       assert.doesNotMatch(status, /undefined|\{(broker|owner|renter|actor)\}/)
+       assert.equal(await other.$(root+'button.lk-primary'),null)
+       assert.equal(await other.$(root+checkbox),null)
+     }
+     if(who==='renter'){assert.equal(await other.$('[data-fee-stage]'),null)}
+     if(who==='broker'||(who==='renter'&&next?.action==='shareDraft')){assert.equal(await other.$('article.lk-contract'),null)}
+   }))
+   const routes=practiceView(p,role)
+   const flow=routes[route][run]
+   const action=next?.action
+   await page.evaluate(v=>{window.command=null;window.showTest(v)},{role,version,expiresAt:'2027-01-03T01:00:00Z',routes})
+   await page.waitForSelector('[data-version="'+version+'"] '+root.trim())
+   const status=await text('[role="status"]')
+   assert.doesNotMatch(status,/\{(actor|renter|broker|owner)\}|undefined/)
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),action+' overflow');
+   if(!next) {
+     assert.equal(await byRole.broker.$('[data-private-account]'),null);
+     for(const who of ['owner','renter']){
+       const account=await byRole[who].$eval('[data-private-account]',el=>el.innerText);
+       assert.ok(account.includes('48,000')&&account.includes('2027-02'),account);
+       assert.equal(await byRole[who].$eval('[data-private-credit] strong',el=>el.innerText.replace(/[^0-9]/g,'')),required?'48000':'0');
+       assert.equal(account.includes('TEST-'+run.toUpperCase()+'-'+route.toUpperCase()),required);
+     }
+     assert.deepEqual(flow.receipts,required?['checkDeposit','checkRent']:['checkDeposit'])
+     assert.equal(flow.copyAccepted,route==='notary')
+     assert.deepEqual(flow.signed,['owner','renter'])
+     assert.deepEqual(flow.confirmed,['renter','owner'])
+     assert.equal(flow.commissionDue,true)
+     assert.equal(steps.filter(x=>x==='checkRent').length,Number(required))
+     assert.equal(steps.at(-3),'giveKeys')
+     assert.equal(steps.at(-4),required?'checkRent':'checkDeposit')
+     assert.equal(requests,2);assert.deepEqual(practiceView(p,'owner')[route].group,before)
+     assert.ok(status.includes(si?'දෙදෙනාම යතුරු භාරදීම තහවුරු කළා':'Both confirmed key handover'))
+     assert.equal(status.includes('48,000'),required)
+     let tick=version
+     for(const [who,task] of [['owner','transfer'],['broker','credit'],['broker','rateOwner'],['owner','rateBroker']]){
+       page=byRole[who]
+       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)})
+       await page.waitForSelector('[data-version="'+tick+'"] [data-fee-stage]')
+       if(task.startsWith('rate')){await page.select('[data-fee-stage] select','5')}
+       await page.click('[data-fee-stage] button.lk-primary')
+       const command=await page.evaluate(()=>window.command)
+       assert.equal(command.run,run)
+       assert.equal(command.task,task)
+       advancePractice(p,command,who,tick)
+       assert.equal(practiceView(p,'renter')[route][run].commissions,undefined)
+     }
+     assert.deepEqual(practiceView(p,'owner')[route][run].commissions.group.scores,{broker:5,owner:5})
+     assert.deepEqual(practiceView(p,'owner')[route].group,before)
+     for(const who of ['owner','renter']){
+       page=byRole[who];
+       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)});
+       await page.waitForSelector('[data-version="'+tick+'"] [data-private-replacement]');
+       const panel='[data-private-replacement] ';
+       await page.click(panel+'summary');
+       const step=who==='owner'?'replace':required?'keepOwner':'allowBroker';
+       if(who==='renter'){
+         assert.ok((await text(panel+'[data-broker-choice]')).includes(si?'අනු':'Anu'));
+         await page.click(panel+'[data-task="'+step+'"]');
+         assert.equal(await page.evaluate(()=>window.command),null);
+       }
+       await page.waitForSelector(panel+'.lk-primary');
+       await page.click(panel+'.lk-primary');
+       const command=await page.evaluate(()=>window.command);
+       assert.equal(command.step,step);
+       advancePractice(p,command,who,tick);
+       assert.deepEqual(practiceView(p,who)[route][run].account,flow.account);
+     }
+     console.log('WAITING ROLES, DRAFT VISIBILITY, RECEIPTS, FEES, RATINGS PASS',label,steps.length,'actions',flow.receipts.join('+'),'summary',status.includes('48,000')===required?'OK':'MISMATCH')
+     return
+   }
+   assert.ok(status.includes(names[role]),status)
+   assert.ok(status.includes(si?'ඔබේ වාරය':'Your turn'),status)
+   if(action==='invite'){
+     assert.equal(await page.$('[data-appoint] + a'),null);
+     assert.equal(await page.$eval('[data-appoint]',e=>e.checkValidity()),false);
+     await page.select('[name=agent]','sample-broker');
+     await page.click('[name=agree]');
+   }
+   if(action==='acceptWork'){await page.waitForSelector('[data-accept-home]');}
+   if(action==='approveAdvert'){await page.waitForSelector('[data-publish-home]');}
+   if(action==='enquire'){
+     assert.equal(await page.$(root+'.lk-primary'),null);
+     await page.click(root+'a.lk-draft')
+     await page.waitForSelector(root+'article.lk-form')
+     assert.ok((await text('.enquiry-consent')).includes(names.broker));
+     assert.equal(await page.$eval('[data-private-enquiry] button',e=>e.disabled),true);
+     await page.click('.enquiry-consent input');
+   }
+   if(action==='removeAdverts'){
+     assert.equal(await byRole.renter.$(root+'article.lk-form'),null);
+     const closed=await byRole.renter.$eval(root.trim(),e=>e.innerText);
+     assert.ok(closed.includes(si?'මෙම පෞද්ගලික දැන්වීම වසා ඇත':'This private advert is closed.'));
+   }
+   if(action==='issue'){
+     const wanted=requests++===0?!required:required
+     const old=await page.$eval(checkbox,e=>e.checked)
+     assert.equal(old,requests===1?false:!required)
+     assert.match(await page.$eval(checkbox,e=>e.closest('label').innerText),si?/පළමු මාසයේ කුලිය/:/first month’s rent/)
+     if(old!==wanted){await page.click(checkbox)}
+   }else {assert.equal(await page.$(checkbox),null)}
+   if(requests===2&&action!=='issue') {
+     assert.equal(flow.firstRentBeforeKeys,required)
+     const rule=await text('[data-rent-rule]')
+     assert.ok(rule.includes(si?(required?'ලැබිය යුතුයි':'එකඟ වූ දිනයට'):(required?'must be received':'agreed date')),rule)
+   }
+   if(['shareDraft','approveDraft'].includes(action)){
+     assert.equal(steps.at(-1),action==='shareDraft'?'prepareDraft':'shareDraft')
+     assert.equal(role,action==='shareDraft'?'owner':'renter')
+     const clauses=await text('.lk-contract')
+     assert.ok(clauses.includes('100,000')&&clauses.includes('48,000'))
+     assert.ok(clauses.includes(si?(required?'වෙන වෙනම':'තැන්පතුව ලැබුණු'):(required?'separately confirms':'she confirms the deposit')),clauses.slice(-225))
+     assert.equal(await page.$eval(root+'button.lk-primary',e=>e.disabled),true)
+     await page.click(root+'input[type="checkbox"]')
+   }
+   if(action==='provideSlips'){
+     const label=await text('button.lk-primary')
+     assert.ok(label.includes(si?(required?'දෙකම':'තැන්පතු'):(required?'both':'deposit')),label)
+   }
+   await page.waitForSelector(root+'button.lk-primary:not([disabled])')
+   await page.click(root+'button.lk-primary')
+   const body=await page.evaluate(()=>window.command)
+   assert.ok(body,action)
+   assert.equal(body.route,route);assert.equal(body.run,run)
+   if(action==='removeAdverts'){
+     assert.equal(await byRole.renter.$(root+'article.lk-form'),null);
+     const closed=await byRole.renter.$eval(root.trim(),e=>e.innerText);
+     assert.ok(closed.includes(si?'මෙම පෞද්ගලික දැන්වීම වසා ඇත':'This private advert is closed.'));
+   }
+   if(action==='issue'){assert.equal(body.firstRentBeforeKeys,requests===1?!required:required)}
+   advancePractice(p,body,role,version)
+   steps.push(action)
+ }
+ throw Error('Did not finish')
+ }catch(e){console.log('FAILED',label,steps.at(-1),(await text('[role="status"]')).slice(0,168),e.stack.slice(0,460));throw e}
+ finally{await Promise.all(contexts.map(c=>c.close()))}
+}
+try{for(const lang of ['en','si']){for(const route of ['simple','notary']){for(const required of [false,true]){await verify(route,required,lang)}}}}
+finally{await browser.close()}
+console.log('Summary issues:',issues.length,issues.slice(0,1))
+if(issues.length){process.exitCode=1}
