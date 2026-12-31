@@ -177,14 +177,17 @@ function MovePayment({v,send,loadSlip}) {
   const kind={deposit:'Deposit|තැන්පතුව',rent:'First rent|පළමු කුලිය',combined:'Deposit and first rent|තැන්පතුව හා පළමු කුලිය'};
   return <section data-move-payment={p.kind}>
     <div role="status">
-      <strong className="lk-role">{t(roles[v.turn])} · {v.nextName} {mine&&t('Your turn|ඔබේ වාරය')}</strong>
+      <strong className="lk-role">{t(roles[v.turn])}{v.nextName&&<> · <bdi>{v.nextName}</bdi></>} {mine&&t('Your turn|ඔබේ වාරය')}</strong>
       <h3>{t(kind[p.kind])} · {rupees(p.amount)}</h3>
       {p.kind==='combined'&&<p>{t(kind.deposit)} {rupees(p.deposit)} + {t(kind.rent)} {rupees(p.rent)}</p>}
       {p.returned&&<p>{t('The slip did not match. Check the details together. Do not pay again.|පත්‍රිකාව ගැළපුණේ නැහැ. එක්ව විස්තර බලන්න. නැවත ගෙවන්න එපා.')}</p>}
       {!mine&&<p>{t(owner?'Wait for the renter’s bank slip before handing over keys.|යතුරු දීමට පෙර කුලී නිවැසියාගේ බැංකු පත්‍රිකාව ලැබෙන තුරු ඉන්න.':
         'Wait for the owner to check the credit. Do not pay again.|හිමිකරු බැරවීම පරීක්ෂා කරන තුරු ඉන්න. නැවත ගෙවන්න එපා.')}</p>}
     </div>
-    {mine&&!owner&&<BankSlip send={send} payment={p}/>}
+    {mine&&!owner&&<>
+      <p>{t('Send the slip for this payment before collecting the keys. You do not need to enter your bank account number.|යතුරු ලබාගැනීමට පෙර මෙම ගෙවීමේ පත්‍රිකාව යවන්න. ඔබේ බැංකු ගිණුම් අංකය ඇතුළත් කිරීමට අවශ්‍ය නැහැ.')}</p>
+      <BankSlip send={send} payment={p}/>
+    </>}
     {mine&&owner&&<>
       <p>{t('Compare the slip with your bank statement.|පත්‍රිකාව බැංකු ප්‍රකාශය සමඟ සසඳන්න.')} · <bdi>{p.reference}</bdi></p>
       {!photo&&<button data-view-move onClick={async()=>{

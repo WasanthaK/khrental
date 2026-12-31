@@ -41,30 +41,36 @@ export async function brokerDesk({store,actor,body,env,offset=0}) {
     const privateTest=await privateDesk(q,actorId,profile,practice?body:undefined);
     if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
-    const receipts=await one(q,"SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready");
-    const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c
-      ${receipts.ready?`LEFT JOIN dbo.lk_home_handovers h ON h.enquiry_id=c.enquiry_id
-        AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId`:''}
-      WHERE c.broker_id=@actorId AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
-        ${receipts.ready?`OR h.fee IS NOT NULL OR JSON_VALUE(h.details,'$.review')='true'`:''})
-      ORDER BY ${receipts.ready?`CASE WHEN JSON_VALUE(h.details,'$.pending') IS NOT NULL THEN 0
-        WHEN JSON_VALUE(h.details,'$.receipt.id') IS NOT NULL THEN 2 ELSE 1 END,`:''}
-        c.updated_at DESC,c.enquiry_id`,{actorId});
-    // Signing ends the assignment. Only a separate, earned fee projection can remain.
-    const items=[];
-    let skip=Number(offset);
-    for (const row of rows) {
-      try {
-        const {view}=await coordinate(q,null,{actor,id:row.id,owner:false,env});
-        if (view?.role==='broker') {
-          if (skip>0) {skip--;continue;}
-          items.push({id:row.id});
-        }
-      } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
-      if (items.length>50) {break;}
-    }
-    return {canReview,profile,items:items.slice(0,50),hasMore:items.length>50,offset:Number(offset)};
+    const page=await brokerWorkPage(q,actorId,Number(offset),id=>coordinate(q,null,{actor,id,owner:false,env}));
+    return {canReview,profile,...page};
   });
+}
+
+// Page after access checks. Ineligible or revoked assignments do not count as visible slots.
+export async function brokerWorkPage(q,actorId,offset,read) {
+  const receipts=await one(q,"SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready");
+  const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c
+    ${receipts.ready?`LEFT JOIN dbo.lk_home_handovers h ON h.enquiry_id=c.enquiry_id
+      AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId`:''}
+    WHERE c.broker_id=@actorId AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
+      ${receipts.ready?`OR h.fee IS NOT NULL OR JSON_VALUE(h.details,'$.review')='true'`:''})
+    ORDER BY ${receipts.ready?`CASE WHEN JSON_VALUE(h.details,'$.pending') IS NOT NULL THEN 0
+      WHEN JSON_VALUE(h.details,'$.receipt.id') IS NOT NULL THEN 2 ELSE 1 END,`:''}
+      c.updated_at DESC,c.enquiry_id`,{actorId});
+  // Signing ends the assignment. Only a separate, earned fee projection can remain.
+  const items=[];
+  let skip=Number(offset);
+  for (const row of rows) {
+    try {
+      const {view}=await read(row.id);
+      if (view?.role==='broker') {
+        if (skip>0) {skip--;continue;}
+        items.push({id:row.id});
+      }
+    } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
+    if (items.length>50) {break;}
+  }
+  return {items:items.slice(0,50),hasMore:items.length>50,offset:Number(offset)};
 }
 
 // Extract only the public progress of the invited parties. A lawyer's details,

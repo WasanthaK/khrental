@@ -171,9 +171,9 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
   const appointment=row&&JSON.parse(row.details);
   const first=row&&await one(q,`SELECT TOP (1) broker_id,summary FROM dbo.lk_broker_history
     WHERE enquiry_id=@id AND event_kind IN ('homeEnquiry','acceptWork') ORDER BY revision`,key);
-  // Never turn a reassignment, revoked appointment or competing introduction into an automatic fee.
+  // Only the original accepted broker may claim this fee. A later advertising stop pins the signed lease.
   const amount=first&&JSON.parse(first.summary).fee;
-  const payable=first&&sameId(first.broker_id,key.broker)&&(appointment.status==='accepted'||sameId(appointment.signedPlacement,key.broker))&&row.authorised
+  const payable=first&&sameId(first.broker_id,key.broker)&&(appointment.status==='accepted'||sameId(appointment.signedPlacement,key.agreement))&&row.authorised
     &&amount===appointment.fee&&Number.isSafeInteger(amount)&&amount>0;
   const plan=role==='owner'&&!closed?await occupied(q,key,checkWrite):{};
   const now=(await one(q,'SELECT SYSUTCDATETIME() AS moment')).moment.getTime();

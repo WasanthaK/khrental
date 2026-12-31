@@ -2,10 +2,46 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
+import {brokerWorkPage} from '../src/api/enquiries/coordinationStore.js';
+import {checkHomeTrial} from '../src/api/enquiries/homeHandoverStore.js';
 import {createMonthlyBillingRouter} from '../src/api/platform/monthlyBillingRouter.js';
+
+// Run the actual desk query on isolated SQL rows. The oldest assignment needs
+// action and the newest one is inaccessible. Neither may disappear into history.
+async function verifyDeskPages(q,actorId) {
+  const pending=randomUUID(),denied=randomUUID();
+  const fixture=async(sql,params)=>{
+    if (!sql.includes('FROM dbo.lk_broker_cases c')) {return q(sql,params);}
+    const rows=`DECLARE @cases TABLE(enquiry_id uniqueidentifier,tenant_id int,broker_id uniqueidentifier,
+        details nvarchar(100),updated_at int);
+      DECLARE @homes TABLE(enquiry_id uniqueidentifier,tenant_id int,broker_id uniqueidentifier,
+        details nvarchar(100),fee int);
+      DECLARE @n int=1;
+      WHILE @n<=50 BEGIN
+        INSERT @cases VALUES(NEWID(),1,@actorId,N'{"status":"accepted"}',@n);
+        SET @n=@n+1;
+      END;
+      INSERT @homes SELECT enquiry_id,1,@actorId,N'{"receipt":{"id":"settled"}}',48000 FROM @cases;
+      INSERT @cases VALUES(@pending,1,@actorId,N'{"status":"revoked"}',0),(@denied,1,@actorId,N'{"status":"accepted"}',51);
+      INSERT @homes VALUES(@pending,1,@actorId,N'{"pending":4}',48000);
+    `;
+    return q(rows+sql.replace('dbo.lk_broker_cases c','@cases c').replace('dbo.lk_home_handovers h','@homes h'),
+      {...params,pending,denied});
+  };
+  const page=offset=>brokerWorkPage(fixture,actorId,offset,async id=>({
+    view:id.toLowerCase()===denied.toLowerCase()?null:{role:'broker',private:'omit'}
+  }));
+  const first=await page(0),last=await page(50);
+  assert.equal(first.items.length,50);assert.equal(first.hasMore,true);
+  assert.equal(first.items[0].id.toLowerCase(),pending.toLowerCase());
+  assert.equal(last.items.length,1);assert.equal(last.hasMore,false);
+  assert.ok([...first.items,...last.items].every(item=>Object.keys(item).join()==='id'));
+  console.log('LK_BROKER_DESK=PASS pending_first history_page hidden_assignment minimal_projection');
+}
 
 export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const free=users.free,tenantId=free.tenantId;
+  await verifyDeskPages(q,users.broker.id);
   app.use('/api/billing',createMonthlyBillingRouter());
   const api=async(who,path,body,expected=200,method=body?'POST':'GET')=>{
     const owner=who==='free'||who==='owner';
@@ -121,6 +157,15 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     const active=await at('activate',{});
     assert.equal(active.handoverEnquiry?.toLowerCase(),id.toLowerCase());
     const bill=(month,expected=200)=>api('free','billing/monthly-invoices',{agreementId:agreement,billingPeriod:date(month).slice(0,7)},expected);
+    if (direct) {
+      // Model a tenancy activated before this feature. Restore the fixture afterwards.
+      const previous=await one(`UPDATE tenancy_lifecycle_events SET metadata=N'{}' OUTPUT DELETED.metadata
+        WHERE agreement_id=@agreement AND event_type='tenancy_activated'`,{agreement});
+      await checkHomeTrial(q,tenantId,agreement);
+      assert.notEqual((await read('free'))?.phase,'keys');
+      await q(`UPDATE tenancy_lifecycle_events SET metadata=@metadata
+        WHERE agreement_id=@agreement AND event_type='tenancy_activated'`,{agreement,metadata:previous.metadata});
+    }
     await bill(1,409);
     await act('free','giveKeys',{complete:true},404);
     const credits=index===3?['combined']:required?['deposit','rent']:['deposit'];
@@ -217,6 +262,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     const owner=await read('free');
     if (index===2) {
       await pending();
+      await q(`INSERT dbo.management_live_orders(id,tenant_id,actor_id,merchant_id,product_id,price_id,quantity,inventory_hash)
+        VALUES(NEWID(),@tenantId,@actor,'sample','sample','sample',1,REPLICATE('1',64))`,{tenantId,actor:free.id});
       process.env.PROPERTY_RENTAL_OFFERS_ENABLED='false';
       assert.deepEqual((await read('free')).trial,owner.trial);
       await api('free','/'+id+'/offer',{action:'issue'},409);
@@ -246,6 +293,13 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.equal(statement[0].paid,0);
       assert.equal(statement[0].total,48000);
       if(index===2){
+        await q('UPDATE management_live_orders SET closed_at=SYSUTCDATETIME() WHERE tenant_id=@tenantId',{tenantId});
+        assert.deepEqual((await read('free')).trial,trial);
+        await q('UPDATE management_live_orders SET risk_hold=1 WHERE tenant_id=@tenantId',{tenantId});
+        assert.equal((await read('free')).trial.status,'existing');
+        await bill(3,403);
+        await q('UPDATE management_live_orders SET risk_hold=0 WHERE tenant_id=@tenantId',{tenantId});
+        assert.deepEqual((await read('free')).trial,trial);
         const start=await one('SELECT DATEDIFF(day,handed_at,trial_at) AS waited FROM lk_home_handovers WHERE agreement_id=@agreement',{agreement});
         assert.equal(start.waited,6);
         assert.deepEqual(await read('visitor'),initial);
@@ -261,6 +315,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
         assert.equal((await at('onboarding')).agreement.id,agreement);
         assert.equal((await one('SELECT COUNT(*) n FROM invoices WHERE agreementid=@agreement',{agreement})).n,2);
         await q('DELETE FROM management_billing_accounts WHERE tenant_id=@tenantId',{tenantId});
+        await q('DELETE FROM management_live_orders WHERE tenant_id=@tenantId',{tenantId});
         console.log('LK_TRIAL_WINDOW=PASS late_acceptance full_term expired_no_draft records_retained');
       }
     }

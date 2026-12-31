@@ -89,3 +89,34 @@ test('Only the person expected to act is named at handover, and email addresses 
   assert.equal(view(done,'broker',now,f).nextName,undefined);
   assert.equal(view(given,'owner',now,{...f,names:{renter:'test@example.invalid'}}).nextName,undefined);
 });
+
+test('Each recorded credit needs separate renter evidence and an owner check. Disputes keep the keys blocked',()=>{
+  const credits=[{key:'d1',kind:'deposit',amount:40000},{key:'d2',kind:'deposit',amount:60000},{key:'r',kind:'rent',amount:48000}];
+  const f={...home,credits};
+  let state={};
+  const move=(role,action,data={})=>act(state,role,action,data,now,f);
+  for (const {kind,amount} of credits) {
+    const data={kind,amount,reference:'EXAMPLE',method:'transfer',image:'redacted'};
+    assert.equal(view(state,'renter',now,f).payment.amount,amount);
+    assert.throws(()=>move('owner','sendMoveSlip',data));
+    assert.throws(()=>move('renter','sendMoveSlip',{...data,account:'unnecessary'}));
+    state=move('renter','sendMoveSlip',data);
+    assert.throws(()=>move('renter','confirmMoveCredit',{amount,received:true}));
+    assert.throws(()=>move('owner','giveKeys',{complete:true}));
+    state=move('owner','returnMoveSlip');
+    assert.throws(()=>move('owner','giveKeys',{complete:true}));
+    state=move('renter','sendMoveSlip',data);
+    state=move('owner','confirmMoveCredit',{amount,received:true});
+  }
+  assert.deepEqual(view(state,'owner',now,f).actions,['giveKeys']);
+  assert.doesNotMatch(JSON.stringify(view(state,'owner',now,f)),/EXAMPLE|image|matched/);
+});
+
+test('Closing a lease leaves only the fee workflow and receipt history',()=>{
+  const f={...home,closed:true};
+  assert.deepEqual(view(done,'owner',now,f).actions,['sendSlip']);
+  assert.deepEqual(view(done,'renter',now,f).actions,[]);
+  assert.equal(view(done,'owner',now,f).trial,undefined);
+  assert.throws(()=>act(done,'owner','startTrial',{endDate:'2027-02-14'},now,f));
+  assert.throws(()=>act(done,'owner','giveKeys',{complete:true},now,f));
+});

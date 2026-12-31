@@ -23,6 +23,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,free,origin,onboardingA
     '20261028_01_property_enquiries','20261028_02_property_viewings','20261028_03_property_applications','20261029_01_rental_offers_and_holds']) {
     await pool.request().batch(fs.readFileSync('migrations/'+name+'.sql','utf8'));
   }
+  await pool.request().batch(fs.readFileSync('migrations/20261201_01_lk_live_checkout.sql','utf8'));
   await pool.request().batch(fs.readFileSync('scripts/lease-practice-schema.sql','utf8'));
   for (let i=0;i<2;i++) {
     await pool.request().batch(fs.readFileSync('migrations/20261227_01_lk_broker_coordination.sql','utf8'));
