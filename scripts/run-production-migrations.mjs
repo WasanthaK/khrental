@@ -744,6 +744,7 @@ async function inspectHomeHandovers(pool) {
   const {recordset}=await pool.request().query(`SELECT CASE WHEN
     COL_LENGTH('dbo.lk_home_handovers','agreement_id')=16 AND COL_LENGTH('dbo.lk_home_handovers','details')=-1
     AND COL_LENGTH('dbo.lk_home_handovers','handed_at') IS NOT NULL AND COL_LENGTH('dbo.lk_home_handovers','trial_at') IS NOT NULL
+    AND COL_LENGTH('dbo.lk_fee_corrections','image')=-1 AND COL_LENGTH('dbo.lk_move_in_slips','image')=-1
     AND COL_LENGTH('dbo.lk_fee_slips','image')=-1 AND COL_LENGTH('dbo.lk_fee_slips','reference')=64
     AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.lk_home_handovers')
       AND name='UX_lk_home_trial' AND is_unique=1 AND has_filter=1 AND is_disabled=0)

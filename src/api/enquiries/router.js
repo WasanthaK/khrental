@@ -51,7 +51,8 @@ export const createEnquiriesRouter=({
     if(env.PROPERTY_RENTAL_OFFERS_SCHEMA_READY!=='true'){
       return res.status(404).json({code:'RENTAL_OFFERS_UNAVAILABLE',error:'Rental offers are not open yet.'});
     }
-    if(req.method==='POST'&&env.PROPERTY_RENTAL_OFFERS_ENABLED!=='true'&&req.body?.action!=='withdraw'){
+    if(req.method==='POST'&&env.PROPERTY_RENTAL_OFFERS_ENABLED!=='true'&&req.body?.action!=='withdraw'
+      &&!['/:id/coordination','/:id/fee-slip','/:id/move-slip'].includes(req.route.path)){
       return res.status(409).json({code:'RENTAL_OFFERS_CLOSED',error:'New offers are temporarily closed. Existing reservations can still be withdrawn.'});
     }
     next();
@@ -85,9 +86,11 @@ export const createEnquiriesRouter=({
         coordination(req,res,next):res.status(400).json({error:'Select a bank slip.'}));
     }
     if (!owner) {
+      router.post('/:id/move-slip',rentalGate,(req,res,next)=>req.body?.action==='sendMoveSlip'?
+        coordination(req,res,next):res.status(400).json({error:'Select a bank slip.'}));
       const desk=asyncRoute(async(req,res)=>{
         const body=req.method==='POST'?(req.body??null):undefined;
-        res.json({data:await brokerDesk({store,actor:rentalActor(req),body,env})});
+        res.json({data:await brokerDesk({store,actor:rentalActor(req),body,env,offset:req.query.offset})});
       });
       const reviews=asyncRoute(async(req,res)=>{
         const body=req.method==='POST'?(req.body??null):undefined;

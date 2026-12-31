@@ -50,7 +50,8 @@ test('No early fee. A self-managed home earns none and a changed broker requires
     const closed=act(received,'owner','confirmHandover',{fee:null},now,f);
     assert.equal(closed.fee,null);
     assert.equal(closed.review,review);
-    assert.throws(()=>view(closed,'broker',now,f));
+    if (review) {assert.equal(view(closed,'broker',now,f).review,true);}
+    else {assert.throws(()=>view(closed,'broker',now,f));}
   }
 });
 test('Renter sees neither the fee nor changing metadata. A slip is not credit and scores stay blind',()=>{

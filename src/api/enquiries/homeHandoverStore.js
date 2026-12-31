@@ -19,21 +19,66 @@ async function safePhoto(value) {
   } catch {guard(false,400);}
 }
 
-const schema=async q=>one(q,`SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready,
-  OBJECT_ID('dbo.management_customer_comps','U') AS comps,OBJECT_ID('dbo.management_live_orders','U') AS orders`);
+const schema=async q=>one(q,`SELECT OBJECT_ID('dbo.lk_move_in_slips','U') AS ready`);
 
-async function occupied(q,key,tables) {
-  // Never grant, replace or extend existing billing rights. A previous account
-  // (including a suspended account) requires its own billing path.
-  const record=await one(q,`SELECT CASE WHEN
-    EXISTS(SELECT 1 FROM dbo.management_billing_accounts WITH(HOLDLOCK) WHERE tenant_id=@tenant)
-    ${tables.comps?' OR EXISTS(SELECT 1 FROM dbo.management_customer_comps WITH(HOLDLOCK) WHERE tenant_id=@tenant)':''}
-    ${tables.orders?' OR EXISTS(SELECT 1 FROM dbo.management_live_orders WITH(HOLDLOCK) WHERE tenant_id=@tenant)':''}
-    THEN 1 ELSE 0 END AS covered,
-    CASE WHEN EXISTS(SELECT 1 FROM dbo.lk_home_handovers WITH(UPDLOCK,HOLDLOCK)
-      WHERE tenant_id=@tenant AND property_id=@home AND trial_at IS NOT NULL)
-    THEN 1 ELSE 0 END AS used`,key);
-  return {covered:!!record.covered,used:!!record.used};
+async function occupied(q,key,checkWrite) {
+  // Use the invoice writer's authority. Pending checkout alone grants no rights.
+  let covered;
+  try {covered=await checkWrite(key.tenant)===true;}
+  catch (error) {
+    if (error.code!=='MANAGEMENT_READ_ONLY') {throw error;}
+    covered=true;
+  }
+  const used=await one(q,`SELECT TOP (1) trial_at FROM dbo.lk_home_handovers WITH(UPDLOCK,HOLDLOCK)
+    WHERE tenant_id=@tenant AND property_id=@home AND trial_at IS NOT NULL`,key);
+  return {covered,used:!!used};
+}
+
+// Match each bank transaction once. A combined credit has one image and two allocations.
+// Never return the ledger reference to the payer or use a photo as a ledger entry.
+async function moveCredits(q,key,lease,required) {
+  const deposits=await q(`SELECT id,amount FROM dbo.tenancy_deposit_transactions WITH(HOLDLOCK)
+    WHERE tenant_id=@tenant AND agreement_id=@agreement AND transaction_type='security_deposit'
+      AND status='received' AND amount>0 ORDER BY id`,key);
+  const rent=required&&await one(q,`SELECT TOP (1) id,JSON_VALUE(metadata,'$.depositId') AS depositId,
+      TRY_CONVERT(decimal(18,2),JSON_VALUE(metadata,'$.combinedTotal')) AS total
+    FROM dbo.tenancy_lifecycle_events WITH(HOLDLOCK)
+    WHERE tenant_id=@tenant AND agreement_id=@agreement AND event_type='first_rent_confirmed'
+      AND TRY_CONVERT(decimal(18,2),JSON_VALUE(metadata,'$.amount'))=@rent`,{...key,rent:lease.rentamount});
+  const credits=deposits.map(d=>({key:d.id,kind:'deposit',amount:Number(d.amount)}));
+  if (required) {
+    guard(rent,409);
+    if (rent.depositId) {
+      const match=credits.find(item=>sameId(item.key,rent.depositId));
+      guard(match&&Math.round(rent.total*100)===Math.round(match.amount*100)+Math.round(lease.rentamount*100),409);
+      Object.assign(match,{kind:'combined',deposit:match.amount,rent:Number(lease.rentamount),amount:Number(rent.total)});
+    } else {credits.push({key:rent.id,kind:'rent',amount:Number(lease.rentamount)});}
+  }
+  return credits;
+}
+
+async function saveMoveEvidence(q,key,prev,state,body) {
+  if (body.action==='sendMoveSlip') {
+    const {kind,amount}=body.data;
+    const {reference,method,revision,key:credit}=state.move;
+    const args={...key,reference,method,revision,credit,kind,amount:amount.toFixed(2)};
+    if (kind!=='rent') {
+      guard(await one(q,`SELECT id FROM dbo.tenancy_deposit_transactions
+        WHERE tenant_id=@tenant AND agreement_id=@agreement AND id=@credit AND status='received'
+          AND UPPER(payment_reference)=UPPER(@reference)`,args),409);
+    }
+    if (kind!=='deposit') {
+      guard(await one(q,`SELECT id FROM dbo.tenancy_lifecycle_events
+        WHERE tenant_id=@tenant AND agreement_id=@agreement AND event_type='first_rent_confirmed'
+          AND JSON_VALUE(metadata,'$.digest')=CONVERT(varchar(64),HASHBYTES('SHA2_256',UPPER(CONVERT(nvarchar(255),@reference))),2)`,args),409);
+    }
+    await q(`INSERT dbo.lk_move_in_slips(agreement_id,revision,kind,method,reference,amount,image)
+      VALUES(@agreement,@revision,@kind,@method,@reference,@amount,@image)`,{...args,image:await safePhoto(body.data.image)});
+  } else if (['confirmMoveCredit','returnMoveSlip'].includes(body.action)) {
+    guard(await one(q,`UPDATE dbo.lk_move_in_slips SET checked_at=SYSUTCDATETIME(),matched=@matched
+      OUTPUT INSERTED.revision WHERE agreement_id=@agreement AND revision=@revision AND checked_at IS NULL`,
+    {...key,revision:prev.move.revision,matched:body.action==='confirmMoveCredit'}),409);
+  }
 }
 
 const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamount AS total,i.duedate AS due,
@@ -53,13 +98,22 @@ async function persist(q,key,prev,state,role,actor,body) {
     `INSERT dbo.lk_home_handovers(tenant_id,property_id,agreement_id,enquiry_id,principal,renter,broker_id,revision,details)
       OUTPUT inserted.revision VALUES(@tenant,@home,@agreement,@id,@principal,@renter,@broker,@revision,@details)`,bind);
   guard(changed,409);
+  await saveMoveEvidence(q,key,prev,state,body);
   if (body.action==='sendSlip') {
     const image=await safePhoto(body.data.image);
     const slip={...key,revision:state.version,image,method:state.method,reference:state.reference};
-    guard(!await one(q,`SELECT revision FROM dbo.lk_fee_slips WITH(UPDLOCK,HOLDLOCK)
-      WHERE broker_id=@broker AND reference=@reference`,slip),409);
-    await q(`INSERT dbo.lk_fee_slips(agreement_id,revision,broker_id,reference,method,image)
-      VALUES(@agreement,@revision,@broker,@reference,@method,@image)`,slip);
+    const original=await one(q,`SELECT agreement_id,revision,method FROM dbo.lk_fee_slips WITH(UPDLOCK,HOLDLOCK)
+      WHERE broker_id=@broker AND reference=@reference`,slip);
+    if (original) {
+      guard(prev.mismatch&&sameId(original.agreement_id,key.agreement)&&original.method===slip.method,409);
+      guard(!await one(q,`SELECT revision FROM dbo.lk_fee_slips WHERE agreement_id=@agreement AND image=@image
+        UNION ALL SELECT revision FROM dbo.lk_fee_corrections WHERE agreement_id=@agreement AND image=@image`,slip),409);
+      await q(`INSERT dbo.lk_fee_corrections(agreement_id,revision,original_revision,image)
+        VALUES(@agreement,@revision,@original,@image)`,{...slip,original:original.revision});
+    } else {
+      await q(`INSERT dbo.lk_fee_slips(agreement_id,revision,broker_id,reference,method,image)
+        VALUES(@agreement,@revision,@broker,@reference,@method,@image)`,slip);
+    }
   }
   // No broker evidence, scores, or trial data in the shared tenancy history.
   if (['sendCopy','acceptCopy','giveKeys','returnCopy','receiveKeys','confirmHandover'].includes(body.action)) {
@@ -70,11 +124,11 @@ async function persist(q,key,prev,state,role,actor,body) {
 }
 
 // Called only inside the enquiry store's verified serializable transaction.
-export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
+export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
   const tables=await schema(q);
   if (!tables.ready||typeof f.firstRentBeforeKeys!=='boolean') {return null;}
   const key={tenant:e.tenant_id,home:e.property_id,id:e.id,agreement:f.agreementId,renter:e.seeker_id};
-  const lease=await one(q,`SELECT a.rentamount,a.depositamount,a.signature_status,a.startdate,
+  const lease=await one(q,`SELECT a.status,a.rentamount,a.depositamount,a.signature_status,a.startdate,
     linked.actor_user_id AS principal,
     CASE WHEN (a.signature_completed_at IS NOT NULL OR a.signeddate IS NOT NULL
       OR a.signature_status IN ('fully_signed','signed','complete','completed','signing_complete'))
@@ -92,10 +146,13 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
     JOIN dbo.rental_offer_agreement_links l ON l.agreement_id=a.id AND l.enquiry_id=@id
     JOIN dbo.tenancy_lifecycle_events linked ON linked.tenant_id=a.tenant_id AND linked.agreement_id=a.id
       AND linked.event_type='accepted_offer_linked'
-    JOIN dbo.tenant_memberships m ON m.tenant_id=a.tenant_id AND m.app_user_id=a.renteeid
+    JOIN dbo.tenancy_lifecycle_events activation ON activation.tenant_id=a.tenant_id AND activation.agreement_id=a.id
+      AND activation.event_type='tenancy_activated'
+      AND TRY_CONVERT(uniqueidentifier,JSON_VALUE(activation.metadata,'$.homeHandover'))=l.enquiry_id
+    LEFT JOIN dbo.tenant_memberships m ON m.tenant_id=a.tenant_id AND m.app_user_id=a.renteeid
       AND m.status='active' AND m.role IN ('tenant','rentee')
     WHERE a.id=@agreement AND a.tenant_id=@tenant AND a.renteeid=@renter AND a.propertyid=@home
-      AND a.status='active' AND a.unitid IS NULL AND l.rent=a.rentamount AND l.deposit=a.depositamount
+      AND (a.status='closed' OR (a.status='active' AND m.app_user_id IS NOT NULL)) AND a.unitid IS NULL AND l.rent=a.rentamount AND l.deposit=a.depositamount
       AND JSON_VALUE(a.terms,'$.firstRentBeforeKeys')=@rule AND NOT ${rehearsalExists('a')}`,
   {...key,rule:String(f.firstRentBeforeKeys)});
   if (!lease) {return null;}
@@ -109,31 +166,48 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
       &&sameId(saved.principal,key.principal)&&sameId(saved.renter,key.renter)
       &&(!saved.broker_id&&!key.broker||sameId(saved.broker_id,key.broker)));
   }
+  const closed=lease.status==='closed';
+  if (closed&&!saved?.handed_at) {return null;}
   const appointment=row&&JSON.parse(row.details);
   const first=row&&await one(q,`SELECT TOP (1) broker_id,summary FROM dbo.lk_broker_history
     WHERE enquiry_id=@id AND event_kind IN ('homeEnquiry','acceptWork') ORDER BY revision`,key);
   // Never turn a reassignment, revoked appointment or competing introduction into an automatic fee.
   const amount=first&&JSON.parse(first.summary).fee;
-  const payable=first&&sameId(first.broker_id,key.broker)&&appointment.status==='accepted'&&row.authorised
+  const payable=first&&sameId(first.broker_id,key.broker)&&(appointment.status==='accepted'||sameId(appointment.signedPlacement,key.broker))&&row.authorised
     &&amount===appointment.fee&&Number.isSafeInteger(amount)&&amount>0;
-  const plan=role==='owner'?await occupied(q,key,tables):{};
+  const plan=role==='owner'&&!closed?await occupied(q,key,checkWrite):{};
   const now=(await one(q,'SELECT SYSUTCDATETIME() AS moment')).moment.getTime();
   const names=role==='broker'?{}:await one(q,`SELECT
     (SELECT name FROM dbo.app_users WHERE id=@principal) AS owner,
     (SELECT name FROM dbo.app_users WHERE id=@renter) AS renter`,key);
-  const facts={...plan,names,agreement:f.agreementId,title:e.listing_title,name:row?.display_name,authorised:row?.authorised,
+  const facts={...plan,names,closed,caseId:e.id,agreement:f.agreementId,title:e.listing_title,name:row?.display_name,authorised:row?.authorised,
     required:f.firstRentBeforeKeys,paper:lease.signature_status==='manual_signed',ready:!!lease.ready,
     rent:Number(lease.rentamount),deposit:Number(lease.depositamount),fee:payable?amount:null,review:!!first&&!payable};
   // Use the same authoritative timestamps as the invoice writer.
   let state=saved?{...JSON.parse(saved.details),handed:saved.handed_at?.getTime(),
     started:saved.trial_at?.getTime(),fee:saved.fee}:{};
+  if (!closed&&!state.handed&&lease.ready&&role!=='broker') {
+    facts.credits=await moveCredits(q,key,lease,facts.required);
+  }
   if (body!==undefined) {
+    if (body?.action==='showMoveSlip') {
+      exact(body,['action','revision','data']);exact(body.data,[]);
+      guard(!closed&&role==='owner'&&state.move);
+      guard(handoverView(facts,state,role,now).revision===body.revision,409);
+      const slip=await one(q,`SELECT image FROM dbo.lk_move_in_slips
+        WHERE agreement_id=@agreement AND revision=@revision AND checked_at IS NULL`,{...key,revision:state.move.revision});
+      guard(slip);
+      return {image:slip.image.toString('base64')};
+    }
     if (body?.action==='showSlip') {
       exact(body,['action','revision','data']);exact(body.data,[]);
       guard(role==='broker'&&facts.authorised&&state.pending&&state.fee);
       guard(handoverView(facts,state,role,now).revision===body.revision,409);
       const receipt=await one(q,`SELECT image FROM dbo.lk_fee_slips
-        WHERE agreement_id=@agreement AND broker_id=@broker AND revision=@revision`,{...key,revision:state.pending});
+        WHERE agreement_id=@agreement AND broker_id=@broker AND revision=@revision
+        UNION ALL SELECT c.image FROM dbo.lk_fee_corrections c JOIN dbo.lk_fee_slips s
+          ON s.agreement_id=c.agreement_id AND s.revision=c.original_revision
+          WHERE c.agreement_id=@agreement AND s.broker_id=@broker AND c.revision=@revision`,{...key,revision:state.pending});
       guard(receipt);
       return {image:receipt.image.toString('base64')};
     }
@@ -160,14 +234,11 @@ export async function checkHomeTrial(q,tenant,agreement) {
     AND DATEADD(day,45,h.trial_at)>SYSUTCDATETIME() THEN 1 ELSE 0 END AS current_trial
     FROM dbo.agreements a
     LEFT JOIN dbo.lk_home_handovers h WITH(HOLDLOCK) ON h.tenant_id=a.tenant_id AND h.agreement_id=a.id
-    WHERE a.tenant_id=@tenant AND a.id=@agreement AND (h.agreement_id IS NOT NULL OR (
-      a.unitid IS NULL AND JSON_VALUE(CASE WHEN ISJSON(a.terms)=1 THEN a.terms END,'$.firstRentBeforeKeys') IN ('true','false')
-      AND EXISTS(SELECT 1 FROM dbo.rental_offer_agreement_links l
-        JOIN dbo.lk_broker_cases b ON b.enquiry_id=l.enquiry_id AND b.tenant_id=a.tenant_id AND b.property_id=a.propertyid
-        WHERE l.agreement_id=a.id)
+    WHERE a.tenant_id=@tenant AND a.id=@agreement AND a.status='active'
       AND EXISTS(SELECT 1 FROM dbo.tenancy_lifecycle_events ev WHERE ev.tenant_id=a.tenant_id
-        AND ev.agreement_id=a.id AND ev.event_type='tenancy_activated')
-      AND NOT ${rehearsalExists('a')}))`,{tenant,agreement});
+        AND ev.agreement_id=a.id AND ev.event_type='tenancy_activated'
+        AND TRY_CONVERT(uniqueidentifier,JSON_VALUE(ev.metadata,'$.homeHandover')) IS NOT NULL)
+      AND NOT ${rehearsalExists('a')}`,{tenant,agreement});
   if (!row||row.current_trial) {return;}
   throw Object.assign(new Error('Check the trial or management plan for this home. Saved records remain available.'),
     {code:'HOME_TRIAL_REQUIRED',status:409});

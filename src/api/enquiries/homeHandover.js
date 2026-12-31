@@ -25,16 +25,31 @@ export function handoverView(f,s,role,now) {
   const owner=role==='owner',renter=role==='renter',broker=role==='broker';
   const actions=[];
   const view={role,phase:'keys',title:f.title,actions};
-  if (broker) {guard(s.handed&&s.fee&&f.authorised);}
-  if (!broker) {
+  if (broker) {guard(s.handed&&(s.fee||s.review)&&f.authorised);}
+  if (!renter&&s.review) {view.review=true;view.caseId=f.caseId;}
+  if (f.closed) {view.closed=true;}
+  if (!broker&&f.closed) {view.step='closed';view.turn=null;}
+  if (!broker&&!f.closed) {
+    if (owner&&f.names?.renter&&!f.names.renter.includes('@')) {view.renterName=f.names.renter;}
     view.firstRentBeforeKeys=f.required;
     view.deposit=f.deposit;
     view.rent=f.rent;
     view.paper=f.paper;
+    const payment=!s.handed&&f.ready&&f.credits?.find(item=>!s.matched?.includes(item.key));
     const paperPending=f.paper&&!s.copyAccepted;
-    view.step=s.handed?'done':!f.ready?'blocked':s.received?'confirm':s.released?'receive':
+    view.step=s.handed?'done':!f.ready?'blocked':payment?'payment':s.received?'confirm':s.released?'receive':
       paperPending?(s.pages?'checkCopy':s.returned?'correct':'copy'):'give';
     view.turn=s.handed?null:['receive','checkCopy'].includes(view.step)?'renter':'owner';
+    if (payment) {
+      const {kind,amount,deposit,rent}=payment;
+      view.payment={kind,amount,deposit,rent,pending:s.move?.revision,returned:!!s.returnedSlip};
+      view.turn=s.move?'owner':'renter';
+      if (s.move) {
+        guard(s.move.key===payment.key,409);
+        Object.assign(view.payment,{reference:s.move.reference,method:s.move.method});
+        if (owner) {actions.push('confirmMoveCredit','returnMoveSlip');}
+      } else if (renter) {actions.push('sendMoveSlip');}
+    }
     const next=view.turn&&f.names?.[view.turn]?.trim();
     if (next&&!next.includes('@')&&next.length<=80) {view.nextName=next;}
     if (s.pages) {view.pages=s.pages;}
@@ -44,7 +59,7 @@ export function handoverView(f,s,role,now) {
       if (f.ready&&!s.handed) {
         if (view.step==='give') {actions.push('giveKeys');}
         if (['copy','correct'].includes(view.step)) {actions.push('sendCopy');}
-        if (s.received) {
+        if (view.step==='confirm') {
           actions.push('confirmHandover');
           if (f.fee) {view.due=f.fee;view.broker=f.name;}
           if (f.review) {view.review=true;}
@@ -52,13 +67,13 @@ export function handoverView(f,s,role,now) {
       }
       view.trial=trialView(s,now,f.covered,f.used);
       if (view.trial?.status==='offered') {actions.push('startTrial','declineTrial');}
-      if (s.review) {view.review=true;}
     }
     if (renter&&view.step==='checkCopy') {actions.push('acceptCopy','returnCopy');}
     if (renter&&view.step==='receive') {actions.push('receiveKeys');}
   }
   if (!renter&&s.fee) {
     view.fee={amount:s.fee,broker:f.name,status:s.receipt?'paid':s.pending?'checking':s.mismatch?'mismatch':'due'};
+    if (s.pending) {view.fee.pending=s.pending;}
     if (s.reference) {Object.assign(view.fee,{reference:s.reference,method:s.method});}
     if (s.unpaid&&!s.receipt) {view.fee.unpaid=true;}
     if (s.receipt) {
@@ -82,7 +97,20 @@ export function advanceHandover(f,previous,role,body,now) {
   guard(view.revision===revision,409);
   guard(view.actions.includes(action));
   const s={...previous,version:(previous.version||0)+1};
-  if (action==='sendCopy') {
+  if (action==='sendMoveSlip') {
+    exact(data,['reference','method','image','amount','kind']);
+    guard(['transfer','deposit'].includes(data.method)&&typeof data.reference==='string'
+      &&data.reference.trim()&&data.reference.length<=255&&data.amount===view.payment.amount&&data.kind===view.payment.kind,400);
+    const {key}=f.credits.find(item=>!s.matched?.includes(item.key));
+    s.move={key,revision:s.version,method:data.method,reference:data.reference.trim()};
+    delete s.returnedSlip;
+  } else if (action==='confirmMoveCredit') {
+    exact(data,['amount','received']);
+    guard(data.received===true&&data.amount===view.payment.amount,400);
+    s.matched=[...(s.matched||[]),s.move.key];delete s.move;
+  } else if (action==='returnMoveSlip') {
+    exact(data,[]);s.returnedSlip=now;delete s.move;
+  } else if (action==='sendCopy') {
     exact(data,['pages','complete']);
     guard(data.complete===true&&Number.isSafeInteger(data.pages)&&data.pages>0&&data.pages<=999,400);
     s.pages=data.pages;s.copySent=now;delete s.returned;

@@ -16,17 +16,20 @@ const viewingCall=async({path,method='GET',body})=>{
 };
 const OwnerEnquiries=()=>{
   const {activeTenantId,user}=useAuth();
+  const target=new URLSearchParams(window.location.search).get('handover');
+  const focused=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(target||'');
   const [snapshot,setSnapshot]=useState(null),[error,setError]=useState('');
   const [drafts,setDrafts]=useState({}),[busy,setBusy]=useState(false),[offset,setOffset]=useState(0);
   const [notice,setNotice]=useState('');
   useEffect(()=>{setOffset(0);setDrafts({});setNotice('');},[activeTenantId]);
   useEffect(()=>{
+    if (focused) {return undefined;}
     let active=true;setSnapshot(null);setError('');setDrafts({});
     requestMssqlApi('/api/owner-enquiries?offset='+offset)
       .then(data=>{if(active){setSnapshot({tenantId:activeTenantId,...data});}})
       .catch(err=>{if(active){setError(err.message||'Unable to load enquiries.');}});
     return ()=>{active=false;};
-  },[activeTenantId,offset]);
+  },[activeTenantId,offset,focused]);
   const save=async(item,status)=>{
     const tenantAtStart=activeTenantId;
     setBusy(true);setError('');setNotice('');
@@ -42,6 +45,13 @@ const OwnerEnquiries=()=>{
   };
   // A response for a previous workspace must never be painted in the new one.
   const si=document.documentElement.lang.startsWith('si');
+  if (focused) {
+    return <section className="max-w-2xl mx-auto p-4 space-y-4">
+      <h1 className="text-xl font-semibold">{si?'යතුරු භාරදීම':'Key handover'}</h1>
+      {user?.id&&<Coordination key={user.id+':'+activeTenantId+':'+target} id={target} call={viewingCall} focused/>}
+      <a className="underline" href="/dashboard/enquiries">{si?'සියලු විමසීම්':'All enquiries'}</a>
+    </section>;
+  }
   const current=snapshot?.tenantId===activeTenantId?snapshot:null;
   return <section className="max-w-4xl mx-auto p-4 space-y-5">
     {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}

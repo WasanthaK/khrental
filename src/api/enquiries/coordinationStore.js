@@ -17,8 +17,9 @@ const valid=(value,limit)=>typeof value==='string' && value.trim().length>=2 && 
   /^(?:[\p{L}\p{M}\p{Zs}.'’-]|\u200d)+$/u.test(value);
 const flag=env=>env.LK_BROKER_COORDINATION_ENABLED==='true' && env.LK_BROKER_SCHEMA_READY==='true';
 
-export async function brokerDesk({store,actor,body,env}) {
+export async function brokerDesk({store,actor,body,env,offset=0}) {
   guard(flag(env));
+  guard((offset===0||typeof offset==='string'&&/^\d{1,6}$/.test(offset))&&Number(offset)%50===0,400);
   return store.withCoordination(actor,false,async q=>{
     const actorId=actor.actorId;
     const canReview=await mayReview(q,actor,env);
@@ -41,21 +42,28 @@ export async function brokerDesk({store,actor,body,env}) {
     if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
     const receipts=await one(q,"SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready");
-    const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c WHERE c.broker_id=@actorId
-      AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
-      ${receipts.ready?`OR EXISTS(SELECT 1 FROM dbo.lk_home_handovers h WHERE h.enquiry_id=c.enquiry_id
-        AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId AND h.fee IS NOT NULL)`:''})
-      ORDER BY c.updated_at DESC,c.enquiry_id`,{actorId});
+    const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c
+      ${receipts.ready?`LEFT JOIN dbo.lk_home_handovers h ON h.enquiry_id=c.enquiry_id
+        AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId`:''}
+      WHERE c.broker_id=@actorId AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
+        ${receipts.ready?`OR h.fee IS NOT NULL OR JSON_VALUE(h.details,'$.review')='true'`:''})
+      ORDER BY ${receipts.ready?`CASE WHEN JSON_VALUE(h.details,'$.pending') IS NOT NULL THEN 0
+        WHEN JSON_VALUE(h.details,'$.receipt.id') IS NOT NULL THEN 2 ELSE 1 END,`:''}
+        c.updated_at DESC,c.enquiry_id`,{actorId});
     // Signing ends the assignment. Only a separate, earned fee projection can remain.
     const items=[];
+    let skip=Number(offset);
     for (const row of rows) {
       try {
         const {view}=await coordinate(q,null,{actor,id:row.id,owner:false,env});
-        if (view?.role==='broker') {items.push({id:row.id});}
+        if (view?.role==='broker') {
+          if (skip>0) {skip--;continue;}
+          items.push({id:row.id});
+        }
       } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
-      if (items.length===50) {break;}
+      if (items.length>50) {break;}
     }
-    return {canReview,profile,items};
+    return {canReview,profile,items:items.slice(0,50),hasMore:items.length>50,offset:Number(offset)};
   });
 }
 
@@ -200,10 +208,12 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     row.display_name=profile?.display_name;
   }
   const {f,viewing}=await facts(q,e,row,env);
-  if (f.agreement==='active') {
-    const result=await ordinaryHandover(q,{e,row,f,role,who,body});
+  if (['active','closed'].includes(f.agreement)) {
+    const result=await ordinaryHandover(q,{e,row,f,role,who,body,checkWrite});
     if (result) {return result;}
+    if (f.agreement==='closed') {guard(body===undefined&&role!=='broker');return {view:null};}
   }
+  if (body!==undefined) {guard(env.PROPERTY_RENTAL_OFFERS_ENABLED==='true',409);}
   if (!owner && !row) {guard(body===undefined);return {view:null};}
   if (body!==undefined) {
     const {state,event,viewing:appointment}=change(f,s,role,body,now);

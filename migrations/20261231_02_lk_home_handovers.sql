@@ -31,4 +31,28 @@ BEGIN
   PRIMARY KEY(agreement_id,revision), UNIQUE(broker_id,reference)
  );
 END;
+-- One bank reference identifies one fee. Corrections preserve the original slip.
+IF OBJECT_ID(N'dbo.lk_fee_corrections',N'U') IS NULL
+BEGIN
+ CREATE TABLE dbo.lk_fee_corrections(
+  agreement_id UNIQUEIDENTIFIER NOT NULL, revision INT NOT NULL, original_revision INT NOT NULL,
+  image VARBINARY(MAX) NOT NULL CHECK(DATALENGTH(image) BETWEEN 1 AND 180000),
+  submitted_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  PRIMARY KEY(agreement_id,revision), CHECK(revision>original_revision),
+  FOREIGN KEY(agreement_id,original_revision) REFERENCES dbo.lk_fee_slips(agreement_id,revision)
+ );
+END;
+IF OBJECT_ID(N'dbo.lk_move_in_slips',N'U') IS NULL
+BEGIN
+ CREATE TABLE dbo.lk_move_in_slips(
+  agreement_id UNIQUEIDENTIFIER NOT NULL REFERENCES dbo.lk_home_handovers(agreement_id),
+  revision INT NOT NULL, kind VARCHAR(8) NOT NULL CHECK(kind IN ('deposit','rent','combined')),
+  method VARCHAR(8) NOT NULL CHECK(method IN ('transfer','deposit')),
+  reference NVARCHAR(255) NOT NULL, amount DECIMAL(18,2) NOT NULL CHECK(amount>0),
+  image VARBINARY(MAX) NOT NULL CHECK(DATALENGTH(image) BETWEEN 1 AND 180000),
+  submitted_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  checked_at DATETIME2 NULL, matched BIT NULL,
+  PRIMARY KEY(agreement_id,revision)
+ );
+END;
 COMMIT TRANSACTION;
