@@ -50,6 +50,13 @@ const eligible=approvedPlacement(profileSource,outside);
 const directory=`SELECT b.public_id AS id,b.display_name AS name,b.district,b.actor_id
  ${profileSource} AND b.actor_id<>@actor AND ${outside}`;
 
+// Reissuing terms clears accepted_at. The acceptance event still retires
+// every link issued before that reservation, even after the hold expires.
+const unreserved=(ad,listing)=>`NOT EXISTS(SELECT 1 FROM dbo.property_rental_offers booked
+ WHERE booked.tenant_id=${ad}.tenant_id AND booked.property_id=${listing}.property_id
+ AND (booked.accepted_at>=${ad}.issued OR EXISTS(
+   SELECT 1 FROM dbo.property_rental_offer_events ev WHERE ev.enquiry_id=booked.enquiry_id
+   AND ev.event_type='accept' AND ev.created_at>=${ad}.issued)))`;
 const current=`SELECT a.code,a.listing,a.tenant_id,a.expires,a.accepted,a.enquiry_id,
   CASE WHEN a.starts<=SYSUTCDATETIME() THEN 1 ELSE 0 END AS started,b.display_name AS broker
  FROM dbo.lk_broker_adverts a
@@ -59,8 +66,7 @@ const current=`SELECT a.code,a.listing,a.tenant_id,a.expires,a.accepted,a.enquir
  JOIN dbo.public_listing_preferences pl ON pl.public_id=a.listing AND pl.tenant_id=a.tenant_id
  WHERE a.stopped IS NULL AND a.expires>SYSUTCDATETIME()
  AND EXISTS(SELECT 1 ${profileSource} AND b.actor_id=a.broker_id AND ${outside.replace('@tenant','a.tenant_id')})
- AND NOT EXISTS(SELECT 1 FROM dbo.property_rental_offers booked WHERE booked.tenant_id=a.tenant_id
-    AND booked.property_id=pl.property_id AND booked.accepted_at>=a.issued)
+ AND ${unreserved('a','pl')}
  AND (a.enquiry_id IS NULL OR EXISTS(
     SELECT 1 FROM dbo.lk_broker_cases c JOIN dbo.property_enquiries e ON e.id=c.enquiry_id
     LEFT JOIN dbo.property_applications ap ON ap.enquiry_id=e.id
@@ -87,8 +93,9 @@ export async function enquiryPlacement(q,env,listing,seeker){
     WHERE pref.public_id=@listing AND x.principal<>@seeker AND x.broker_id<>@seeker
       AND x.stopped IS NULL AND x.accepted IS NOT NULL AND x.published IS NOT NULL
       AND x.expires>SYSUTCDATETIME() AND ad.stopped IS NULL AND ${eligible}
-      AND NOT EXISTS(SELECT 1 FROM dbo.property_rental_offers o WHERE o.tenant_id=x.tenant_id
-        AND o.property_id=x.property_id AND o.accepted_at>=ad.issued)`,{listing,seeker});
+      AND ad.principal=x.principal AND ad.broker_id=x.broker_id AND ad.profile_id=x.profile_id
+      AND ad.accepted IS NOT NULL AND ad.starts<=SYSUTCDATETIME() AND ad.expires>SYSUTCDATETIME()
+      AND ${unreserved('ad','pref')}`,{listing,seeker});
   return row&&await lookup(q,{listing,tenant_id:row.tenant_id},env)?row:null;
 }
 
@@ -148,7 +155,13 @@ export async function mediaDesk({store,actor,owner,body,env}) {
     const homes=await availableHomes();
     const profiles=owner?await q(directory+' ORDER BY b.display_name,b.public_id',args):[];
     if (!owner) {guard((await q('SELECT b.actor_id'+profileSource+' AND b.actor_id=@actor',args)).length);}
-    const placements=await placementDesk({q,owner,args,checkWrite,profiles,body,eligible,advertise:async row=>{
+    const placements=await placementDesk({q,owner,args,checkWrite,profiles,body,eligible,
+      advertState:async row=>{
+        if(!await lookup(q,row,env)){return 'unavailable';}
+        const [live]=await q(current+' AND a.code=@code AND a.listing=@listing AND a.broker_id=@broker AND a.principal=@principal',
+          {code:row.code,listing:row.listing,broker:row.broker_id,principal:row.principal});
+        return live?.started&&live.accepted?'published':'resume';
+      },advertise:async row=>{
       guard(await lookup(q,row,env),409);
       const code=publicCode();
       const bind={...args,code,listing:row.listing,broker:row.broker_id,profile:row.profile_id,
@@ -158,7 +171,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
       await q(insert,bind);
       return code;
     }});
-    if(body?.action==='publishHome'){homes.splice(0,homes.length,...await availableHomes());}
+    if(['publishHome','resumeHome'].includes(body?.action)){homes.splice(0,homes.length,...await availableHomes());}
     if (body!==undefined&&!placementAction(body?.action)) {
       if (owner && body?.action==='handover') {
         exact(body,['action','listing','broker','days']);
@@ -170,6 +183,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
         const bind={...args,listing,broker:profile.actor_id,profile:broker};
         const [previous]=await q('SELECT code FROM dbo.lk_broker_adverts WITH(UPDLOCK,HOLDLOCK) WHERE listing=@listing AND broker_id=@broker AND stopped IS NULL',bind);
         if (previous) {
+          if(placements){guard(!(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL AND expires>SYSUTCDATETIME()',{code:previous.code})).length,409);}
           const [live]=await q(current+' AND a.code=@code',{code:previous.code});
           guard(!live,409);
           await q('UPDATE dbo.lk_broker_adverts SET stopped=SYSUTCDATETIME() WHERE code=@code',{code:previous.code});

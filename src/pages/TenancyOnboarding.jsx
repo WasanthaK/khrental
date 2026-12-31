@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
-  activateTenancy, confirmFirstRent,
+  activateTenancy, confirmFirstRent, approveFirstRentSplit,
   updateOwnerBillingSchedule,
   getTenancyOnboarding,
   initializeMoveInChecklist,
@@ -24,6 +24,27 @@ const CheckRow = ({ label, complete }) => (
     </span>
   </div>
 );
+
+function FirstRentAllocation({plan,currency,working,save}){
+  const si=document.documentElement.lang.startsWith('si');
+  const money=n=>new Intl.NumberFormat(si?'si-LK':'en-LK',{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+  const month=period=>new Intl.DateTimeFormat(si?'si-LK':'en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
+  return <section className="border rounded-lg p-4 space-y-2" data-rent-allocation>
+    <h3 className="font-semibold">{si?'කලින් ලැබුණු කුලිය':'Rent received in advance'} · {money(plan.first+plan.balance)}</h3>
+    <p>{month(plan.period)} · {money(plan.first)}</p>
+    {plan.canSplit&&<p>{month(plan.next)} · {money(plan.balance)}</p>}
+    {plan.approved?<p role="status">{si?'බෙදීම තහවුරු කළා. පැරණිම මාසයේ සිට බිල්පත් සකසන්න.':'Split confirmed. Generate invoices in order, starting with the first month.'}</p>:
+      <>
+        <p>{si?'බිල්පත් සැකසීම නවතා ඇත. නැවත මුදල් ඉල්ලන්න එපා.':'Billing is paused. Do not ask the renter to pay again.'}</p>
+        {plan.canSplit&&<form key={plan.version} onSubmit={save} className="space-y-2">
+          <label className="flex gap-2"><input required type="checkbox"/>
+            {si?'මෙම බෙදීමට කුලී නිවැසියා සහ මම එකඟ වූ බව තහවුරු කරමි.':'I confirm the renter and I agreed to apply the payment this way.'}</label>
+          <button disabled={working} className="bg-blue-700 rounded text-white px-4 py-2">{si?'බෙදීම තහවුරු කරන්න':'Confirm rent split'}</button>
+        </form>}
+        <p>{si?'වෙනත් බෙදීමක් හෝ ආපසු ගෙවීමක් සඳහා සහාය අමතන්න.':'For a different split or a refund, contact support.'} <a className="underline" href="mailto:support@quixo.online">support@quixo.online</a></p>
+      </>}
+  </section>;
+}
 
 function RentReference({transactions}) {
   const [reference,setReference]=useState('');
@@ -92,6 +113,14 @@ const TenancyOnboarding = () => {
       toast.error(result.error || 'Invitation could not be sent');
     }
     setWorking(false);
+  };
+
+  const allocateRent=async event=>{
+    event.preventDefault();
+    setWorking(true);
+    try{await approveFirstRentSplit(id,data.firstRentReview.version);await load();}
+    catch(error){toast.error(error.message||'Review the current payment.');}
+    finally{setWorking(false);}
   };
 
   const handleFirstRent=async event=>{
@@ -305,6 +334,7 @@ const TenancyOnboarding = () => {
             )}
             <div className="mt-5 space-y-3">
               <FirstRent value={data.firstRentBeforeKeys}/>
+              {data.firstRentReview&&<FirstRentAllocation plan={data.firstRentReview} currency={currency} working={working} save={allocateRent}/>}
               {data.canConfirmFirstRent&&!isActive&&readiness.checks.firstRentSatisfied===false&&
                 (readiness.checks.agreementSigned?<form onSubmit={handleFirstRent} className="space-y-3 border rounded-lg p-4">
                   <h3 className="font-medium">First month’s rent · {formatAmount(agreement.rentamount)}</h3>

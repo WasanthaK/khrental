@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {firstRentPeriod,checkFirstRentCredit,reconcileFirstRent} from '../src/api/platform/firstRentCredit.js';
+import {firstRentPeriod,checkFirstRentCredit,reconcileFirstRent,allocationReview,checkRentPeriod} from '../src/api/platform/firstRentCredit.js';
 import {normalizeIssuedInvoicePdf} from '../src/api/platform/issuedInvoicePdf.js';
 
 const lease={startdate:'2027-01-01',terms:'{"firstRentBeforeKeys":true}',rentamount:48000};
@@ -48,4 +48,25 @@ test('The issued document only asks for the remaining amount',()=>{
   assert.equal(make(48000).total,'LKR 0.00');
   assert.equal(make(48200).total,'LKR 200.00');
   assert.throws(()=>make(47000));
+});
+
+test('Partial months require a recorded owner decision, preserve cents and hold later periods',async()=>{
+  const agreement={...lease,id:'lease',startdate:'2027-01-16',enddate:'2027-12-31'};
+  const review=allocationReview(agreement,[event],[]);
+  assert.deepEqual([review.first,review.balance,review.approved],[24774.19,23225.81,false]);
+  assert.equal(checkRentPeriod(agreement,'2027-03'),true);
+  const decision={actor_user_id:'owner',metadata:JSON.stringify({...review,approved:true})};
+  assert.equal(allocationReview(agreement,[event],[decision]).approved,true);
+  assert.equal(allocationReview({...agreement,startdate:'2027-01-17'},[event],[decision]).approved,false);
+  assert.equal(allocationReview(agreement,[event,event],[decision]).approved,false);
+  assert.equal(allocationReview({...agreement,enddate:'2027-01-29'},[event],[]).canSplit,false);
+  const query=async(tx,sql)=>{
+    if(sql.includes('FROM agreements')){return [agreement];}
+    if(sql.includes('first_rent_confirmed')){return [event];}
+    return [];
+  };
+  for(const billingperiod of ['2027-01','2027-02','2027-03']){
+    await assert.rejects(reconcileFirstRent({},query,{...invoice,billingperiod},[{component_type:'rent',amount:48000}],48000),
+      {code:'FIRST_RENT_REVIEW'});
+  }
 });

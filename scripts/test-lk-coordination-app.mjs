@@ -81,6 +81,9 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   const terms={broker:owner.directory.find(p=>p.name==='Sample Broker').id,start:null,end:Date.now()+86400000,fee:75000,agree:true};
   const retry=()=>command('owner','invite',terms,owner.revision);
   assert.deepEqual((await Promise.all([retry(),retry()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal((await request('broker')).status,404);
+  assert.equal((await read('renter')).phase,'brokerConsent');
+  await screens('approveBroker');
   assert.equal((await read('broker')).phase,'invitation');
   assert.equal((await read('broker')).rent,undefined);
   assert.equal((await request('relief')).status,404);
@@ -90,20 +93,29 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
     FROM dbo.management_billing_accounts WHERE tenant_id=@tenantId`,{tenantId});
   const billingBefore=await billingState();
   assert.equal(billingBefore[0].stripe_subscription_id,null);
-  await placements({request,ok,q,tenantId,terms});
-  // A different property with no listing row. Keep both previous open
-  // enquiries so the duplicate-enquiry guard is still exercised independently.
-  const fresh=randomUUID();
-  await q(`INSERT dbo.properties(id,tenant_id,name,address,country_code,propertytype,status,checklistitems,rentalvalues)
-    VALUES(@fresh,@tenantId,'Hill cottage','Never disclose','LK','house','inactive','[]','{"rent":48000}');
-    DELETE FROM dbo.public_listing_preferences WHERE property_id=@fresh AND tenant_id=@tenantId`,{fresh,tenantId});
+  await placements({request,ok,q,tenantId,terms,users});
+  // Use a new organization, the normal property API and real signed-in browser sessions.
+  const free=users.free;
+  const freeBilling=async()=>one(`SELECT
+    (SELECT COUNT(*) FROM dbo.management_billing_accounts WHERE tenant_id=@tenantId) accounts,
+    (SELECT COUNT(*) FROM dbo.management_billing_commands WHERE tenant_id=@tenantId) commands`,{tenantId:free.tenantId});
+  assert.deepEqual(await freeBilling(),{accounts:0,commands:0});
+  const created=await fetch(origin+'/api/platform/query',{method:'POST',headers:{
+    Origin:origin,Authorization:'Bearer '+free.token,'x-tenant-id':free.tenantId,'Content-Type':'application/json'},
+    body:JSON.stringify({table:'properties',action:'insert',payload:{name:'Hill cottage',address:'Never disclose',
+      country_code:'LK',propertytype:'house',status:'inactive',checklistitems:[],rentalvalues:{rent:48000,listingCategory:'residential'}}})});
+  assert.equal(created.status,200,'New owner must be able to save a private property');
+  const {id:fresh}=await one("SELECT id FROM dbo.properties WHERE tenant_id=@tenantId AND status='inactive'",{tenantId:free.tenantId});
+  assert.ok(fresh);
   await screens('homePlacement');
   const browserRows=await q(`SELECT e.id FROM dbo.property_enquiries e JOIN dbo.lk_broker_cases c ON c.enquiry_id=e.id
     WHERE e.tenant_id=@tenantId AND e.property_id=@fresh AND e.consent_version='owner-broker-v1'
-    AND JSON_VALUE(c.details,'$.status')='revoked'`,{tenantId,fresh});
+    AND JSON_VALUE(c.details,'$.status')='revoked'`,{tenantId:free.tenantId,fresh});
+  assert.deepEqual(await freeBilling(),{accounts:0,commands:0});
+  console.log('LK_FREE_APPOINTMENT=PASS fresh_owner private_insert no_subscription no_comp no_billing_commands');
   assert.equal(browserRows.length,2);
   assert.deepEqual(await billingState(),billingBefore,'Placement and publication must leave management billing unchanged');
-  await q('UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE tenant_id=@tenantId AND property_id=@fresh',{tenantId,fresh});
+  await q('UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE tenant_id=@tenantId AND property_id=@fresh',{tenantId:free.tenantId,fresh});
   await screens('coordination');
   await testEarlyStages({tenantId,users,q,one,request,ok,terms});
   assert.equal((await read('owner')).phase,'checkDraft');
@@ -113,6 +125,13 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.equal((await command('broker','prepare',{checklist:'ready'},prior)).status,404);
   assert.equal((await request('broker')).status,404);
   assert.deepEqual((await ok(request('broker',undefined,desk))).items,[]);
+  const decision=await read('renter');
+  assert.equal(decision.broker,'Second Broker');
+  assert.equal(decision.lead,'owner');
+  assert.equal((await request('relief')).status,404);
+  assert.equal((await command('relief','acceptWork',{agree:true},decision.revision)).status,404);
+  await ok(command('renter','allowBroker'));
+  assert.equal((await command('renter','keepOwner',{},decision.revision)).status,409);
   await ok(command('relief','acceptWork',{agree:true}));
   assert.equal((await command('relief','sign')).status,404);
   assert.equal((await command('relief','issue')).status,404);
@@ -129,6 +148,7 @@ export async function coordinationChecks({origin,id,users,tenantId,one,q,screens
   assert.notEqual(renewed.id,current.id);
   assert.equal((await command('owner','invite',{...terms,broker:current.id})).status,404);
   await ok(command('owner','invite',{...terms,broker:renewed.id,fee:40000}));
+  await ok(command('renter','allowBroker'));
   assert.equal((await read('relief')).phase,'invitation');
   await ok(command('relief','acceptWork',{agree:true}));
   const old=(await read('relief')).revision;
@@ -224,7 +244,7 @@ export async function runCoordinationScreens(open,errors) {
 }
 
 // A second enquiry starts without an application, offer or lease.
-async function placements({request,ok,q,tenantId,terms}){
+async function placements({request,ok,q,tenantId,terms,users}){
   const home=randomUUID(),kit='/media-kit';
   const read=who=>ok(request(who,undefined,kit));
   await q(`INSERT dbo.properties(id,tenant_id,name,address,country_code,propertytype,status,checklistitems,rentalvalues)
@@ -290,12 +310,51 @@ async function placements({request,ok,q,tenantId,terms}){
   }
   const jobs=(await ok(request('broker',undefined,'/broker-desk'))).items;
   for(const id of ids){assert.ok(jobs.some(j=>j.id===id));}
-  await ok(request('owner',action(live,'stopHome'),kit));
+  const booking={home,tenantId,id:ids[0]};
+  await q(`INSERT dbo.property_rental_offers(enquiry_id,tenant_id,property_id,application_version,status,version,currency,rent,deposit,
+    fees,start_date,end_date,terms,offer_until,hold_until,accepted_at,consent_version)
+    VALUES(@id,@tenantId,@home,1,'accepted',1,'LKR',48000,48000,0,CAST(SYSUTCDATETIME() AS DATE),
+      DATEADD(year,1,SYSUTCDATETIME()),'Sample lease',DATEADD(day,1,SYSUTCDATETIME()),DATEADD(day,3,SYSUTCDATETIME()),
+      SYSUTCDATETIME(),'rental-offer-v1');
+    INSERT dbo.property_rental_offer_events(enquiry_id,version,event_type,snapshot) VALUES(@id,1,'accept','{}')`,booking);
+  assert.equal((await read('owner')).placements.items[0].status,'unavailable');
+  assert.equal(await publicAdvert(q,process.env,ad.code),null);
+  for(const status of ['expired','withdrawn','invalidated','offered']){
+    await q(`UPDATE dbo.property_rental_offers SET status=@status,version=version+1,
+      accepted_at=CASE WHEN @status='offered' THEN NULL ELSE accepted_at END WHERE enquiry_id=@id`,{...booking,status});
+    assert.equal((await read('owner')).placements.items[0].status,'resume');
+    assert.equal((await read('broker')).placements.items[0].status,'resume');
+    assert.equal(await publicAdvert(q,process.env,ad.code),null);
+    assert.deepEqual(await target(),{});
+  }
+  const resume=(await read('owner')).placements.items[0];
+  assert.equal((await request('broker',action(resume,'resumeHome'),kit)).status,409);
+  assert.equal((await request('owner',action(live,'resumeHome'),kit)).status,409);
+  const renewed=await ok(request('owner',action(resume,'resumeHome'),kit));
+  const newAd=renewed.kits.find(k=>k.assigned);
+  assert.notEqual(newAd.code,ad.code);
+  assert.equal(await publicAdvert(q,process.env,ad.code),null);
+  assert.equal((await publicAdvert(q,process.env,newAd.code)).broker,'Sample Broker');
+  assert.deepEqual(await target(),{id:live.id,name:'Sample Broker'});
+  assert.equal((await request('owner',action(resume,'resumeHome'),kit)).status,409);
+  await ok(request('owner',action(renewed.placements.items[0],'stopHome'),kit));
   assert.equal(await publicAdvert(q,process.env,ad.code),null);
   assert.deepEqual(await target(),{});
   for(const id of ids){assert.equal((await request('broker',undefined,'/'+id+'/coordination')).status,404);}
   assert.equal((await submit('renter',{...message,placementId:live.id})).json.code,'PLACEMENT_CHANGED');
   await q("UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE property_id=@home",{home});
+  // Simulate an appointment left by a former administrator. The successor
+  // may close it without receiving past case data or the power to publish it.
+  const again=await ok(request('owner',appoint,kit));
+  const old=again.placements.items[0];
+  await q("UPDATE dbo.lk_broker_placements SET principal=@former WHERE id=@id",{former:users.free.id,id:old.id});
+  const orphan=(await read('owner')).placements.items[0];
+  assert.equal(orphan.status,'orphaned');
+  assert.deepEqual(Object.keys(orphan).sort(),['id','name','revision','status']);
+  assert.equal((await request('owner',action(orphan,'publishHome'),kit)).status,404);
+  const ended=await ok(request('owner',action(orphan,'stopHome'),kit));
+  assert.ok(ended.placements.homes.some(h=>h.id.toLowerCase()===home));
+  console.log('LK_PAUSED_APPOINTMENT_SQL=PASS expiry withdrawal invalidation reissue new_link successor');
   console.log('LK_HOME_APPOINTMENT_SQL=PASS private accept publish consent two_enquiries retry revoke');
 }
 
@@ -345,6 +404,7 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   const renew=(await ok(kits('owner',send))).kits.find(k=>k.home?.id===listing);
   await ok(kits('broker',{action:'accept',code:renew.code}));
   await act('owner','invite',terms);
+  await act('renter','allowBroker');
   await act('broker','acceptWork',{agree:true});
   const kit=(await ok(kits('broker'))).kits.find(k=>k.home?.id===listing);
   assert.equal(kit.status,'ready');
@@ -453,6 +513,7 @@ async function testEarlyStages({tenantId,users,q,one,request,ok,terms}) {
   {id,tenantId,renter:users.applicant.id});
   assert.deepEqual(await links(),{n:0,memberships:0});
   await act('owner','invite',terms);
+  await act('renter','allowBroker');
   await act('broker','acceptWork',{agree:true});
   await act('broker','proposeDraft',{checklist:'ready',templateId});
   const refreshed=(await ok(api('owner','offer'))).preparation;

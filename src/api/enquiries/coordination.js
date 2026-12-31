@@ -31,6 +31,7 @@ export function progress(f,s,now) {
     ['declined','withdrawn'].includes(f.application) || ['withdrawn','declined','expired','invalidated'].includes(f.offer) ||
     f.agreement==='cancelled' || expired || (f.offer==='offered' && f.offerEnd<=now);
   const eligible=!!s && f.authorised && s.end>now && !stopped && !closed;
+  const pendingConsent=eligible && s.status==='awaitingRenter';
   const invited=eligible && s.status==='invited';
   const accepted=eligible && s.status==='accepted';
   const active=accepted && now>=s.start;
@@ -38,6 +39,7 @@ export function progress(f,s,now) {
   let phase,turn;
   if (closed) {[phase,turn]=['handover','owner'];}
   else if (stopped) {[phase,turn]=['stopped',null];}
+  else if (pendingConsent) {[phase,turn]=['brokerConsent','renter'];}
   else if (invited) {[phase,turn]=['invitation','broker'];}
   else if (accepted && !active) {[phase,turn]=['scheduled','owner'];}
   else if (f.offer==='agreement') {
@@ -62,7 +64,7 @@ export function progress(f,s,now) {
     [phase,turn]=active && s.recommendation?.version!==f.applicationVersion?['recommend','broker']:['choose','owner'];
   } else if (f.viewing==='completed'||f.application==='needs_information') {[phase,turn]=['apply','renter'];}
   else {[phase,turn]=['viewing',f.viewing==='proposed'?'renter':lead];}
-  return {lead,phase,turn,active,invited,accepted,closed,stopped};
+  return {lead,phase,turn,active,pendingConsent,invited,accepted,closed,stopped};
 }
 
 // Revisions also cover changes from other screens, including a replaced lease draft.
@@ -78,11 +80,12 @@ export function project(f,s,role,now) {
   const actions=[];
   if (!p.stopped && !p.closed) {
     if (owner) {
-      if (!p.accepted && !p.invited) {actions.push('invite');}
+      if (!p.accepted && !p.invited && !p.pendingConsent) {actions.push('invite');}
       if (p.active && !s.question) {actions.push('ask');}
-      if (p.accepted || p.invited) {actions.push('replace');}
-      if (s && ['invited','accepted'].includes(s.status)) {actions.push('takeOver');}
+      if (p.accepted || p.invited || p.pendingConsent) {actions.push('replace');}
+      if (s && ['awaitingRenter','invited','accepted'].includes(s.status)) {actions.push('takeOver');}
     }
+    if (renter && p.pendingConsent) {actions.push('allowBroker','keepOwner');}
     if (broker && p.invited) {actions.push('acceptWork','declineWork');}
     if (broker && p.active) {
       if (p.phase==='viewing' && f.viewingsEnabled) {actions.push('viewing');}
@@ -125,7 +128,7 @@ export function project(f,s,role,now) {
     }
     if (s && s.draft===f.document && p.phase==='checkDraft') {view.checklist=s.checklist;}
   }
-  if (p.active || owner) {view.broker=f.name;}
+  if (p.active || owner || (renter && p.pendingConsent)) {view.broker=f.name;}
   if (s?.question && p.active && (owner || broker)) {
     view.replyBy=s.question+day;
     view.late=now>=view.replyBy;
@@ -163,11 +166,17 @@ export function change(f,previous,role,body,now) {
       start>=now && start<data.end && amount(data.fee) && data.agree===true,400);
     guard(action!=='replace'||!sameId(data.broker,s.profile),409);
     // Replacement needs new consent. Previous fee and introduction history remain in the log.
-    s={profile:data.broker,status:'invited',start,end:data.end,fee:data.fee};
+    s={profile:data.broker,status:'awaitingRenter',start,end:data.end,fee:data.fee};
     if (previous?.request && previous.request.offer===f.offerVersion && f.offer==='offered') {s.request={...previous.request,relayed:true};}
     Object.assign(event,{start,end:s.end,fee:s.fee});
     break;
   }
+  case 'allowBroker':
+  case 'keepOwner':
+    exact(data,[]);
+    s.status=action==='allowBroker'?'invited':'declined';
+    event.profile=s.profile;
+    break;
   case 'acceptWork':
     exact(data,['agree']);guard(data.agree===true,400);s.status='accepted';
     Object.assign(event,{start:s.start,end:s.end,fee:s.fee});break;

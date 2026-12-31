@@ -112,7 +112,7 @@ export default function MediaKit({call,owner=false}){
       const match=!expected||result.kits.some(k=>k.code===expected.code&&k.status==='ready'&&
         k.home.version===expected.home.version&&k.broker===expected.broker);
       if(!match){tell(t('The listing changed. Check the latest details and replace old posts.|දැන්වීම වෙනස් වුණා. නව විස්තර බලා පරණ දැන්වීම් වෙනස් කරන්න.'));}
-      else if(body&&['appoint','acceptHome','publishHome','stopHome'].includes(body.action)){
+      else if(body&&['appoint','acceptHome','publishHome','resumeHome','stopHome'].includes(body.action)){
         tell('');report(body.action==='stopHome'?t('Appointment ended.|පත්වීම අවසන් කළා.'):t('Saved. Check the next step below.|සුරකින ලදී. මීළඟ පියවර පහතින් බලන්න.'));
       }
       else if(body){report('');tell(body.action==='stop'?t('Link closed. Remove any posts elsewhere.|සබැඳිය නතර කළා. අනෙක් දැන්වීම් ඉවත් කරන්න.'):
@@ -121,7 +121,7 @@ export default function MediaKit({call,owner=false}){
       setData(result);return match;
     }catch(error){
       if(ticket===seq.current){
-        if(body&&['appoint','acceptHome','publishHome','stopHome'].includes(body.action)){
+        if(body&&['appoint','acceptHome','publishHome','resumeHome','stopHome'].includes(body.action)){
           report(t('This home or appointment may have changed. Refresh and check before trying again.|නිවස හෝ පත්වීම වෙනස් වී තිබිය හැකියි. නැවත උත්සාහ කිරීමට පෙර යාවත්කාලීන කර බලන්න.'));
           return false;
         }

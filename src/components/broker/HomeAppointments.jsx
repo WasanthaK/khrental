@@ -52,6 +52,11 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
       {notice&&<p role="status">{notice}</p>}
       {items.map(row=>{
         const act=(action,fields={})=>submit({action,id:row.id,revision:row.revision,...fields});
+        if(row.status==='orphaned'){return <article className="home-task" key={row.id} data-home-status="orphaned">
+          <h3>{row.name}</h3>
+          <p>{t('The administrator who appointed the broker no longer has access. End this appointment to choose a broker. Past enquiries stay private.|තැරැව්කරු පත් කළ පරිපාලකයාට දැන් ප්‍රවේශය නැහැ. නව පත්වීමක් සඳහා මෙම පත්වීම අවසන් කරන්න. පෙර විමසීම් පෞද්ගලිකව පවතී.')}</p>
+          <button disabled={busy} data-end-home onClick={()=>act('stopHome')}>{t('End this appointment|මෙම පත්වීම අවසන් කරන්න')}</button>
+        </article>;}
         return <article key={row.id} className="home-task" data-home-status={row.status}>
           <h3>{owner?row.name:row.title}{row.area?' · '+row.area:''}</h3>
           {owner&&<strong>{row.broker}</strong>}
@@ -77,6 +82,11 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
           </>:<p>{t('The owner must approve publication next.|මීළඟට හිමිකරු දැන්වීම අනුමත කළ යුතුයි.')}</p>)}
           {row.status==='published'&&<p>{owner?row.broker+' '+t('handles new enquiries. You can follow each one below.|නව විමසීම් භාර ගනී. ඔබට ඒවා පහතින් බලන්න පුළුවන්.'):
             t('Use Share a property below. You handle new enquiries until signing.|පහත නිවසක විස්තර බෙදා ගන්න තෝරන්න. අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න.')}</p>}
+          {row.status==='unavailable'&&<p>{t('This home is unavailable. The broker link is paused. Check availability before sharing again.|නිවස දැන් ලබා ගත නොහැකියි. තැරැව්කරුගේ සබැඳිය නවතා ඇත. නැවත බෙදා ගැනීමට පෙර බලන්න.')}</p>}
+          {row.status==='resume'&&(owner?<>
+            <p>{t('New enquiries come to you. To let the broker handle them again, approve a new link. The old link stays closed.|නව විමසීම් ඔබට ලැබේ. ඒවා නැවත තැරැව්කරුට භාර දීමට අලුත් සබැඳිය අනුමත කරන්න. පැරණි සබැඳිය ක්‍රියා නොකරයි.')}</p>
+            <button className="lk-primary" disabled={busy} data-resume-home onClick={()=>act('resumeHome')}>{t('Approve new link|නව සබැඳිය අනුමත කරන්න')}</button>
+          </>:<p>{t('The owner handles new enquiries until they approve a new link. Remove the old advert.|නව සබැඳිය අනුමත කරන තෙක් නව විමසීම් හිමිකරු භාර ගනී. පැරණි දැන්වීම ඉවත් කරන්න.')}</p>)}
           {row.status==='paused'&&<p>{t('Broker unavailable. End this appointment to choose someone else.|තැරැව්කරු දැනට නැහැ. වෙනත් අයෙකු තෝරා ගැනීමට පත්වීම අවසන් කරන්න.')}</p>}
           <details><summary>{t('End appointment|පත්වීම අවසන් කරන්න')}</summary>
             <p>{t('The broker loses the link and access to these enquiries. The listing stays as it is.|තැරැව්කරුගේ සබැඳිය හා මෙම විමසීම්වලට ප්‍රවේශය නතර වෙයි. නිවසේ දැන්වීම වෙනස් නොවේ.')}</p>

@@ -35,7 +35,7 @@ try {
   await ensureAuthSchema();
   const q=async(text,params={})=>{const r=pool.request();for(const [k,v] of Object.entries(params)){r.input(k,v);}return (await r.query(text)).recordset||[];};
   const one=async(...args)=>(await q(...args))[0];
-  const fixture=async label=>{
+  const fixture=async(label,empty=false)=>{
     const t=await one("INSERT tenants(name,slug,status) OUTPUT INSERTED.id VALUES(@label,@label,'active')",{label});
     const tenantId=t.id;
     const person=async role=>{
@@ -45,7 +45,9 @@ try {
       const record=await createAuthRecord({authId,appUserId:u.id,email,role,password:crypto.randomBytes(24).toString('hex')});
       return {id:u.id,token:(await issueAuthSession(record)).accessToken};
     };
-    const owner=await person('admin'),renter=await person('rentee');
+    const owner=await person('admin');
+    if(empty){return {tenantId,owner};}
+    const renter=await person('rentee');
     const p=await one("INSERT properties(tenant_id,name,status,checklistitems) OUTPUT INSERTED.id VALUES(@tenantId,@label,'available','[]')",{tenantId,label});
     const a=await one("INSERT agreements(tenant_id,renteeid,propertyid,status,depositamount,signature_status) OUTPUT INSERTED.id VALUES(@tenantId,@renteeId,@propertyId,'signed',125000,'completed')",{tenantId,renteeId:renter.id,propertyId:p.id});
     return {tenantId,owner,renter,propertyId:p.id,agreementId:a.id};
@@ -271,10 +273,12 @@ try {
   const exitAt=(agreementId,suffix,...rest)=>request(`/api/tenancy-exit/agreements/${agreementId}${suffix}`,...rest);
   const onboardingAt=(agreementId,suffix,...rest)=>request(`/api/tenancies/${agreementId}${suffix}`,...rest);
   const {generateMonthlyInvoicesForTenant}=await import('../src/api/platform/monthlyBillingService.js');
-  for (const timing of ['later','before','combined']) {
+  for (const timing of ['later','before','combined','midmonth']) {
     const required=timing!=='later';
     const id=await tenancyFixture('Test handover '+timing,'draft','completed');
     const at=(suffix,...args)=>onboardingAt(id,suffix,...args);
+    const partial=timing==='midmonth';
+    if(partial){await q("UPDATE agreements SET startdate='2026-01-16',rentamount=48000 WHERE id=@id",{id});}
     const terms=JSON.stringify({firstRentBeforeKeys:required});
     await q(`UPDATE agreements SET terms=@terms WHERE id=@id;
       UPDATE properties SET checklistitems=N'["Inspect rooms"]' WHERE id=(SELECT propertyid FROM agreements WHERE id=@id)`,{id,terms});
@@ -285,7 +289,7 @@ try {
     assert.equal((await at('/activate',{})).status,409,'deposit still required');
     const ref='deposit-'+timing;
     assert.equal((await at('/deposits',{...deposit,paymentReference:ref})).status,201);
-    const payment={received:true,amount:'150000.00',reference:'RENT-TEST-01'};
+    const payment={received:true,amount:partial?'48000.00':'150000.00',reference:partial?'PARTIAL-TEST':'RENT-TEST-01'};
     assert.equal((await get()).readiness.canActivate,!required);
     assert.equal((await at('/first-rent',payment,a.renter)).status,403);
     if (required) {
@@ -313,6 +317,23 @@ try {
     const bill=billingPeriod=>generateMonthlyInvoicesForTenant({
       tenantId:a.tenantId,agreementId:id,billingPeriod,actorUserId:a.owner.id
     });
+    if(partial){
+      for(const period of ['2026-01','2026-02','2026-03']){
+        assert.equal((await bill(period)).errors[0].code,'FIRST_RENT_REVIEW');
+      }
+      assert.equal((await q('SELECT id FROM invoices WHERE agreementid=@id',{id})).length,0);
+      const plan=(await get()).firstRentReview;
+      assert.deepEqual([plan.first,plan.balance,plan.approved],[24774.19,23225.81,false]);
+      const confirm={agreed:true,version:plan.version};
+      const path='/first-rent-allocation';
+      assert.equal((await at(path,confirm,a.renter)).status,403);
+      assert.equal((await at(path,{...confirm,version:'stale'})).status,409);
+      assert.equal((await at(path,{...confirm,agreed:false})).status,409);
+      for(let i=0;i<2;i++){assert.equal((await at(path,confirm)).status,200);}
+      assert.equal((await get()).firstRentReview.approved,true);
+      assert.equal((await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_split'",{id})).length,1);
+      assert.equal((await bill('2026-02')).errors[0].code,'FIRST_RENT_REVIEW');
+    }
     for(const month of ['2026-01','2026-02']){
       const generated=await bill(month);
       assert.deepEqual(generated.errors,[]);
@@ -323,9 +344,10 @@ try {
         FROM invoices i LEFT JOIN payments p ON p.tenant_id=i.tenant_id AND p.invoiceid=i.id AND p.status='verified'
         WHERE i.agreementid=@id AND i.billingperiod=@month GROUP BY i.totalamount`,{id,month});
       const paid=required && month==='2026-01';
-      assert.equal(row.credits,paid?1:0);
-      assert.equal(row.outstanding,paid?0:150000);
-      if(month==='2026-01'){
+      const balance=paid?0:partial?24774.19:150000;
+      assert.equal(row.credits,paid||partial?1:0);
+      assert.equal(row.outstanding,balance);
+      if(month==='2026-01'||partial){
         const invoice=await one("SELECT id FROM invoices WHERE agreementid=@id AND billingperiod=@month",{id,month});
         const url='/api/test-billing/invoices/'+invoice.id;
         const before=capturedInvoices.length;
@@ -334,17 +356,24 @@ try {
         assert.equal(issued.json.data.invoice.status,paid?'paid':'pending');
         assert.equal(capturedInvoices.length,before+1,JSON.stringify(issued.json.data.delivery));
         assert.ok(capturedInvoices[before].attachments[0]);
-        assert.match(capturedInvoices[before].text,paid?/Amount due: 0\.00\./:/Amount due: 150000\.00\./);
+        assert.ok(capturedInvoices[before].text.includes('Amount due: '+balance.toFixed(2)+'.'));
         if(paid){assert.match(capturedInvoices[before].text,/Paid in full/);}
         const account=await request(url+'/account',undefined,a.renter);
         assert.equal(account.status,200,JSON.stringify(account.json.error));
-        assert.equal(account.json.data.outstandingBalance,paid?0:150000);
-        assert.equal(account.json.data.receipts.length,paid?1:0);
+        assert.equal(account.json.data.outstandingBalance,balance);
+        assert.equal(account.json.data.receipts.length,paid||partial?1:0);
         assert.equal((await request(url+'/issue',{})).status,409);
         assert.equal(capturedInvoices.length,before+1);
         assert.equal((await bill(month)).skipped.length,1);
         const [receipts]=await q("SELECT COUNT(*) n FROM payment_receipts WHERE invoice_id=@invoice",{invoice:invoice.id});
-        assert.equal(receipts.n,paid?1:0);
+        assert.equal(receipts.n,paid||partial?1:0);
+        if(partial&&month==='2026-02'){
+          const totals=await one(`SELECT SUM(p.amount) AS amount,COUNT(DISTINCT p.transactionreference) AS parts
+            FROM payments p JOIN invoices i ON i.id=p.invoiceid WHERE i.agreementid=@id AND p.status='verified'`,{id});
+          assert.deepEqual(totals,{amount:48000,parts:2});
+          assert.equal((await get()).deposit.securityDeposit,125000);
+          assert.equal((await bill('2026-03')).created.length,1);
+        }
         console.log('FIRST_RENT_ISSUE_SQL=PASS '+timing+' renter_balance receipt email_capture repeated_issue');
       }
     }
@@ -476,7 +505,7 @@ try {
   console.log('R5_MANAGEMENT_WRITES_SQL=PASS database_expiry tenancy_mutation_matrix no_partial_writes billing_day_audit_rollback retained_reads scoped_complimentary');
   console.log('R5_EXIT_SQL=PASS notice_ack isolation inspection settlement refund_reference closure_race stock_release history renter_readback');
   const {verifyLeaseApp}=await import('./test-lease-app-sql.mjs');
-  await verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,denyExpired});
+  await verifyLeaseApp({app,pool,q,one,a,b,free:await fixture('r5-free',true),origin,onboardingAt,denyExpired});
   console.log('R5_ONBOARDING_SQL=PASS empty_denial repair concurrency deposits replay conflict rollback isolation activation readback retained_inspection renter_access');
 } finally {
   await new Promise(r=>server?server.close(r):r());await closeMssqlPool?.();await pool?.close();if(started){docker(['rm','-f',name]);}

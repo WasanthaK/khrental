@@ -12,7 +12,7 @@ import {createAuthRecord,issueAuthSession,authenticateAccessToken} from '../src/
 import {initialLeaseAnswers} from '../src/utils/leaseDraft.js';
 import {workspace} from '../tests/lease-completion-fixture.js';
 
-export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,denyExpired}) {
+export async function verifyLeaseApp({app,pool,q,one,a,b,free,origin,onboardingAt,denyExpired}) {
   const {tenantId}=a;
   // A fresh account outside the owner workspace, just as for an accepted offer.
   const now=Date.now();
@@ -143,10 +143,11 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,den
     const {status,json}=await share(1);
     return {status,json:{error:json}};
   });
+  users.free={...free.owner,tenantId:free.tenantId};
   users.staff=await person('Profile reviewer');
   users.visitor=await person('First browser applicant');
   users.visitorSi=await person('Second browser applicant');
-  for (const side of ['owner','broker','renter','staff','visitor','visitorSi']) {
+  for (const side of ['owner','broker','renter','staff','visitor','visitorSi','free']) {
     users[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:users[side].id});
   }
   const screens=await prepareLeaseScreens({app,origin,users,tenantId,id,agreementId});
@@ -426,7 +427,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   const errors=[];
   const open=async(who,width,listing)=>{
-    const identity=({inbox:'owner',principal:'owner',applicant:'renter',publisher:'broker'})[who]||who;
+    const identity=({inbox:'owner',principal:phase==='homePlacement'?'free':'owner',applicant:'renter',publisher:'broker'})[who]||who;
     const context=await browser.createBrowserContext();
     const page=await context.newPage();
     page.setDefaultTimeout(12000);
@@ -445,7 +446,7 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       window._env_={...brokerFlags,...(listing?{VITE_PROPERTY_ENQUIRIES_UI_ENABLED:'true'}:{}),VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
       localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token,user}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
-    },{listing,brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:null});
+    },{listing,brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:identity==='free'?users.free.tenantId:null});
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }
@@ -477,6 +478,19 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     assert.equal(await page.$eval('.lease-turn strong',el=>el.innerText),label);
   };
   try {
+    if (phase==='approveBroker') {
+      const renter=await open('applicant',360);
+      const task='[data-stage=brokerConsent]';
+      await renter.waitForSelector(task+' [data-broker-choice]',{visible:true});
+      assert.match(await renter.$eval(task,e=>e.innerText),/Sample Broker/);
+      assert.ok(await renter.$(task+' [data-task=keepOwner]'));
+      await renter.click(task+' [data-task=allowBroker]');
+      await renter.waitForSelector(task+' form button[type=submit]');
+      await renter.click(task+' form button[type=submit]');
+      await renter.waitForSelector('[data-stage=invitation]',{visible:true});
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (phase==='homePlacement') {await placementScreens(open,errors);return;}
     if (phase==='media') {await mediaScreens(open,errors);return;}
     if (phase==='profile') {

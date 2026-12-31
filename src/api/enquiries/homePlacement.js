@@ -5,7 +5,7 @@ import {parsePreferenceInput} from '../publicListings/contract.js';
 import {PUBLIC_LISTING_SELECT_SQL} from '../publicListings/store.js';
 
 export const hasPlacements=async q=>!!(await q("SELECT OBJECT_ID('dbo.lk_broker_placements','U') AS ready"))[0]?.ready;
-export const placementAction=action=>['appoint','acceptHome','publishHome','stopHome'].includes(action);
+export const placementAction=action=>['appoint','acceptHome','publishHome','resumeHome','stopHome'].includes(action);
 
 const homes=`SELECT p.id,p.name,p.status,${PUBLIC_LISTING_SELECT_SQL}
  FROM dbo.properties p LEFT JOIN dbo.public_listing_preferences pref ON pref.tenant_id=p.tenant_id AND pref.property_id=p.id
@@ -16,6 +16,8 @@ const homes=`SELECT p.id,p.name,p.status,${PUBLIC_LISTING_SELECT_SQL}
  AND NOT EXISTS(SELECT 1 FROM dbo.property_rental_offers o WHERE o.tenant_id=@tenant AND o.property_id=p.id
    AND o.status IN('accepted','agreement') AND o.hold_until>SYSUTCDATETIME())`;
 
+const principalActive=`EXISTS(SELECT 1 FROM dbo.tenant_memberships m JOIN dbo.app_users u ON u.id=m.app_user_id
+ WHERE m.tenant_id=x.tenant_id AND m.app_user_id=x.principal AND m.status='active' AND m.role='admin' AND u.status='active')`;
 const list=(owner,eligible)=>`SELECT x.*,b.display_name,pref.public_id AS listing,pref.public_headline,pref.location_label,
  p.name,p.status,pref.opted_out,p.propertytype,
  TRY_CONVERT(DECIMAL(18,2),CASE WHEN ISJSON(p.rentalvalues)=1 THEN
@@ -26,21 +28,22 @@ const list=(owner,eligible)=>`SELECT x.*,b.display_name,pref.public_id AS listin
  JOIN dbo.public_listing_preferences pref ON pref.property_id=p.id AND pref.tenant_id=p.tenant_id
  JOIN dbo.lk_broker_profiles b ON b.actor_id=x.broker_id
  WHERE x.stopped IS NULL AND x.expires>SYSUTCDATETIME() AND ${owner?
-    'x.tenant_id=@tenant AND x.principal=@actor':
+    `x.tenant_id=@tenant AND (x.principal=@actor OR NOT ${principalActive})`:
     "x.broker_id=@actor AND p.country_code='LK' AND "+eligible}`;
 
 export const approvedPlacement=(profileSource,outside)=>`EXISTS(SELECT 1 ${profileSource}
  AND b.actor_id=x.broker_id AND b.public_id=x.profile_id AND ${outside.replace('@tenant','x.tenant_id')})
- AND EXISTS(SELECT 1 FROM dbo.tenant_memberships m JOIN dbo.app_users u ON u.id=m.app_user_id
- WHERE m.tenant_id=x.tenant_id AND m.app_user_id=x.principal AND m.status='active' AND m.role='admin' AND u.status='active')`;
+ AND ${principalActive}`;
 
-const view=(row,owner)=>{
+const view=async(row,owner,actor,advertState)=>{
   const {id,fee,rent,expires}=row;
   const title=row.proposed_headline||row.public_headline||'Home for rent';
   const area=row.proposed_area||row.location_label||'';
-  const revision=createHash('sha256').update(JSON.stringify([id,title,area,rent,row.status,row.opted_out,row.accepted,row.published,row.display_name,row.public_headline,row.location_label])).digest('hex');
-  return {id,fee,rent,expires,revision,title,area,...(owner?{name:row.name,broker:row.display_name}:{}),
-    status:!row.eligible?'paused':row.published?'published':row.accepted?'accepted':'invited'};
+  const successor=owner&&!sameId(actor,row.principal);
+  const status=successor?'orphaned':!row.eligible?'paused':row.published?await advertState(row):row.accepted?'accepted':'invited';
+  const revision=createHash('sha256').update(JSON.stringify([status,row.code,id,title,area,rent,row.status,row.opted_out,row.accepted,row.published,row.display_name,row.public_headline,row.location_label])).digest('hex');
+  if(successor){return {id,revision,status,name:row.name};}
+  return {id,fee,rent,expires,revision,title,area,status,...(owner?{name:row.name,broker:row.display_name}:{})};
 };
 
 // Stopping an appointment also ends open assignments derived from it. A later
@@ -59,7 +62,7 @@ export async function stopHome(q,row,actor){
       SELECT enquiry,revision,@actor,broker,'stopHome',N'{"action":"stopHome"}' FROM @ended;`,args);
 }
 
-export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligible,advertise}){
+export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligible,advertise,advertState}){
   if(!await hasPlacements(q)){guard(!placementAction(body?.action),409);return undefined;}
   const scope=list(owner,eligible);
   if(body?.action==='appoint'){
@@ -88,8 +91,16 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
     guard(isUuid(id),400);
     const [row]=await q(scope+' AND x.id=@id',{...args,id});
     guard(row);
-    guard(view(row,owner).revision===revision,409);
+    const before=await view(row,owner,args.actor,advertState);
+    guard(before.revision===revision,409);
+    if(before.status==='orphaned'){guard(action==='stopHome');}
     if(action==='stopHome'){await stopHome(q,row,args.actor);}
+    else if(action==='resumeHome'){
+      guard(owner&&before.status==='resume'&&row.eligible&&row.rent>0,409);
+      await checkWrite(args.tenant);
+      const code=await advertise(row);
+      await q('UPDATE dbo.lk_broker_placements SET published=SYSUTCDATETIME(),code=@code WHERE id=@id',{id,code});
+    }
     else if(action==='acceptHome'){
       guard(!owner&&row.eligible&&!row.accepted,409);
       // Keep the broker's wording private until the owner has seen it and approved publication.
@@ -114,7 +125,9 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
   const available=owner?(await q(homes+` AND NOT EXISTS(SELECT 1 FROM dbo.lk_broker_placements x
     WHERE x.tenant_id=@tenant AND x.property_id=p.id AND x.stopped IS NULL AND x.expires>SYSUTCDATETIME()) ORDER BY p.name`,args))
     .map(r=>({id:r.id,name:r.name,rent:r.monthly_rent,private:!r.public_id||!!r.opted_out||r.status==='inactive'})):[];
-  return {homes:available,items:rows.map(row=>view(row,owner))};
+  const items=[];
+  for(const row of rows){items.push(await view(row,owner,args.actor,advertState));}
+  return {homes:available,items};
 }
 
 export async function attachPlacement(q,e,row){
