@@ -25,7 +25,7 @@ const stateText=state=>tr(state,({
   expired:'කල් ඉකුත් වී ඇත',accepted:'පිළිගත්තා',cancelled:'අවලංගුයි',failed:'අසාර්ථකයි',
   declined:'ප්‍රතික්ෂේප කළා',open:'විවෘතයි',not_sent:'යවා නැහැ',unsigned:'අත්සන් කර නැහැ'
 })[state]||'විස්තර බලන්න');
-const showDate=value=>sinhala()&&value?new Intl.DateTimeFormat('si-LK',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(value)):formatDate(value);
+const showDate=value=>sinhala()&&value?new Intl.DateTimeFormat('si-LK',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Colombo'}).format(new Date(value)):formatDate(value);
 
 const CheckRow = ({ label, complete }) => (
   <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0">
@@ -333,7 +333,7 @@ const TenancyOnboarding = () => {
           <section className="bg-white rounded-lg shadow p-5">
             <h2 className="text-lg font-semibold mb-1">{tr("3. Advance and security deposit","3. අත්තිකාරම හා ආරක්ෂක තැන්පතුව")}</h2>
             <p className="text-sm text-gray-500 mb-4">{tr("Record only the amount credited to your bank. Check the renter’s slip at handover.","බැංකුවට බැර වූ මුදල පමණක් සටහන් කරන්න. යතුරු භාරදීමේදී කුලී නිවැසියාගේ පත්‍රිකාව බලන්න.")}</p>
-            <p className="text-sm text-gray-600 mb-4">{currency ? tr('Agreement currency','ගිවිසුමේ මුදල් ඒකකය')+' · '+currency : tr("Currency is not recorded in this agreement. Check the signed terms before recording amounts.","මුදල් ඒකකය සඳහන් කර නැහැ. මුදල් සටහන් කිරීමට පෙර අත්සන් කළ කොන්දේසි බලන්න.")}</p>
+            <p className="text-sm text-gray-600 mb-4">{currency ? tr(`Agreement currency: ${currency}`,`ගිවිසුමේ මුදල් ඒකකය · ${currency}`) : tr("Currency is not recorded in this agreement. Check the signed terms before recording amounts.","මුදල් ඒකකය සඳහන් කර නැහැ. මුදල් සටහන් කිරීමට පෙර අත්සන් කළ කොන්දේසි බලන්න.")}</p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5 text-sm">
               <div className="border rounded p-3"><p className="text-gray-500">{tr("Required security deposit","අවශ්‍ය ආරක්ෂක තැන්පතුව")}</p><p className="font-semibold">{formatAmount(readiness.requiredDeposit || 0)}</p></div>
               <div className="border rounded p-3"><p className="text-gray-500">{tr("Security deposit received","ලැබුණු ආරක්ෂක තැන්පතුව")}</p><p className="font-semibold">{formatAmount(readiness.securityDepositReceived || 0)}</p></div>

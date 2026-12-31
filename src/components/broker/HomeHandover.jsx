@@ -92,7 +92,7 @@ function Trial({v,send,refresh}) {
       <h3>{t('Try rent management free for 45 days|දින 45ක් නොමිලේ කුලී කළමනාකරණය අත්හදා බලන්න')}</h3>
       <p>{t('Prepare invoices and track rent for this home. No card or automatic charge.|මෙම නිවසට ඉන්වොයිසි සකසා කුලී ගෙවීම් බලන්න. කාඩ්පතක් හෝ ස්වයංක්‍රීය අය කිරීමක් නැහැ.')}</p>
       <p>{t('Accept before|පිළිගත හැකි අවසන් වේලාව')} <strong>{date(trial.until)}</strong> · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
-      <p>{t('If you start now, your 45 days end on|දැන් ඇරඹුවොත් දින 45 අවසන් වන දිනය')} <strong className="whitespace-nowrap">{new Intl.DateTimeFormat(si()?'si-LK':'en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
+      <p>{t('If you start now, your 45 days end on|දැන් ඇරඹුවොත් දින 45 අවසන් වන දිනය')} <strong className="whitespace-nowrap">{si()?trial.endDate:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
       <button data-trial-start className="lk-primary" onClick={()=>send('startTrial',{endDate:trial.endDate})}>{t('Start my free trial|නොමිලේ අරඹන්න')}</button>
       <button data-trial-decline className="my-2" onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
     </>:trial.status==='active'?<>
@@ -177,7 +177,7 @@ function MovePayment({v,send,loadSlip}) {
   const kind={deposit:'Deposit|තැන්පතුව',rent:'First rent|පළමු කුලිය',combined:'Deposit and first rent|තැන්පතුව හා පළමු කුලිය'};
   return <section data-move-payment={p.kind}>
     <div role="status">
-      <strong className="lk-role">{t(roles[v.turn])}{v.nextName&&<> · <bdi>{v.nextName}</bdi></>} {mine&&t('Your turn|ඔබේ වාරය')}</strong>
+      <strong className="lk-role">{t(roles[v.turn])}{v.nextName&&<> · <bdi>{v.nextName}</bdi></>} {mine&&<>· {t('Your turn|ඔබේ වාරය')}</>}</strong>
       <h3>{t(kind[p.kind])} · {rupees(p.amount)}</h3>
       {p.kind==='combined'&&<p>{t(kind.deposit)} {rupees(p.deposit)} + {t(kind.rent)} {rupees(p.rent)}</p>}
       {p.returned&&<p>{t('The slip did not match. Check the details together. Do not pay again.|පත්‍රිකාව ගැළපුණේ නැහැ. එක්ව විස්තර බලන්න. නැවත ගෙවන්න එපා.')}</p>}
