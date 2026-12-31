@@ -79,3 +79,12 @@ test('A missing paper page goes back to the owner before either person can confi
   assert.deepEqual(view(ok,'owner',now,f).actions,['giveKeys']);
   assert.equal(go(ok,'owner','giveKeys',{complete:true}).pages,4);
 });
+
+test('Only the person expected to act is named at handover, and email addresses stay private',()=>{
+  const f={...home,names:{owner:'Example owner',renter:'Example renter'}};
+  assert.equal(view({},'renter',now,f).nextName,'Example owner');
+  assert.equal(view(given,'owner',now,f).nextName,'Example renter');
+  assert.equal(view(received,'renter',now,f).nextName,'Example owner');
+  assert.equal(view(done,'broker',now,f).nextName,undefined);
+  assert.equal(view(given,'owner',now,{...f,names:{renter:'test@example.invalid'}}).nextName,undefined);
+});

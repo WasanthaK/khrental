@@ -118,7 +118,10 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
     &&amount===appointment.fee&&Number.isSafeInteger(amount)&&amount>0;
   const plan=role==='owner'?await occupied(q,key,tables):{};
   const now=(await one(q,'SELECT SYSUTCDATETIME() AS moment')).moment.getTime();
-  const facts={...plan,agreement:f.agreementId,title:e.listing_title,name:row?.display_name,authorised:row?.authorised,
+  const names=role==='broker'?{}:await one(q,`SELECT
+    (SELECT name FROM dbo.app_users WHERE id=@principal) AS owner,
+    (SELECT name FROM dbo.app_users WHERE id=@renter) AS renter`,key);
+  const facts={...plan,names,agreement:f.agreementId,title:e.listing_title,name:row?.display_name,authorised:row?.authorised,
     required:f.firstRentBeforeKeys,paper:lease.signature_status==='manual_signed',ready:!!lease.ready,
     rent:Number(lease.rentamount),deposit:Number(lease.depositamount),fee:payable?amount:null,review:!!first&&!payable};
   // Use the same authoritative timestamps as the invoice writer.
@@ -151,11 +154,21 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
 export async function checkHomeTrial(q,tenant,agreement) {
   const tables=await schema(q);
   if (!tables.ready) {return;}
-  const row=await one(q,`SELECT property_id AS home,CASE WHEN trial_at<=SYSUTCDATETIME()
-    AND DATEADD(day,45,trial_at)>SYSUTCDATETIME() THEN 1 ELSE 0 END AS current_trial
-    FROM dbo.lk_home_handovers WITH(HOLDLOCK) WHERE tenant_id=@tenant AND agreement_id=@agreement`,{tenant,agreement});
+  // Block early drafts in the gap between activation and the first key action.
+  // A checkout attempt alone cannot restore access when this trial ends.
+  const row=await one(q,`SELECT CASE WHEN h.trial_at<=SYSUTCDATETIME()
+    AND DATEADD(day,45,h.trial_at)>SYSUTCDATETIME() THEN 1 ELSE 0 END AS current_trial
+    FROM dbo.agreements a
+    LEFT JOIN dbo.lk_home_handovers h WITH(HOLDLOCK) ON h.tenant_id=a.tenant_id AND h.agreement_id=a.id
+    WHERE a.tenant_id=@tenant AND a.id=@agreement AND (h.agreement_id IS NOT NULL OR (
+      a.unitid IS NULL AND JSON_VALUE(CASE WHEN ISJSON(a.terms)=1 THEN a.terms END,'$.firstRentBeforeKeys') IN ('true','false')
+      AND EXISTS(SELECT 1 FROM dbo.rental_offer_agreement_links l
+        JOIN dbo.lk_broker_cases b ON b.enquiry_id=l.enquiry_id AND b.tenant_id=a.tenant_id AND b.property_id=a.propertyid
+        WHERE l.agreement_id=a.id)
+      AND EXISTS(SELECT 1 FROM dbo.tenancy_lifecycle_events ev WHERE ev.tenant_id=a.tenant_id
+        AND ev.agreement_id=a.id AND ev.event_type='tenancy_activated')
+      AND NOT ${rehearsalExists('a')}))`,{tenant,agreement});
   if (!row||row.current_trial) {return;}
-  if ((await occupied(q,{tenant,home:row.home},tables)).covered) {return;}
   throw Object.assign(new Error('Check the trial or management plan for this home. Saved records remain available.'),
     {code:'HOME_TRIAL_REQUIRED',status:409});
 }

@@ -35,6 +35,8 @@ export function handoverView(f,s,role,now) {
     view.step=s.handed?'done':!f.ready?'blocked':s.received?'confirm':s.released?'receive':
       paperPending?(s.pages?'checkCopy':s.returned?'correct':'copy'):'give';
     view.turn=s.handed?null:['receive','checkCopy'].includes(view.step)?'renter':'owner';
+    const next=view.turn&&f.names?.[view.turn]?.trim();
+    if (next&&!next.includes('@')&&next.length<=80) {view.nextName=next;}
     if (s.pages) {view.pages=s.pages;}
     if (s.handed) {view.handed=s.handed;}
     if (owner) {

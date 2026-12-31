@@ -13,6 +13,8 @@ import {BILLING_ACCOUNT, BILLING_PRICE, hash, problem, identifier, dwellingInven
 // The caller must supply its mutation transaction, never an independent pool
 // read. Hold the account row through commit so revoke/reconciliation cannot
 // race a previously admitted write. Evaluate expiry using the database clock.
+// Return true only on a verified entitlement. The legacy unenforced path may
+// proceed as before, but cannot serve as proof of a plan for a new feature.
 export const assertManagementWrite = async ({tenantId, transaction, env = process.env}) => {
   const live=liveWorkspace(tenantId,env);
   const sandbox=managementWriteEnforced(tenantId,env);
@@ -23,7 +25,7 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
   const request = new sql.Request(transaction);
   request.input('tenantId', sql.UniqueIdentifier, tenantId);
   const comp=(await request.query(customerCompQuery)).recordset?.[0];
-  if(comp?.active){return;}
+  if(comp?.active){return true;}
   if(comp&&!live){throw problem(403,'MANAGEMENT_READ_ONLY','Complimentary management access has ended. Existing records remain available.');}
   const subscribed=live||Boolean((await request.query(`IF OBJECT_ID('dbo.management_live_orders','U') IS NOT NULL
     SELECT TOP 1 id FROM dbo.management_live_orders WITH (HOLDLOCK)
@@ -35,7 +37,7 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
       (paid_through>SYSUTCDATETIME() OR (paid_through IS NOT NULL AND grace_started_at<=SYSUTCDATETIME()
       AND DATEADD(day,7,grace_started_at)>SYSUTCDATETIME()))`);
     if(!result.recordset.length){throw problem(403,'MANAGEMENT_READ_ONLY','A verified live payment is required for management.');}
-    return;
+    return true;
   }
   const account = (await request.query(`SELECT *, SYSUTCDATETIME() AS entitlement_checked_at
     FROM dbo.management_billing_accounts WITH (UPDLOCK, HOLDLOCK)
@@ -47,6 +49,7 @@ export const assertManagementWrite = async ({tenantId, transaction, env = proces
   if (!entitlement(account, account?.entitlement_checked_at.getTime()).management) {
     throw problem(403, 'MANAGEMENT_READ_ONLY', 'Management is read-only. Ask your organization administrator to review subscription access. Existing records remain available.');
   }
+  return true;
 };
 
 // Use for writers that previously issued standalone SQL statements. The

@@ -25,11 +25,12 @@ function KeySteps({v,send}) {
   return <>
     <div role="status" aria-atomic="true">
       <div className="lk-role">{t(roles[v.role])} · {t(v.handed?'Keys handed over|යතුරු භාර දුන්නා':mine?'Your turn|ඔබේ වාරය':'Please wait|රැඳී සිටින්න')}</div>
+      {v.nextName&&<p><strong>{t(roles[v.turn])} · <bdi>{v.nextName}</bdi></strong></p>}
       <h3>{t(mine||v.handed?labels[v.step]:waiting)}</h3>
     </div>
     {v.handed&&<p>{date(v.handed)}</p>}
     <dl><dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.deposit)}</dd>
-      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>
+      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.step==='blocked'?'Check payment details|ගෙවීම් විස්තර බලන්න':v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>
     {v.actions.includes('sendCopy')&&<form className="lk-form" key="copy" onSubmit={e=>{
       e.preventDefault();send('sendCopy',{complete:true,pages:Number(new FormData(e.currentTarget).get('pages'))});
     }}>
@@ -90,7 +91,7 @@ function Trial({v,send,refresh}) {
       <h3>{t('Try rent management free for 45 days|දින 45ක් නොමිලේ කුලී කළමනාකරණය අත්හදා බලන්න')}</h3>
       <p>{t('Prepare invoices and track rent for this home. No card or automatic charge.|මෙම නිවසට ඉන්වොයිසි සකසා කුලී ගෙවීම් බලන්න. කාඩ්පතක් හෝ ස්වයංක්‍රීය අය කිරීමක් නැහැ.')}</p>
       <p>{t('Accept before|පිළිගත හැකි අවසන් වේලාව')} <strong>{date(trial.until)}</strong> · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
-      <p>{t('Start now and your trial ends at this time on|දැන් ඇරඹුවොත් මේ වේලාවට අවසන් වන දිනය')} <strong className="whitespace-nowrap">{new Intl.DateTimeFormat(si()?'si-LK':'en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
+      <p>{t('If you start now, your 45 days end on|දැන් ඇරඹුවොත් දින 45 අවසන් වන දිනය')} <strong className="whitespace-nowrap">{new Intl.DateTimeFormat(si()?'si-LK':'en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
       <button data-trial-start className="lk-primary" onClick={()=>send('startTrial',{endDate:trial.endDate})}>{t('Start my free trial|නොමිලේ අරඹන්න')}</button>
       <button data-trial-decline className="my-2" onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
     </>:trial.status==='active'?<>

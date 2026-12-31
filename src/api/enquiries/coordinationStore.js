@@ -40,7 +40,12 @@ export async function brokerDesk({store,actor,body,env}) {
     const privateTest=await privateDesk(q,actorId,profile,practice?body:undefined);
     if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
-    const rows=await q("SELECT enquiry_id AS id FROM dbo.lk_broker_cases WHERE broker_id=@actorId AND JSON_VALUE(details,'$.status') IN ('invited','accepted') ORDER BY updated_at DESC,enquiry_id",{actorId});
+    const receipts=await one(q,"SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready");
+    const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c WHERE c.broker_id=@actorId
+      AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
+      ${receipts.ready?`OR EXISTS(SELECT 1 FROM dbo.lk_home_handovers h WHERE h.enquiry_id=c.enquiry_id
+        AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId AND h.fee IS NOT NULL)`:''})
+      ORDER BY c.updated_at DESC,c.enquiry_id`,{actorId});
     // Signing ends the assignment. Only a separate, earned fee projection can remain.
     const items=[];
     for (const row of rows) {
