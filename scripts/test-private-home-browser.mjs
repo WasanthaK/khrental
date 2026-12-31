@@ -97,6 +97,7 @@ async function verify(route,required,lang) {
    if(!next) {
      assert.equal(await byRole.broker.$('[data-private-account]'),null);
      for(const who of ['owner','renter']){
+       assert.equal(await byRole[who].$(root+'[data-rent-rule]'),null);
        const account=await byRole[who].$eval('[data-private-account]',el=>el.innerText);
        assert.ok(account.includes('48,000')&&account.includes('2027-02'),account);
        assert.equal(await byRole[who].$eval('[data-private-credit] strong',el=>el.innerText.replace(/[^0-9]/g,'')),required?'48000':'0');
@@ -133,7 +134,12 @@ async function verify(route,required,lang) {
        await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)});
        await page.waitForSelector('[data-version="'+tick+'"] [data-private-replacement]');
        const panel='[data-private-replacement] ';
-       await page.click(panel+'summary');
+       if(who==='owner'){await page.click(panel+'summary');}
+       else{
+         assert.ok(await page.$eval(panel.trim(),el=>el.open),'Ravi must see the pending decision without looking for it');
+         const heading=await text(panel+'summary');
+         assert.ok(heading.includes(names.renter)&&heading.includes(si?'ඔබේ වාරය':'Your turn'),heading);
+       }
        const step=who==='owner'?'replace':required?'keepOwner':'allowBroker';
        if(who==='renter'){
          assert.ok((await text(panel+'[data-broker-choice]')).includes(si?'අනු':'Anu'));
@@ -146,6 +152,14 @@ async function verify(route,required,lang) {
        assert.equal(command.step,step);
        advancePractice(p,command,who,tick);
        assert.deepEqual(practiceView(p,who)[route][run].account,flow.account);
+       await page.evaluate(v=>window.showTest(v),{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)});
+       await page.waitForSelector('[data-version="'+tick+'"] [data-private-replacement]');
+       const result=await text(panel.trim());
+       assert.ok(result.includes(names.renter),result);
+       if(who==='renter'){
+         assert.ok(result.includes(si?'අනු':'Anu'),result);
+         assert.equal(await page.$(panel+'button'),null);
+       }
      }
      console.log('WAITING ROLES, DRAFT VISIBILITY, RECEIPTS, FEES, RATINGS PASS',label,steps.length,'actions',flow.receipts.join('+'),'summary',status.includes('48,000')===required?'OK':'MISMATCH')
      return
@@ -157,8 +171,20 @@ async function verify(route,required,lang) {
      assert.equal(await page.$eval('[data-appoint]',e=>e.checkValidity()),false);
      await page.select('[name=agent]','sample-broker');
      await page.click('[name=agree]');
+     for(const language of [si?'en':'si',lang]){
+       await page.click('.lk-language');
+       await page.waitForSelector('[data-private-practice][lang="'+language+'"]');
+       assert.equal(await page.$eval('[name=agent]',el=>el.value),'sample-broker');
+       assert.equal(await page.$eval('[name=agree]',el=>el.checked),true);
+     }
    }
-   if(action==='acceptWork'){await page.waitForSelector('[data-accept-home]');}
+   if(action==='acceptWork'){
+     await page.waitForSelector('[data-accept-home]');
+     const title=await page.$eval('[name=headline]',el=>el.value);
+     await page.click('.lk-language');
+     await page.waitForSelector('[data-private-practice][lang="'+(si?'en':'si')+'"]');
+     assert.notEqual(await page.$eval('[name=headline]',el=>el.value),title);
+   }
    if(action==='approveAdvert'){await page.waitForSelector('[data-publish-home]');}
    if(action==='enquire'){
      assert.equal(await page.$(root+'.lk-primary'),null);
@@ -173,12 +199,27 @@ async function verify(route,required,lang) {
      const closed=await byRole.renter.$eval(root.trim(),e=>e.innerText);
      assert.ok(closed.includes(si?'මෙම පෞද්ගලික දැන්වීම වසා ඇත':'This private advert is closed.'));
    }
+   if(action==='acceptOffer'){
+     const screen=await page.$eval(root.trim(),el=>el.innerText);
+     assert.ok(screen.includes('48,000')&&screen.includes('100,000')&&!screen.includes('50,000'),screen);
+     assert.ok((await text('[data-revised-offer]')).includes(names.owner));
+   }
    if(action==='issue'){
      const wanted=requests++===0?!required:required
      const old=await page.$eval(checkbox,e=>e.checked)
      assert.equal(old,requests===1?false:!required)
      assert.match(await page.$eval(checkbox,e=>e.closest('label').innerText),si?/පළමු මාසයේ කුලිය/:/first month’s rent/)
      if(old!==wanted){await page.click(checkbox)}
+     // A refresh after another home changes must retain Maya's unsent choice.
+     const otherRun=required?'home2':'home1';
+     if(requests===1){
+       advancePractice(p,{action:'privateTest',mode:'home',step:'appoint',confirmed:true,
+         route,run:otherRun,version},'owner',version);
+       version++;
+       await page.evaluate(v=>window.showTest(v),{role,version,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,role)});
+       await page.waitForSelector('[data-version="'+version+'"] '+checkbox);
+       assert.equal(await page.$eval(checkbox,el=>el.checked),wanted);
+     }
    }else {assert.equal(await page.$(checkbox),null)}
    if(requests===2&&action!=='issue') {
      assert.equal(flow.firstRentBeforeKeys,required)
@@ -203,10 +244,11 @@ async function verify(route,required,lang) {
    const body=await page.evaluate(()=>window.command)
    assert.ok(body,action)
    assert.equal(body.route,route);assert.equal(body.run,run)
-   if(action==='removeAdverts'){
-     assert.equal(await byRole.renter.$(root+'article.lk-form'),null);
-     const closed=await byRole.renter.$eval(root.trim(),e=>e.innerText);
-     assert.ok(closed.includes(si?'මෙම පෞද්ගලික දැන්වීම වසා ඇත':'This private advert is closed.'));
+   assert.equal(body.version,version);
+   if(action==='acceptWork'){
+     assert.equal(body.step,'acceptHome');
+     await page.click('.lk-language');
+     await page.waitForSelector('[data-private-practice][lang="'+lang+'"]');
    }
    if(action==='issue'){assert.equal(body.firstRentBeforeKeys,requests===1?!required:required)}
    advancePractice(p,body,role,version)

@@ -46,6 +46,7 @@ function actionsFor(state,role) {
 }
 function move(state,route,kind,event,home) {
   const {actor,task,stars}=event;
+  const invoice='FEE-'+(home?home.toUpperCase()+'-':'')+route.toUpperCase();
   guard(actionsFor(state,actor).includes(task),409);
   if (ratings.includes(task)) {
     guard(Number.isInteger(stars)&&stars>=1&&stars<=5,400);
@@ -59,7 +60,7 @@ function move(state,route,kind,event,home) {
     state.stage='overdue';break;
   case 'claim':
     // Evidence of a fee due and a missing credit, never a fictitious paid receipt.
-    state.claim={invoice:'FEE-'+route.toUpperCase(),amount:state.amount,statement:'noCredit'};
+    state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='open';state.stage='claim';break;
   case 'challenge':
     state.challenge=fixture(route,kind,task,home);
@@ -78,7 +79,7 @@ function move(state,route,kind,event,home) {
     state.stage='checking';break;
   case 'missing':
     // Trace the original transfer instead of asking the owner to pay twice.
-    state.claim={invoice:'FEE-'+route.toUpperCase(),amount:state.amount,statement:'noCredit'};
+    state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='tracing';state.stage='correction';break;
   case 'credit': {
     const sample=fixture(route,kind,state.proof.method,home);

@@ -69,6 +69,7 @@ test('Both contracts preserve all six histories, isolate two new homes and enfor
   const {read,reject,send,finish}=fixture();
   const original=[];
   const ids=new Set();
+  const claims=new Set();
   for(const route of ['simple','notary']){
     for(const run of ['group','run2','run3']){
       finish(route,run,run!=='run2');
@@ -114,10 +115,21 @@ test('Both contracts preserve all six histories, isolate two new homes and enfor
       assert.deepEqual(check().history,history);
       const fee={route,run,mode:'fee',kind:'group',task:'transfer',stars:null};
       reject('renter',fee);
-      send('owner',fee);
+      if(paid){
+        send('owner',fee);
+        send('broker',{...fee,task:'missing'});
+      } else {
+        send('owner',{...fee,task:'late'});
+        send('broker',{...fee,task:'claim'});
+      }
+      const ref=check().commissions.group.claim.invoice;
+      assert.equal(check('broker').commissions.group.claim.invoice,ref);
+      claims.add(ref);
+      assert.equal(check('renter').commissions,undefined);
       assert.deepEqual(check().account,account);
     }
   }
   assert.equal(ids.size,2);
+  assert.equal(claims.size,4);
   for(const {route,run,expected} of original){assert.deepEqual(read(route,run),expected);}
 });

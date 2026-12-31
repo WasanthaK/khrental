@@ -34,7 +34,9 @@ export function HomeStep({action,t,si,busy,send}) {
     broker:broker.name,fee:50000,expires:'2027-01-31T00:00:00Z',
     status:action==='acceptWork'?'invited':'accepted'};
   const placements=action==='invite'?{items:[],homes:[home]}:{items:[row],homes:[]};
-  return <HomeAppointments practice {...{si,busy,placements}} owner={action!=='acceptWork'} brokers={[broker]}
+  // The broker's read-only title and area are translated default values.
+  // Reload those fields on a language switch while retaining Maya's selections.
+  return <HomeAppointments key={action==='acceptWork'?row.title:home.id} practice {...{si,busy,placements}} owner={action!=='acceptWork'} brokers={[broker]}
     submit={data=>{
       if(busy){return;}
       if(action==='invite'&&data.action==='appoint'&&data.property===home.id&&data.broker===broker.id&&
@@ -47,25 +49,37 @@ export function HomeStep({action,t,si,busy,send}) {
 function Replacement({role,t,busy,send,replacement}) {
   const {decision,choices}=replacement;
   const propose=step=>send('replacement',{step});
-  return <details data-private-replacement>
-    <summary>{t('Separate example · Changing brokers|වෙනම උදාහරණයක් · තැරැව්කරු වෙනස් කිරීම')}</summary>
+  const pending=decision==='replace';
+  const mine=pending&&role==='renter';
+  if(decision==='keepOwner'||decision==='allowBroker'){
+    return <p role="status" data-private-replacement>
+      {t('Separate enquiry|වෙනම විමසීම')} · {t(decision==='keepOwner'?
+        '{renter} chose to stay with {owner}. Anu has no access.|{renter} දිගටම {owner} සමඟ කටයුතු කිරීමට තෝරා ගත්තා. අනුට ප්‍රවේශය නැත.':
+        '{renter} agreed to let Anu arrange the visit.|නිවස බැලීමට කටයුතු සලසන්න {renter} අනුට අවසර දුන්නා.')}
+    </p>;
+  }
+  return <details data-private-replacement open={mine}>
+    <summary>{mine?t('Your turn · {renter}, choose whether to work with Anu|ඔබේ වාරය · {renter}, අනු සමඟ කටයුතු කරනවාදැයි තෝරන්න'):
+      pending?t('Broker change · Waiting for {renter}|තැරැව්කරු වෙනස් කිරීම · {renter}ගේ තීරණය බලාපොරොත්තුවෙන්'):
+        t('Separate example · Changing brokers|වෙනම උදාහරණයක් · තැරැව්කරු වෙනස් කිරීම')}</summary>
     <p>{t('This is another enquiry. It does not change the agreement above.|මෙය වෙනත් විමසීමකි. ඉහත ගිවිසුම වෙනස් නොවේ.')}</p>
     {!decision&&(role==='owner'?
       <button className="lk-primary" type="button" disabled={busy} onClick={()=>propose('replace')}>
         {t('Ask {renter} to work with Anu instead of {broker}|{broker} වෙනුවට අනු සමඟ කටයුතු කිරීමට {renter}ගෙන් අසන්න')}
       </button>:<p>{t('Waiting for {owner} to propose another broker.|වෙනත් තැරැව්කරුවකු යෝජනා කරන තෙක් {owner}ගෙන් පිළිතුරක් බලාපොරොත්තුවෙන්.')}</p>)}
-    {decision==='replace'&&(role==='renter'?
+    {pending&&(mine?
       <BrokerChoice broker={t('Anu|අනු')} {...{t,busy,choices}} send={propose}/>:
       <p>{t('Waiting for {renter} to choose Anu or stay with you.|අනු තෝරාගන්නවාද ඔබ සමඟ දිගටම කටයුතු කරනවාද යන්න {renter} තීරණය කළ යුතුයි.')}</p>)}
-    {decision==='keepOwner'&&<p role="status">{t('{renter} chose to stay with {owner}. Anu has no access.|{renter} දිගටම {owner} සමඟ කටයුතු කිරීමට තෝරා ගත්තා. අනුට ප්‍රවේශය නැත.')}</p>}
-    {decision==='allowBroker'&&<p role="status">{t('{renter} agreed to let Anu arrange the visit.|නිවස බැලීමට කටයුතු සලසන්න {renter} අනුට අවසර දුන්නා.')}</p>}
   </details>;
 }
 
 export function PrivateAccount({account,t,si,...props}){
   const money=value=>t('Rs. |රු. ')+value.toLocaleString('en-LK');
-  const date=value=>new Date(value).toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo'});
+  const date=value=>si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length?value:
+    new Date(value).toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium'});
+  const showFirst=props.role==='renter'&&!!props.replacement.decision;
   return <section data-private-account>
+    {showFirst&&<Replacement {...props} t={t}/>}
     <h3>{t('Sample rent account · No real charges|ආදර්ශ කුලී ගිණුම · සැබෑ අය කිරීම් නැත')}</h3>
     <p>{account.receipts.length?t('{owner} confirmed the first rent. {renter} has nothing more to pay for this month.|{owner} පළමු කුලිය තහවුරු කළා. {renter} මේ මාසය සඳහා තවත් ගෙවිය යුතු නැත.'):
       t('{renter} pays the first rent on the agreed date. The deposit is separate.|{renter} එකඟ වූ දිනයට පළමු කුලිය ගෙවිය යුතුයි. තැන්පතුව වෙනමයි.')}</p>
@@ -74,6 +88,6 @@ export function PrivateAccount({account,t,si,...props}){
       <InvoiceAmounts total={money(account.total)} outstanding={money(account.outstanding)} period={account.period} si={si}/>
     </div>
     <InvoiceReceipts receipts={account.receipts} formatCurrency={money} formatDate={date} si={si}/>
-    <Replacement {...props} t={t}/>
+    {!showFirst&&<Replacement {...props} t={t}/>}
   </section>;
 }

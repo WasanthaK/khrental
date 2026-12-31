@@ -166,7 +166,10 @@ export default function PrivateBrokerTest({test,busy,load}) {
       'Sample home, Lake Road, Colombo|ආදර්ශ නිවස, ලේක් පාර, කොළඹ')
   ].join(' · ');
   const choosing=!example&&next?.actor===test.role&&next?.action==='issue';
-  const stepId=run+':'+route+':'+test.version;
+  // Another home can advance the shared version while this task stays the same.
+  // Keep in-progress input local to its task. Writes still use the latest server version.
+  const stepId=home?[run,route,test.role,next?.action,flow?.history.length].join(':'):run+':'+route+':'+test.version;
+  const revisedOffer=home&&next?.action==='acceptOffer';
   const selectedRent=selection?.stepId===stepId?selection.value:flow?.firstRentBeforeKeys??false;
   const revising=next?.action==='issue'&&flow.history.at(-1)?.action==='relay';
   const comparing=revising||next?.action==='relay';
@@ -214,8 +217,11 @@ export default function PrivateBrokerTest({test,busy,load}) {
           </select>
         </label>}
         <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')}{!comparing&&<> · {t('Monthly rent|මාසික කුලිය')} {money(flow.rent)}</>}</p>
-        {flow.advertOpen&&!reading&&<a className="lk-draft" href={link}>{t('Open {broker}’s private advert|{broker}ගේ පෞද්ගලික දැන්වීම බලන්න')}</a>}
-        {reading&&flow.advertOpen&&<article className="lk-form" aria-label={t('Private advert|පෞද්ගලික දැන්වීම')}>
+        {revisedOffer&&<p data-revised-offer>
+          {t('Revised offer from {owner} · Deposit|{owner}ගේ සංශෝධිත යෝජනාව · තැන්පතුව')} {money(flow.deposit)}
+        </p>}
+        {!revisedOffer&&flow.advertOpen&&!reading&&<a className="lk-draft" href={link}>{t('Open {broker}’s private advert|{broker}ගේ පෞද්ගලික දැන්වීම බලන්න')}</a>}
+        {!revisedOffer&&reading&&flow.advertOpen&&<article className="lk-form" aria-label={t('Private advert|පෞද්ගලික දැන්වීම')}>
           <h3>{t('{broker} · Colombo house for rent|{broker} · කොළඹ නිවසක් කුලියට')}</h3>
           <p>{t('Two bedrooms · Rs. 50,000 a month · Rs. 100,000 deposit|නිදන කාමර දෙකයි · මසකට රු. 50,000 · තැන්පතුව රු. 100,000')}</p>
           <p>{t('Only this test group can see the advert. {renter} applies through Quixo after the visit.|මෙම දැන්වීම පෙනෙන්නේ පරීක්ෂණ කණ්ඩායමට පමණයි. නිවස බැලීමෙන් පසු {renter} Quixo හරහා අයදුම් කරයි.')}</p>
@@ -251,7 +257,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
           </>}
         </div>
         {homeForm&&mine&&(next.action!=='enquire'||reading)&&
-          <HomeStep key={stepId+si} action={next.action} {...{t,si,busy,send}}/>}
+          <HomeStep key={stepId} action={next.action} {...{t,si,busy,send}}/>}
         {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}
           replacement={flow.replacement} {...{t,si,busy,send}}/>}
         {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
@@ -259,8 +265,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
         {commission&&<PrivateCommission t={t} key={run+route+kind} view={commission} kind={kind} example={example} busy={busy}
           chooseCase={choice=>navigate('example',route,choice)}
           send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars,...scope})}/>}
-        <FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
-          onChange={choosing?value=>selectRent({stepId,value}):undefined}/>
+        {(!home||next)&&<FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
+          onChange={choosing?value=>selectRent({stepId,value}):undefined}/>}
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with {renter}’s enquiry|{renter}ගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}
           {!example&&mine&&!homeForm&&!reviewing&&!missingRent&&(next.action!=='enquire'||reading)&&<button className="lk-primary" disabled={busy} onClick={()=>send('act')}>{home&&next.action==='publish'?
