@@ -1,3 +1,4 @@
+import {checkHomeTrial} from '../enquiries/homeHandoverStore.js';
 import {checkRentPeriod,reconcileFirstRent} from './firstRentCredit.js';
 import { getMssqlPool, sql } from '../mssql/pool.js';
 import { assertManagementWrite } from '../managementBilling/store.js';
@@ -134,6 +135,7 @@ export const generateMonthlyInvoicesForTenant = async ({
       await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       try {
         await assertManagementWrite({tenantId, transaction});
+        await checkHomeTrial((sqlText,params)=>queryTransaction(transaction,sqlText,params),tenantId,agreement.id);
 
         let invoiceDueDate = dueDate;
         if (source === 'automatic_scheduler' || automaticRunDate) {

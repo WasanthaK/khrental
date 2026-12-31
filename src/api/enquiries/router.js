@@ -80,6 +80,10 @@ export const createEnquiriesRouter=({
     });
     router.get('/:id/coordination',rentalGate,coordination);
     router.post('/:id/coordination',rentalGate,coordination);
+    if (owner) {
+      router.post('/:id/fee-slip',rentalGate,(req,res,next)=>req.body?.action==='sendSlip'?
+        coordination(req,res,next):res.status(400).json({error:'Select a bank slip.'}));
+    }
     if (!owner) {
       const desk=asyncRoute(async(req,res)=>{
         const body=req.method==='POST'?(req.body??null):undefined;

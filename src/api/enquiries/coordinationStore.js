@@ -1,3 +1,4 @@
+import {ordinaryHandover} from './homeHandoverStore.js';
 import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
@@ -40,7 +41,7 @@ export async function brokerDesk({store,actor,body,env}) {
     if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
     const rows=await q("SELECT enquiry_id AS id FROM dbo.lk_broker_cases WHERE broker_id=@actorId AND JSON_VALUE(details,'$.status') IN ('invited','accepted') ORDER BY updated_at DESC,enquiry_id",{actorId});
-    // Recheck all eligibility and signing state. Never list closed enquiries or former clients.
+    // Signing ends the assignment. Only a separate, earned fee projection can remain.
     const items=[];
     for (const row of rows) {
       try {
@@ -183,7 +184,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     if (owner) {guard(sameId(who,row.principal));}
   }
   if (role==='broker') {guard(row && sameId(who,row.broker_id));}
-  if (!owner && !row) {guard(body===undefined);return {view:null};}
+  if (!owner && !row && role!=='renter') {guard(false);}
   const params={owner:row?.principal||who,renter:e.seeker_id,tenant:e.tenant_id};
   const s=row?JSON.parse(row.details):null;
   if (row) {
@@ -194,6 +195,11 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     row.display_name=profile?.display_name;
   }
   const {f,viewing}=await facts(q,e,row,env);
+  if (f.agreement==='active') {
+    const result=await ordinaryHandover(q,{e,row,f,role,who,body});
+    if (result) {return result;}
+  }
+  if (!owner && !row) {guard(body===undefined);return {view:null};}
   if (body!==undefined) {
     const {state,event,viewing:appointment}=change(f,s,role,body,now);
     await checkWrite(e.tenant_id);
@@ -218,6 +224,9 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
   }
   const view=project(f,s,role,now);
   view.title=e.listing_title;
+  if (owner&&view.phase==='handover'&&f.agreement!=='active'&&!isRehearsalOffer(e,env)) {
+    view.onboardingId=f.agreementId;
+  }
   if (owner && view.turn==='owner' && ['prepare','checkDraft'].includes(view.phase) && isUuid(f.agreementId)) {
     view.draftId=f.agreementId;
   }

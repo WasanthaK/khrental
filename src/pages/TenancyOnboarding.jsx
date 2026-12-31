@@ -444,6 +444,11 @@ const TenancyOnboarding = () => {
               {isActive ? 'Tenancy active' : 'Activate tenancy'}
             </button>
 
+            {isActive&&data.firstRentBeforeKeys!==null&&typeof data.firstRentBeforeKeys==='boolean'&&
+              globalThis.window?._env_?.VITE_LK_BROKER_COORDINATION==='true'&&
+              <a href="/dashboard/enquiries" className="mt-4 block underline text-emerald-800 font-medium">
+                {document.documentElement.lang.startsWith('si')?'යතුරු භාරදීමට විමසීම් වෙත යන්න':'Return to enquiries to hand over the keys'}
+              </a>}
             {agreement.activated_at && <p className="text-xs text-gray-500 mt-3">Activated {formatDate(agreement.activated_at)}</p>}
           </section>
         </aside>

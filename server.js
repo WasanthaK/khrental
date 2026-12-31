@@ -112,6 +112,8 @@ async function createServer() {
   // Credential-gated, temporarily enabled read-only R3 ingress peer attestation.
   // Absent its one-time environment secret this route always responds 404.
   app.post('/api/internal/r3-ingress-peer', (req, res) => observeR3IngressPeer(req, res));
+  // The only larger enquiry request is the bounded private JPEG sent by an owner.
+  app.post('/api/owner-enquiries/:id/fee-slip',express.json({limit:'225kb',inflate:false}));
   app.use(['/api/property-enquiries','/api/owner-enquiries'], express.json({limit:'8kb'}));
   app.use(['/api/platform/auth/sign-in','/api/platform/auth/sign-up'],express.json({limit:'8kb'}));
   // Run before invitation preflight and session/tenant lookup. Router guards

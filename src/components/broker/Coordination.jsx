@@ -1,3 +1,4 @@
+import HomeHandover from './HomeHandover.jsx';
 import BrokerChoice from './BrokerChoice.jsx';
 import FirstRent from './FirstRent.jsx';
 import PrivateBrokerTest from './PrivateBrokerTest.jsx';
@@ -132,7 +133,7 @@ export function Coordination({id,call,renterName}) {
     writing.current=true;setBusy(true);warn('');
     const ticket=++seq.current;
     try {
-      const updated=await call({path,method:'POST',body:{action:key,data,revision:view.revision}});
+      const updated=await call({path:key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
       if (ticket===seq.current) {setView(updated.view);select(null);}
       if (kitsEnabled&&['acceptWork','takeOver','replace'].includes(key)) {
         window.dispatchEvent(new Event('quixo-broker-media-change'));
@@ -153,6 +154,10 @@ export function Coordination({id,call,renterName}) {
     if (!next) {throw new Error(t('Check the latest appointment.|අලුත්ම වේලාව බලන්න.'));}
     return next.viewing;
   };
+  if (view.phase==='keys') {
+    return <HomeHandover view={view} busy={busy} warning={warning} send={send} refresh={refresh}
+      loadSlip={()=>call({path,method:'POST',body:{action:'showSlip',data:{},revision:view.revision}})}/>;
+  }
   const {heading,detail,primary}=guidance(view,renterName);
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
@@ -164,6 +169,8 @@ export function Coordination({id,call,renterName}) {
         {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
         {view.latest&&!view.draftMissing&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
       </div>
+      {view.onboardingId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.onboardingId+'/onboarding'}>
+        {t('Check payments and activate the tenancy|ගෙවීම් පරීක්ෂා කර කුලී ගිවිසුම සක්‍රිය කරන්න')}</a>}
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
