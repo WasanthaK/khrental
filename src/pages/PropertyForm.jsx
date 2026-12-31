@@ -60,7 +60,10 @@ const PropertyForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const isEditMode = !!id;
-  const requestedCountry=new URLSearchParams(useLocation().search).get('country');
+  const options=new URLSearchParams(useLocation().search);
+  const requestedCountry=options.get('country');
+  const brokerSetup=!id&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&window._env_?.VITE_LK_BROKER_MEDIA==='true';
+  const privateEntry=brokerSetup&&requestedCountry==='LK'&&options.get('private')==='1';
   const { user, membership, activeTenantId } = useAuth();
   const canEditInvoiceMaster = isInvoiceMasterUiEnabled && hasPermission({ user, membership }, PERMISSIONS.TENANT_SETTINGS_MANAGE);
 
@@ -76,6 +79,15 @@ const PropertyForm = () => {
   const stockDraft=useStockDraft({kind:'property',userId:user?.id,tenantId:activeTenantId,enabled:!isEditMode,
     initialData:createInitialPropertyData(isEditMode?null:requestedCountry)});
   const {data:formData,setData:setFormData,coordinates:propertyCoordinates,setCoordinates:setPropertyCoordinates}=stockDraft;
+  const canKeepPrivate=brokerSetup&&formData.country_code==='LK'&&['active','available','inactive'].includes(formData.status)&&
+    ['house','apartment','condo','residential'].includes(String(formData.propertytype).toLowerCase());
+  // Privacy lives in the saved stock draft so a reload cannot silently
+  // make the property available again. An explicit private entry also
+  // protects an existing, as-yet-unsubmitted draft on this tab.
+  useEffect(()=>{
+    if(privateEntry){setFormData(prev=>['active','available'].includes(prev.status)?{...prev,status:'inactive'}:prev);}
+  },[privateEntry,setFormData]);
+  const privateHome=canKeepPrivate&&formData.status==='inactive';
   const [fixedUtilities, setFixedUtilities] = useState([]);
 
   // UI state
@@ -815,7 +827,7 @@ const PropertyForm = () => {
       }
 
       toast.success(`Property ${id ? 'updated' : 'created'} successfully!`);
-      navigate('/dashboard/properties');
+      navigate(privateHome?'/dashboard/enquiries':'/dashboard/properties');
     } catch (err) {
       console.error('Error saving property:', err);
       setError(err.message || 'Failed to save property');
@@ -993,6 +1005,12 @@ const PropertyForm = () => {
                 onStatusChange={handleStatusChange}
                 onDateChange={handleAvailableFromChange}
               />
+              {canKeepPrivate&&<label className="mt-3 flex items-start gap-2">
+                <input data-private-home type="checkbox" className="mt-1" checked={privateHome}
+                  disabled={!!stockDraft.pending} onChange={event=>handleStatusChange(event.target.checked?'inactive':'active')}/>
+                {document.documentElement.lang.startsWith('si')?'තැරැව්කරුවෙකුට භාර දීමට නිවස පෞද්ගලිකව තබන්න. ඔබ අනුමත කළ පසු පමණක් විස්තර පළ වේ.':
+                  'Keep this home private for a broker. It stays off the public site until you approve publication.'}
+              </label>}
             </div>
           </div>
 

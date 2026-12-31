@@ -47,6 +47,7 @@ function Action({action,view,busy,close,send}) {
   };
   return <form className="lk-form" onSubmit={submit}>
     <h4>{actionTitle(action,view)}</h4>
+    {action==='allowBroker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
     {appoint&&<>
       <label>{t('District|දිස්ත්‍රික්කය')}
         <select value={district} onChange={e=>filter(e.target.value)}>
@@ -156,7 +157,7 @@ export function Coordination({id,call,renterName}) {
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
     <div className="lk-body">
-      {view.role==='broker'&&<h3>{view.title}</h3>}
+      {view.role==='broker'&&<h3>{view.title} · {t('Enquiry|විමසීම')} {id.slice(-6).toUpperCase()}</h3>}
       <div role="status" aria-atomic="true">
         <div className="lk-role">{t(heading)}</div>
         <h3>{t(detail)}</h3>
@@ -165,6 +166,9 @@ export function Coordination({id,call,renterName}) {
       </div>
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
+      {view.phase==='brokerConsent'&&view.role==='renter'&&<p data-broker-choice>
+        <strong>{view.broker}</strong> · {t('The owner proposes this broker to coordinate your viewing and next steps through signing. You can stay with the owner instead.|බැලීමේ සිට අත්සන් කිරීම දක්වා කටයුතු සඳහා හිමිකරු මෙම තැරැව්කරු යෝජනා කරයි. ඔබට හිමිකරු සමඟම ඉදිරියට යා හැකියි.')}
+      </p>}
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
       {view.question&&<p>{t('Owner requested a progress update.|හිමිකරු ප්‍රගතිය විමසුවා.')}</p>}
       {view.replyBy&&<p className={view.late?'lk-warning':''}>{view.late?

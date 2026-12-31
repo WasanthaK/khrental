@@ -93,6 +93,8 @@ try{
   app.post('/api/platform/owner-setup/progress',(req,res)=>{progressSaves++;const x=byToken(req);assert.ok(x);progressById.set(x.id,req.body);res.json({data:req.body});});
   app.post('/api/platform/owner-setup',(_req,res)=>{ownerWrites++;res.sendStatus(500);});
   app.get('/api/public-listings/:id',(req,res)=>res.json({data:{id:req.params.id,country:'LK',title:'Example public rental',currency:'LKR',monthlyRent:100000,images:[]}}));
+  app.get('/api/owner-enquiries',(_req,res)=>res.json({data:{items:[],hasMore:false}}));
+  app.get('/api/owner-enquiries/media-kit',(_req,res)=>res.json({data:{kits:[],homes:[],brokers:[],placements:{items:[],homes:[]}}}));
   app.get('/api/property-enquiries',(req,res)=>{
     assert.ok(byToken(req));assert.equal(req.get('x-tenant-id'),undefined);
     res.json({data:{items:[],hasMore:false}});
@@ -100,7 +102,7 @@ try{
 
   app.use('/api',(_req,res)=>res.sendStatus(404));app.use(vite.middlewares);
   app.use(async(req,res)=>res.type('html').send(await vite.transformIndexHtml(req.originalUrl,
-    '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script>window._env_={VITE_PUBLIC_SIGNUP_UI_ENABLED:"true",VITE_PROPERTY_ENQUIRIES_UI_ENABLED:"true",VITE_PUBLIC_SEEKER_LANDING_ENABLED:"true",VITE_USE_MSSQL_API:"true"};</script><script type="module" src="/@id/__x00__returning-entry.jsx"></script></body></html>')));
+    '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script>window._env_={...(location.pathname==="/dashboard/properties/new"&&location.search.includes("country=LK")?{VITE_LK_BROKER_COORDINATION:"true",VITE_LK_BROKER_MEDIA:"true"}:{}),VITE_PUBLIC_SIGNUP_UI_ENABLED:"true",VITE_PROPERTY_ENQUIRIES_UI_ENABLED:"true",VITE_PUBLIC_SEEKER_LANDING_ENABLED:"true",VITE_USE_MSSQL_API:"true"};</script><script type="module" src="/@id/__x00__returning-entry.jsx"></script></body></html>')));
   server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
   const origin='http://127.0.0.1:'+server.address().port;
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -193,8 +195,27 @@ try{
         await page.click('button[type="submit"]');
         await page.waitForFunction(()=>location.pathname==='/dashboard/properties');
         assert.equal(propertyWrites.at(-1).rentalvalues.listingCategory,category);
-
       }
+      const createHome=origin+'/dashboard/properties/new?country=LK';
+      await page.goto(createHome+'&private=1',{waitUntil:'networkidle0'});
+      await page.waitForSelector('#name');
+      for(const [selector,value]of [['#name','Private home'],['#address','Example address'],['#bank_name','Example bank'],['#bank_branch','Example branch'],['#bank_account_number','0000000000'],['#rent','48000'],['#deposit','96000']]){
+        await page.type(selector,value);
+      }
+      await page.select('#listingCategory','residential');
+      await page.select('#propertytype','house');
+      await page.waitForSelector('[data-private-home]:checked');
+      await page.click('[data-private-home]');
+      assert.equal(await page.$eval('#propertyStatus',el=>el.value),'active');
+      await page.click('[data-private-home]');
+      await page.waitForSelector('#propertyStatus option[value=inactive]:checked');
+      await page.goto(createHome,{waitUntil:'networkidle0'});
+      await page.waitForSelector('[data-private-home]:checked');
+      await page.click('button[type="submit"]');
+      await page.waitForFunction(()=>location.pathname==='/dashboard/enquiries');
+      assert.equal(propertyWrites.at(-1).status,'inactive');
+      assert.equal(propertyWrites.at(-1).country_code,'LK');
+      console.log('PRIVATE_HOME_FORM_BROWSER=PASS saved_draft stays_private owner_enquiries');
     }
     if(x.email==='owner-a@example.test'){
       preparationRequired=true;

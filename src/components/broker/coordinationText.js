@@ -4,6 +4,7 @@ export const roles={
   both:'Owner and renter|හිමිකරු සහ කුලී නිවැසියා'
 };
 export const tasks={
+  brokerConsent:'Choose who will help you through signing.|ගිවිසුම අත්සන් කරන තෙක් ඔබට සහාය වන්නේ කවුදැයි තෝරන්න.',
   invitation:'Check the appointment and fee|පත්වීම හා ගාස්තුව බලන්න',
   scheduled:'Appointment accepted. Work starts on the agreed date.|පත්වීම පිළිගත්තා. එකඟ වූ දිනයේ වැඩ ඇරඹේ.',
   viewing:'Arrange the viewing|නිවස බලන වේලාව සකසන්න',
@@ -27,6 +28,7 @@ export const tasks={
   stopped:'This enquiry is no longer open for broker work.|මෙම විමසීමේ තැරැව්කරුගේ වැඩ අවසන්.'
 };
 export const labels={
+  allowBroker:'Agree to this broker|මෙම තැරැව්කරුට එකඟ වෙමි',keepOwner:'Continue with the owner|හිමිකරු සමඟ ඉදිරියට යන්න',
   invite:'Find a Broker|තැරැව්කරුවෙකු සොයන්න',replace:'Change broker|තැරැව්කරු මාරු කරන්න',
   acceptWork:'Accept appointment|පත්වීම පිළිගන්න',declineWork:'Decline|ප්‍රතික්ෂේප කරන්න',
   takeOver:'Take over myself|මමම භාරගන්නම්',ask:'Ask for an update|ප්‍රගතිය විමසන්න',
@@ -37,6 +39,9 @@ export const labels={
   remind:'Add a private reminder|පෞද්ගලික මතක් කිරීමක් එක් කරන්න',viewing:'Viewing|නිවස බැලීම'
 };
 export const outcomes={
+  allowBroker:'Renter agreed to this broker|කුලී නිවැසියා මෙම තැරැව්කරුට එකඟ වුණා',
+  keepOwner:'Renter chose the owner|කුලී නිවැසියා හිමිකරු තෝරා ගත්තා',
+  homeEnquiry:'Sent to the appointed broker|පත් කළ තැරැව්කරුට යැව්වා',stopHome:'Appointment ended|පත්වීම අවසන් කළා',
   invite:'Invitation sent|ඇරයුම යැව්වා',replace:'New broker invited|නව තැරැව්කරුට ඇරයුම යැව්වා',
   acceptWork:'Appointment accepted|පත්වීම පිළිගත්තා',declineWork:'Invitation declined|ඇරයුම ප්‍රතික්ෂේප කළා',
   takeOver:'Owner took over|හිමිකරු වැඩ භාරගත්තා',ask:'Update requested|ප්‍රගතිය විමසුවා',
@@ -96,6 +101,7 @@ export const waitingFor={
   both:'Waiting for the owner and renter|හිමිකරු සහ කුලී නිවැසියාගේ වාරයයි'
 };
 export const updates={
+  brokerConsent:'The renter decides next. You remain responsible until both agree.|මීළඟ තීරණය කුලී නිවැසියාගේ. දෙදෙනාම එකඟ වන තෙක් වගකීම ඔබ සතුයි.',
   invitation:'The broker needs to accept the appointment.|තැරැව්කරු පත්වීම පිළිගත යුතුයි.',
   scheduled:tasks.scheduled,
   viewing:'The viewing time needs confirmation.|නිවස බලන වේලාව තහවුරු කළ යුතුයි.',

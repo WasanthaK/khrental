@@ -1,4 +1,4 @@
-import {mediaDesk} from './brokerMedia.js';
+import {mediaDesk,enquiryPlacement} from './brokerMedia.js';
 import {reviewProfiles} from './brokerReview.js';
 import {leaseCommand} from '../leaseCompletion/bridge.js';
 import express from 'express';
@@ -66,6 +66,11 @@ export const createEnquiriesRouter=({
       const body=req.method==='POST'?(req.body??null):undefined;
       res.json({data:await mediaDesk({store,actor:rentalActor(req),owner,body,env})});
     });
+    if(!owner){router.get('/placement/:listing',rentalGate,asyncRoute(async(req,res)=>{
+      const actor=rentalActor(req);
+      const row=await store.withCoordination(actor,false,q=>enquiryPlacement(q,env,req.params.listing,actor.actorId));
+      res.json({data:row?{id:row.id,name:row.display_name}:{}});
+    }));}
     router.get('/media-kit',rentalGate,kits);
     router.post('/media-kit',rentalGate,kits);
     const coordination=asyncRoute(async(req,res)=>{
@@ -166,7 +171,7 @@ export const createEnquiriesRouter=({
           String(env.PUBLIC_LISTING_PILOT_PUBLIC_ID).toLowerCase()!==input.listingId) {
         throw enquiryError(409,'LISTING_UNAVAILABLE','This property is not open for enquiries.');
       }
-      const result=await store.submit(req.enquiryActor,input);
+      const result=await store.submit(req.enquiryActor,input,env);
       res.status(result.created?201:200).json({data:result.receipt});
     }));
   }

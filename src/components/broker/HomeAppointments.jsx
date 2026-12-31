@@ -1,0 +1,102 @@
+import {useState} from 'react';
+import {sriTime} from './coordinationText.js';
+import {choose} from './lettingText.js';
+
+const t=pair=>choose(pair,document.documentElement.lang.startsWith('si'));
+const money=n=>t('Rs. |රු. ')+Number(n).toLocaleString('en-LK');
+
+function AppointmentForm({homes,brokers,submit,busy}){
+  const [selected,pick]=useState(homes.length===1?homes[0].id:'');
+  const home=homes.find(h=>h.id===selected);
+  if(!brokers.length){return <p>{t('No approved brokers are available yet.|තවම අනුමත තැරැව්කරුවන් නැහැ.')}</p>;}
+  return <>
+    {homes.length>0&&<form className="ad-actions" data-appoint onSubmit={event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      submit({action:'appoint',property:selected,broker:form.get('agent'),days:Number(form.get('period')),fee:Number(form.get('fee')),agree:true});
+    }}>
+      <label>{t('Which home?|කුමන නිවසද?')}
+        <select name="property" required value={selected} onChange={event=>pick(event.target.value)}>
+          <option value="">{t('Choose a home|නිවසක් තෝරන්න')}</option>
+          {homes.map(h=><option key={h.id} value={h.id}>{h.name} · {h.private?t('Private|පෞද්ගලික'):t('Listed|පළ කර ඇත')}</option>)}
+        </select>
+      </label>
+      <label>{t('Find a broker|තැරැව්කරුවෙකු සොයන්න')}
+        <select required name="agent" defaultValue="">
+          <option value="">{t('Choose a broker|තැරැව්කරුවෙකු තෝරන්න')}</option>
+          {brokers.map(b=><option key={b.id} value={b.id}>{b.name} · {b.district}</option>)}
+        </select>
+      </label>
+      <label>{t('Broker fee (Rs.)|තැරැව් ගාස්තුව (රු.)')}
+        <input key={selected} name="fee" type="number" inputMode="numeric" required min="1" max="99999999" defaultValue={home?.rent||''}/>
+      </label>
+      <label>{t('Appoint for|පත් කරන කාලය')}
+        <select name="period" defaultValue="30">{[7,14,30,60,90].map(n=><option key={n} value={n}>{n} {t('days|දින')}</option>)}</select>
+      </label>
+      {home&&!home.rent&&<p role="alert">{t('Add the monthly rent to this home first.|පළමුව නිවසේ මාසික කුලිය ඇතුළත් කරන්න.')}</p>}
+      <p>{t('The broker accepts first. You then approve advertising and new enquiries. You choose the renter and approve the agreement.|තැරැව්කරු මුලින් පිළිගනී. ඉන්පසු ඔබ දැන්වීම හා නව විමසීම් භාර දීම අනුමත කරන්න. කුලී නිවැසියා තෝරා ගිවිසුම අනුමත කරන්නේ ඔබයි.')}</p>
+      <label className="home-agree"><input type="checkbox" name="agree" required/>
+        {t('I agree to pay this fee by bank transfer or deposit at key handover.|යතුරු භාර දෙන විට බැංකු මාරුවකින් හෝ තැන්පතුවකින් මෙම ගාස්තුව ගෙවීමට එකඟ වෙමි.')}</label>
+      <button className="lk-primary" disabled={busy||!home?.rent}>{t('Invite broker|තැරැව්කරුට ඇරයුම් කරන්න')}</button>
+    </form>}
+    <a className="ad-preview" href="/dashboard/properties/new?country=LK&private=1">{t('Add a private home|පෞද්ගලික නිවසක් එක් කරන්න')}</a>
+  </>;
+}
+
+export default function HomeAppointments({owner,placements,brokers,submit,busy,notice,refresh}){
+  if(!placements||(!owner&&!placements.items.length&&!notice)){return null;}
+  const {items,homes}=placements;
+  return <details className="lk-flow ad-kit" data-role={owner?'owner':'broker'} data-homes={owner?'owner':'broker'} open={items.length>0||!!notice}>
+    <summary>{owner?t('Appoint a broker|තැරැව්කරුවෙකු පත් කරන්න'):t('Homes to manage|ඔබට භාර දුන් නිවාස')}</summary>
+    <div className="lk-body">
+      {notice&&<p role="status">{notice}</p>}
+      {items.map(row=>{
+        const act=(action,fields={})=>submit({action,id:row.id,revision:row.revision,...fields});
+        if(row.status==='orphaned'){return <article className="home-task" key={row.id} data-home-status="orphaned">
+          <h3>{row.name}</h3>
+          <p>{t('The administrator who appointed the broker no longer has access. End this appointment to choose a broker. Past enquiries stay private.|තැරැව්කරු පත් කළ පරිපාලකයාට දැන් ප්‍රවේශය නැහැ. නව පත්වීමක් සඳහා මෙම පත්වීම අවසන් කරන්න. පෙර විමසීම් පෞද්ගලිකව පවතී.')}</p>
+          <button disabled={busy} data-end-home onClick={()=>act('stopHome')}>{t('End this appointment|මෙම පත්වීම අවසන් කරන්න')}</button>
+        </article>;}
+        return <article key={row.id} className="home-task" data-home-status={row.status}>
+          <h3>{owner?row.name:row.title}{row.area?' · '+row.area:''}</h3>
+          {owner&&<strong>{row.broker}</strong>}
+          <p>{t('Monthly rent|මාසික කුලිය')} {money(row.rent)} · {t('Broker fee|තැරැව් ගාස්තුව')} {money(row.fee)}</p>
+          <p>{t('Until|අවසන් දිනය')} {sriTime(Date.parse(row.expires),document.documentElement.lang.startsWith('si'))}</p>
+          {row.status==='invited'&&(owner?<p>{row.broker} {t('must accept next. You have not yet approved advertising.|ඇරයුම පිළිගත යුතුයි. දැන්වීම පළ කිරීමට ඔබ තවම අනුමැතිය දී නැහැ.')}</p>:<>
+            <p>{t('You handle new enquiries through signing. The owner approves publication, chooses the renter and pays your fee at key handover.|ගිවිසුම අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න. හිමිකරු දැන්වීම අනුමත කර කුලී නිවැසියා තෝරා යතුරු භාර දෙන විට ගාස්තුව ගෙවයි.')}</p>
+            <form className="ad-actions" data-prepare-home onSubmit={event=>{
+              event.preventDefault();
+              const form=new FormData(event.currentTarget);
+              act('acceptHome',{headline:form.get('headline'),locationLabel:form.get('area')});
+            }}>
+              <label>{t('Advert title|දැන්වීමේ මාතෘකාව')}<input name="headline" required maxLength="150" defaultValue={row.title}/></label>
+              <label>{t('Town or area|නගරය හෝ ප්‍රදේශය')}<input name="area" required={!!row.area} maxLength="120" defaultValue={row.area}/></label>
+              <p>{t('Keep the exact address and personal details private.|නිශ්චිත ලිපිනය හා පෞද්ගලික විස්තර ඇතුළත් නොකරන්න.')}</p>
+              <button disabled={busy} className="lk-primary" data-accept-home>{t('Accept and send advert for review|පිළිගෙන දැන්වීම අනුමැතියට යවන්න')}</button>
+            </form>
+          </>)}
+          {row.status==='accepted'&&(owner?<>
+            <p>{t('Advert|දැන්වීම')} · <strong>{row.title}</strong>{row.area?' · '+row.area:''}</p>
+            <p>{t('You decide now. Publish this home and let the broker share the public photos and link and handle new enquiries with renter consent.|දැන් තීරණය ඔබේ. නිවස පළ කර පොදු ඡායාරූප හා සබැඳිය බෙදා ගැනීමටත් කුලී නිවැසියාගේ අවසරය ඇතිව නව විමසීම් භාර ගැනීමටත් ඉඩ දෙන්න.')}</p>
+            <button disabled={busy} className="lk-primary" data-publish-home onClick={()=>act('publishHome')}>{t('Approve and publish|අනුමත කර පළ කරන්න')}</button>
+          </>:<p>{t('The owner must approve publication next.|මීළඟට හිමිකරු දැන්වීම අනුමත කළ යුතුයි.')}</p>)}
+          {row.status==='published'&&<p>{owner?row.broker+' '+t('handles new enquiries. You can follow each one below.|නව විමසීම් භාර ගනී. ඔබට ඒවා පහතින් බලන්න පුළුවන්.'):
+            t('Use Share a property below. You handle new enquiries until signing.|පහත නිවසක විස්තර බෙදා ගන්න තෝරන්න. අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න.')}</p>}
+          {row.status==='unavailable'&&<p>{t('This home is unavailable. The broker link is paused. Check availability before sharing again.|නිවස දැන් ලබා ගත නොහැකියි. තැරැව්කරුගේ සබැඳිය නවතා ඇත. නැවත බෙදා ගැනීමට පෙර බලන්න.')}</p>}
+          {row.status==='resume'&&(owner?<>
+            <p>{t('New enquiries come to you. To let the broker handle them again, approve a new link. The old link stays closed.|නව විමසීම් ඔබට ලැබේ. ඒවා නැවත තැරැව්කරුට භාර දීමට අලුත් සබැඳිය අනුමත කරන්න. පැරණි සබැඳිය ක්‍රියා නොකරයි.')}</p>
+            <button className="lk-primary" disabled={busy} data-resume-home onClick={()=>act('resumeHome')}>{t('Approve new link|නව සබැඳිය අනුමත කරන්න')}</button>
+          </>:<p>{t('The owner handles new enquiries until they approve a new link. Remove the old advert.|නව සබැඳිය අනුමත කරන තෙක් නව විමසීම් හිමිකරු භාර ගනී. පැරණි දැන්වීම ඉවත් කරන්න.')}</p>)}
+          {row.status==='paused'&&<p>{t('Broker unavailable. End this appointment to choose someone else.|තැරැව්කරු දැනට නැහැ. වෙනත් අයෙකු තෝරා ගැනීමට පත්වීම අවසන් කරන්න.')}</p>}
+          <details><summary>{t('End appointment|පත්වීම අවසන් කරන්න')}</summary>
+            <p>{t('The broker loses the link and access to these enquiries. The listing stays as it is.|තැරැව්කරුගේ සබැඳිය හා මෙම විමසීම්වලට ප්‍රවේශය නතර වෙයි. නිවසේ දැන්වීම වෙනස් නොවේ.')}</p>
+            <button disabled={busy} data-end-home onClick={()=>act('stopHome')}>{t('Confirm end|අවසන් කිරීම තහවුරු කරන්න')}</button>
+          </details>
+        </article>;
+      })}
+      {owner&&(items.length?<details><summary>{t('Appoint for another home|වෙනත් නිවසකට පත් කරන්න')}</summary>
+        <AppointmentForm {...{homes,brokers,busy,submit}}/></details>:<AppointmentForm {...{homes,brokers,busy,submit}}/>)}
+      <button type="button" disabled={busy} onClick={refresh}>{t('Refresh|නැවත බලන්න')}</button>
+    </div>
+  </details>;
+}

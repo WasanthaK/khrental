@@ -39,7 +39,9 @@ export const normalizeIssuedInvoicePdf = ({ invoice, components, paymentInstruct
   if (!Number.isFinite(sum) || Math.abs(sum - Math.round(total * 100)) > 1) {
     throw new Error('Invoice components do not reconcile with the issued total.');
   }
-  const bank = paymentInstructions && ['unit','property'].includes(paymentInstructions.source) &&
+  const credit=Number(invoice.firstRentPaid||0);
+  if(!Number.isFinite(credit)||credit<0||credit>total){throw new Error('Invalid rent credit.');}
+  const bank = credit<total && paymentInstructions && ['unit','property'].includes(paymentInstructions.source) &&
     paymentInstructions.bankName && paymentInstructions.branch && paymentInstructions.accountNumber
     ? {
       bankName: ascii(paymentInstructions.bankName, 180),
@@ -55,7 +57,8 @@ export const normalizeIssuedInvoicePdf = ({ invoice, components, paymentInstruct
     issueDate: displayDate(invoice.issued_at || invoice.createdat),
     dueDate: displayDate(invoice.duedate),
     lines,
-    total: money(total),
+    total: money(total-credit),
+    ...(credit?{credit:money(credit),settled:credit===total}:{}),
     bank
   };
 };
@@ -160,11 +163,11 @@ export const createIssuedInvoicePdfAttachment = async args => {
     page.drawText(model.issueDate,{x:L+143,y:y-69,font:bold,size:11,color:navy});
     const dueX = R-177, dueTop = y+4;
     page.drawRectangle({x:dueX,y:dueTop-87,width:177,height:87,color:light});
-    page.drawText('PAYMENT DUE', {x:dueX+14,y:dueTop-23,font:bold,size:9,color:grey});
-    drawLines(wrap(model.dueDate,151,bold,17),dueX+14,dueTop-50,{
-      font:bold,size:17,color:red,leading:19
+    page.drawText(model.settled?'PAYMENT STATUS':'PAYMENT DUE', {x:dueX+14,y:dueTop-23,font:bold,size:9,color:grey});
+    drawLines(wrap(model.settled?'Paid':model.dueDate,151,bold,17),dueX+14,dueTop-50,{
+      font:bold,size:17,color:model.settled?navy:red,leading:19
     });
-    page.drawText('Please pay by this date', {
+    page.drawText(model.settled?'No payment is due':'Please pay by this date', {
       x:dueX+14,y:dueTop-72,font:regular,size:8,color:grey
     });
     y-=105;
@@ -209,7 +212,8 @@ export const createIssuedInvoicePdfAttachment = async args => {
     y-=18;
     const totalH=59;
     page.drawRectangle({x:L,y:y-totalH,width:R-L,height:totalH,color:light});
-    page.drawText('INVOICE TOTAL',{x:L+18,y:y-36,font:bold,size:12,color:navy});
+    if(model.credit){page.drawText('First rent received: '+model.credit,{x:L+18,y:y-48,font:regular,size:9,color:navy});}
+    page.drawText(model.credit?'BALANCE DUE':'INVOICE TOTAL',{x:L+18,y:y-36,font:bold,size:12,color:navy});
     rightText(model.total,R-16,y-37,{font:bold,size:18,minX:L+220,color:blue});
     y-=totalH+14;
 
@@ -231,10 +235,12 @@ export const createIssuedInvoicePdfAttachment = async args => {
     page.drawRectangle({x:L,y:y-paymentHeight,width:boxW,height:paymentHeight,
       color:bank?light:cream,borderColor:border,borderWidth:0.7});
     page.drawRectangle({x:L,y:y-paymentHeight,width:4,height:paymentHeight,color:bank?blue:rgb(0.70,0.48,0.17)});
-    page.drawText('PAYMENT INSTRUCTIONS',{
+    page.drawText(model.settled?'PAYMENT RECEIVED':'PAYMENT INSTRUCTIONS',{
       x:L+18,y:y-24,font:bold,size:11,color:navy
     });
-    if(bank){
+    if(model.settled){
+      page.drawText('Paid in full. No further payment is due.',{x:L+18,y:y-55,font:regular,size:10,color:navy});
+    }else if(bank){
       const field=(x,top,label,lines,size=10)=>{
         page.drawText(label,{x,y:top,font:bold,size:8,color:grey});
         drawLines(lines,x,top-18,{size,leading:14,color:navy});

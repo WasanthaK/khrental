@@ -144,6 +144,9 @@ export const recordManualAgreementSignature = async (agreementId) => {
   }
 };
 
+export const approveFirstRentSplit = (agreementId,version) =>
+  tenancyRequest('/'+encodeURIComponent(agreementId)+'/first-rent-allocation',{method:'POST',body:{agreed:true,version}});
+
 export const confirmFirstRent = async (agreementId, confirmation) => {
   return tenancyRequest(`/${encodeURIComponent(agreementId)}/first-rent`,{method:'POST',body:confirmation});
 };

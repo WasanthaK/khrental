@@ -1,3 +1,4 @@
+import {allocationReview,firstRentSplit} from './firstRentCredit.js';
 import { readLeaseDraft, saveLeaseDraft } from './leaseDraft.js';
 import { assertOutsideRehearsal, rehearsalColumn, isRehearsalOffer } from '../leaseRehearsal.js';
 import { withManagementWrite, runManagementQuery, runSingleManagementQuery } from '../managementBilling/store.js';
@@ -77,6 +78,15 @@ const requirePropertyScope = (req, propertyId) => {
     );
   }
 };
+
+async function readFirstRentReview(tenantId,lease,tx=null){
+  if(!firstRentSplit(lease)){return null;}
+  const rows=await runQuery(`SELECT id,actor_user_id,event_type,metadata,createdat
+    FROM tenancy_lifecycle_events WITH(HOLDLOCK) WHERE tenant_id=@tenantId AND agreement_id=@id
+    AND event_type IN ('first_rent_confirmed','first_rent_split')`,{tenantId,id:lease.id},tx);
+  const events=rows.filter(r=>r.event_type==='first_rent_confirmed');
+  return events.length?allocationReview(lease,events,rows.filter(r=>r.event_type==='first_rent_split')):null;
+}
 
 const loadAgreementContext = async (tenantId, agreementId) => {
   const agreement = await runSingleQuery(
@@ -439,6 +449,9 @@ export const createTenancyOnboardingRouter = () => {
       const projection = await buildOnboardingProjection(req.tenantId, agreement);
       projection.canSetBillingSchedule = isAdminRole(req);
       projection.canConfirmFirstRent = isAdminRole(req) && projection.firstRentBeforeKeys===true;
+      if(projection.canConfirmFirstRent){
+        projection.firstRentReview=await readFirstRentReview(req.tenantId,agreement);
+      }
       projection.billingSchedule = readOwnerSchedule(await runSingleQuery(ownerScheduleQuery, {
         tenantId: req.tenantId, agreementId: agreement.id
       }));
@@ -446,6 +459,30 @@ export const createTenancyOnboardingRouter = () => {
     } catch (error) {
       next(error);
     }
+  });
+
+  router.post('/:agreementId/first-rent-allocation',async(req,res,next)=>{
+    try{
+      requireManagementPermission(req);
+      if(!isAdminRole(req)){throw createRequestError(403,'Only the owner can confirm the allocation.','OWNER_REQUIRED');}
+      const tenantId=req.tenantId,id=req.params.agreementId;
+      await withManagementWrite({tenantId,action:async tx=>{
+        const lease=await runSingleQuery(`SELECT a.*, ${rehearsalColumn('a')} FROM agreements a WITH(UPDLOCK,HOLDLOCK) WHERE a.tenant_id=@tenantId AND a.id=@id`,{tenantId,id},tx);
+        if(!lease){throw createRequestError(404,'Agreement not found.','AGREEMENT_NOT_FOUND');}
+        requirePropertyScope(req,lease.propertyid);
+        assertOutsideRehearsal(lease,'first-rent');
+        const plan=await readFirstRentReview(tenantId,lease,tx);
+        if(!plan?.canSplit || !isAgreementSignatureComplete(lease) || !['draft','signed','active'].includes(lease.status) ||
+           req.body?.agreed!==true || plan.version!==req.body?.version){
+          throw createRequestError(409,'Review the current agreement and first rent.','FIRST_RENT_REVIEW');
+        }
+        if(plan.approved){return;}
+        await runQuery(`INSERT INTO tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id,metadata)
+          VALUES(@tenantId,@id,'first_rent_split',@actor,@metadata)`,
+        {tenantId,id,actor:req.user.id,metadata:JSON.stringify({...plan,approved:true})},tx);
+      }});
+      res.json({data:{confirmed:true}});
+    }catch(error){next(error);}
   });
 
   // A bank-credit acknowledgement by the owner. It never creates a second

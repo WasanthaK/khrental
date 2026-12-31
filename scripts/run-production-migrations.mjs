@@ -725,8 +725,25 @@ const MIGRATIONS = [
     file:'migrations/20261228_01_lk_private_broker_tests.sql',
     inspect:inspectPrivateBrokerTests,
     verify:async pool=>assertSatisfied(inspectPrivateBrokerTests(pool),'Private broker test schema verification failed.')
+  },
+  {
+    id:'20261231_01_lk_home_appointments',
+    file:'migrations/20261231_01_lk_home_appointments.sql',
+    inspect:inspectHomeAppointments,
+    verify:async pool=>assertSatisfied(inspectHomeAppointments(pool),'Home appointment schema verification failed.')
   }
 ];
+
+async function inspectHomeAppointments(pool) {
+  const {recordset}=await pool.request().query(`SELECT CASE WHEN
+    COL_LENGTH('dbo.lk_broker_placements','fee')=4 AND COL_LENGTH('dbo.lk_broker_placements','profile_id')=16
+    AND COL_LENGTH('dbo.lk_broker_placements','proposed_headline')=300 AND COL_LENGTH('dbo.lk_broker_placements','proposed_area')=240
+    AND COL_LENGTH('dbo.lk_broker_placements','code')=24 AND COL_LENGTH('dbo.lk_broker_placements','published') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.lk_broker_placements')
+      AND name='UX_lk_current_home_broker' AND is_unique=1 AND has_filter=1 AND is_disabled=0)
+    THEN 1 ELSE 0 END AS ready`);
+  return {satisfied:recordset[0].ready===1,detail:'One current broker appointment per home'};
+}
 
 async function inspectCustomerComp(pool) {
   const {recordset}=await pool.request().query(`SELECT CASE WHEN

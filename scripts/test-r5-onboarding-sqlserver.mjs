@@ -21,7 +21,7 @@ try {
   }
   await pool.request().query('CREATE DATABASE r5proof'); await pool.close();
   pool=await new sql.ConnectionPool({...config,database:'r5proof'}).connect();
-  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261026_02_property_iso_country.sql','20261103_01_management_billing.sql']) {
+  for(const file of ['20260913_00_create_fresh_mssql_schema.sql','20260915_01_create_staff_property_assignments.sql','20260915_02_create_user_invitations.sql','20260916_02_add_staff_permission_bundles.sql','20260916_03_add_tenancy_onboarding.sql','20260916_04_add_billing_payment_lifecycle.sql','20260916_05_add_maintenance_lifecycle.sql','20260916_06_add_tenancy_exit_settlement.sql','20261018_01_invoice_payment_references.sql','20261026_02_property_iso_country.sql','20261103_01_management_billing.sql']) {
     await pool.request().batch(fs.readFileSync(`migrations/${file}`,'utf8'));
   }
   Object.assign(process.env,{MSSQL_SERVER:'127.0.0.1',MSSQL_PORT:String(port),MSSQL_DATABASE:'r5proof',MSSQL_USER:'sa',MSSQL_PASSWORD:password,MSSQL_AUTHENTICATION:'sql-password',MSSQL_ENCRYPT:'false',MSSQL_TRUST_SERVER_CERTIFICATE:'true',ALLOW_LEGACY_AUTH_HEADERS:'false'});
@@ -35,7 +35,7 @@ try {
   await ensureAuthSchema();
   const q=async(text,params={})=>{const r=pool.request();for(const [k,v] of Object.entries(params)){r.input(k,v);}return (await r.query(text)).recordset||[];};
   const one=async(...args)=>(await q(...args))[0];
-  const fixture=async label=>{
+  const fixture=async(label,empty=false)=>{
     const t=await one("INSERT tenants(name,slug,status) OUTPUT INSERTED.id VALUES(@label,@label,'active')",{label});
     const tenantId=t.id;
     const person=async role=>{
@@ -45,7 +45,9 @@ try {
       const record=await createAuthRecord({authId,appUserId:u.id,email,role,password:crypto.randomBytes(24).toString('hex')});
       return {id:u.id,token:(await issueAuthSession(record)).accessToken};
     };
-    const owner=await person('admin'),renter=await person('rentee');
+    const owner=await person('admin');
+    if(empty){return {tenantId,owner};}
+    const renter=await person('rentee');
     const p=await one("INSERT properties(tenant_id,name,status,checklistitems) OUTPUT INSERTED.id VALUES(@tenantId,@label,'available','[]')",{tenantId,label});
     const a=await one("INSERT agreements(tenant_id,renteeid,propertyid,status,depositamount,signature_status) OUTPUT INSERTED.id VALUES(@tenantId,@renteeId,@propertyId,'signed',125000,'completed')",{tenantId,renteeId:renter.id,propertyId:p.id});
     return {tenantId,owner,renter,propertyId:p.id,agreementId:a.id};
@@ -81,6 +83,11 @@ try {
   };
 
   const app=express();app.use(express.json());app.use('/api',createSessionAuthMiddleware());app.use('/api/tenancies',createTenancyOnboardingRouter());
+  const {createBillingRouter}=await import('../src/api/platform/billingRouter.js');
+  const capturedInvoices=[];
+  app.use('/api/test-billing',createBillingRouter({sendInvoiceEmail:async message=>{
+    capturedInvoices.push(message);return {accepted:true,provider:'capture'};
+  }}));
   app.use('/api/tenancy-exit',createTenancyExitRouter());
   app.use('/api/maintenance',createMaintenanceLifecycleRouter());
   const {createMssqlRouter}=await import('../src/api/mssql/index.js');
@@ -265,10 +272,13 @@ try {
   };
   const exitAt=(agreementId,suffix,...rest)=>request(`/api/tenancy-exit/agreements/${agreementId}${suffix}`,...rest);
   const onboardingAt=(agreementId,suffix,...rest)=>request(`/api/tenancies/${agreementId}${suffix}`,...rest);
-  for (const timing of ['later','before','combined']) {
+  const {generateMonthlyInvoicesForTenant}=await import('../src/api/platform/monthlyBillingService.js');
+  for (const timing of ['later','before','combined','midmonth']) {
     const required=timing!=='later';
     const id=await tenancyFixture('Test handover '+timing,'draft','completed');
     const at=(suffix,...args)=>onboardingAt(id,suffix,...args);
+    const partial=timing==='midmonth';
+    if(partial){await q("UPDATE agreements SET startdate='2026-01-16',rentamount=48000 WHERE id=@id",{id});}
     const terms=JSON.stringify({firstRentBeforeKeys:required});
     await q(`UPDATE agreements SET terms=@terms WHERE id=@id;
       UPDATE properties SET checklistitems=N'["Inspect rooms"]' WHERE id=(SELECT propertyid FROM agreements WHERE id=@id)`,{id,terms});
@@ -279,7 +289,7 @@ try {
     assert.equal((await at('/activate',{})).status,409,'deposit still required');
     const ref='deposit-'+timing;
     assert.equal((await at('/deposits',{...deposit,paymentReference:ref})).status,201);
-    const payment={received:true,amount:'150000.00',reference:'RENT-TEST-01'};
+    const payment={received:true,amount:partial?'48000.00':'150000.00',reference:partial?'PARTIAL-TEST':'RENT-TEST-01'};
     assert.equal((await get()).readiness.canActivate,!required);
     assert.equal((await at('/first-rent',payment,a.renter)).status,403);
     if (required) {
@@ -304,6 +314,70 @@ try {
     assert.equal((await at('/activate',{})).status,200);
     const confirmations=await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_confirmed'",{id});
     assert.equal(confirmations.length,required?1:0);
+    const bill=billingPeriod=>generateMonthlyInvoicesForTenant({
+      tenantId:a.tenantId,agreementId:id,billingPeriod,actorUserId:a.owner.id
+    });
+    if(partial){
+      for(const period of ['2026-01','2026-02','2026-03']){
+        assert.equal((await bill(period)).errors[0].code,'FIRST_RENT_REVIEW');
+      }
+      assert.equal((await q('SELECT id FROM invoices WHERE agreementid=@id',{id})).length,0);
+      const plan=(await get()).firstRentReview;
+      assert.deepEqual([plan.first,plan.balance,plan.approved],[24774.19,23225.81,false]);
+      const confirm={agreed:true,version:plan.version};
+      const path='/first-rent-allocation';
+      assert.equal((await at(path,confirm,a.renter)).status,403);
+      assert.equal((await at(path,{...confirm,version:'stale'})).status,409);
+      assert.equal((await at(path,{...confirm,agreed:false})).status,409);
+      for(let i=0;i<2;i++){assert.equal((await at(path,confirm)).status,200);}
+      assert.equal((await get()).firstRentReview.approved,true);
+      assert.equal((await q("SELECT id FROM tenancy_lifecycle_events WHERE agreement_id=@id AND event_type='first_rent_split'",{id})).length,1);
+      assert.equal((await bill('2026-02')).errors[0].code,'FIRST_RENT_REVIEW');
+    }
+    for(const month of ['2026-01','2026-02']){
+      const generated=await bill(month);
+      assert.deepEqual(generated.errors,[]);
+      assert.equal(generated.created.length,1);
+      assert.equal((await bill(month)).skipped[0].reason,'already_exists');
+      const [row]=await q(`SELECT i.totalamount,COUNT(p.id) AS credits,
+        i.totalamount-COALESCE(SUM(p.amount),0) AS outstanding
+        FROM invoices i LEFT JOIN payments p ON p.tenant_id=i.tenant_id AND p.invoiceid=i.id AND p.status='verified'
+        WHERE i.agreementid=@id AND i.billingperiod=@month GROUP BY i.totalamount`,{id,month});
+      const paid=required && month==='2026-01';
+      const balance=paid?0:partial?24774.19:150000;
+      assert.equal(row.credits,paid||partial?1:0);
+      assert.equal(row.outstanding,balance);
+      if(month==='2026-01'||partial){
+        const invoice=await one("SELECT id FROM invoices WHERE agreementid=@id AND billingperiod=@month",{id,month});
+        const url='/api/test-billing/invoices/'+invoice.id;
+        const before=capturedInvoices.length;
+        const issued=await request(url+'/issue',{});
+        assert.equal(issued.status,200,JSON.stringify(issued.json.error));
+        assert.equal(issued.json.data.invoice.status,paid?'paid':'pending');
+        assert.equal(capturedInvoices.length,before+1,JSON.stringify(issued.json.data.delivery));
+        assert.ok(capturedInvoices[before].attachments[0]);
+        assert.ok(capturedInvoices[before].text.includes('Amount due: '+balance.toFixed(2)+'.'));
+        if(paid){assert.match(capturedInvoices[before].text,/Paid in full/);}
+        const account=await request(url+'/account',undefined,a.renter);
+        assert.equal(account.status,200,JSON.stringify(account.json.error));
+        assert.equal(account.json.data.outstandingBalance,balance);
+        assert.equal(account.json.data.receipts.length,paid||partial?1:0);
+        assert.equal((await request(url+'/issue',{})).status,409);
+        assert.equal(capturedInvoices.length,before+1);
+        assert.equal((await bill(month)).skipped.length,1);
+        const [receipts]=await q("SELECT COUNT(*) n FROM payment_receipts WHERE invoice_id=@invoice",{invoice:invoice.id});
+        assert.equal(receipts.n,paid||partial?1:0);
+        if(partial&&month==='2026-02'){
+          const totals=await one(`SELECT SUM(p.amount) AS amount,COUNT(DISTINCT p.transactionreference) AS parts
+            FROM payments p JOIN invoices i ON i.id=p.invoiceid WHERE i.agreementid=@id AND p.status='verified'`,{id});
+          assert.deepEqual(totals,{amount:48000,parts:2});
+          assert.equal((await get()).deposit.securityDeposit,125000);
+          assert.equal((await bill('2026-03')).created.length,1);
+        }
+        console.log('FIRST_RENT_ISSUE_SQL=PASS '+timing+' renter_balance receipt email_capture repeated_issue');
+      }
+    }
+    console.log('FIRST_RENT_BALANCE_SQL=PASS '+timing+' retry next_month');
     await q("UPDATE agreements SET status='closed' WHERE id=@id",{id});
     console.log('FIRST_RENT_SQL=PASS required='+required+' timing='+timing+' deposit signature retry renter_denied activation');
   }
@@ -431,7 +505,7 @@ try {
   console.log('R5_MANAGEMENT_WRITES_SQL=PASS database_expiry tenancy_mutation_matrix no_partial_writes billing_day_audit_rollback retained_reads scoped_complimentary');
   console.log('R5_EXIT_SQL=PASS notice_ack isolation inspection settlement refund_reference closure_race stock_release history renter_readback');
   const {verifyLeaseApp}=await import('./test-lease-app-sql.mjs');
-  await verifyLeaseApp({app,pool,q,one,a,b,origin,onboardingAt,denyExpired});
+  await verifyLeaseApp({app,pool,q,one,a,b,free:await fixture('r5-free',true),origin,onboardingAt,denyExpired});
   console.log('R5_ONBOARDING_SQL=PASS empty_denial repair concurrency deposits replay conflict rollback isolation activation readback retained_inspection renter_access');
 } finally {
   await new Promise(r=>server?server.close(r):r());await closeMssqlPool?.();await pool?.close();if(started){docker(['rm','-f',name]);}
