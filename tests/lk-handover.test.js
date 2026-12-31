@@ -66,3 +66,16 @@ test('Renter sees neither the fee nor changing metadata. A slip is not credit an
   assert.equal(view(both,'broker').agreement,undefined);
   assert.throws(()=>view(done,'broker',now,{...home,authorised:false}));
 });
+test('A missing paper page goes back to the owner before either person can confirm keys',()=>{
+  const f={...home,paper:true};
+  const go=(s,role,action,data={})=>act(s,role,action,data,now,f);
+  const sent=go({},'owner','sendCopy',{complete:true,pages:3});
+  assert.throws(()=>go(sent,'owner','giveKeys',{complete:true}));
+  assert.throws(()=>go(sent,'renter','receiveKeys',{received:true}));
+  assert.throws(()=>go(sent,'renter','acceptCopy',{pages:2}));
+  const back=go(sent,'renter','returnCopy');
+  const fixed=go(back,'owner','sendCopy',{complete:true,pages:4});
+  const ok=go(fixed,'renter','acceptCopy',{pages:4});
+  assert.deepEqual(view(ok,'owner',now,f).actions,['giveKeys']);
+  assert.equal(go(ok,'owner','giveKeys',{complete:true}).pages,4);
+});

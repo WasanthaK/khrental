@@ -1,12 +1,14 @@
 import {useRef,useState} from 'react';
 import {translate} from './lettingText.js';
 import {rupees,sriTime,roles} from './coordinationText.js';
-import {generateTenancyMonthlyInvoices} from '../../services/platformClient.js';
+import {requestMssqlApi} from '../../services/mssqlApiClient';
 
 const si=()=>document.documentElement.lang.startsWith('si');
 const t=pair=>translate(pair,si());
 const date=at=>sriTime(at,si());
 const labels={
+  copy:'Check the signed paper copy before giving the keys|යතුරු දීමට පෙර අත්සන් කළ පිටපත බලන්න',
+  checkCopy:'Check that your signed copy is complete|අත්සන් කළ පිටපත සම්පූර්ණදැයි බලන්න',
   give:'Give the renter the keys|කුලී නිවැසියාට යතුරු දෙන්න',
   correct:'The renter reported missing pages. Check the complete signed copy together.|පිටු අඩු බව කුලී නිවැසියා දන්වා ඇත. අත්සන් කළ පිටපත එකට පරීක්ෂා කරන්න.',
   receive:'Confirm you received the keys|යතුරු ලැබුණු බව තහවුරු කරන්න',
@@ -17,32 +19,41 @@ const labels={
 
 function KeySteps({v,send}) {
   const owner=v.role==='owner',mine=v.turn===v.role;
-  const waiting=owner?'Waiting for the renter to confirm receipt.|කුලී නිවැසියා යතුරු ලැබුණු බව තහවුරු කරන තුරු ඉන්න.':
+  const waiting=v.step==='checkCopy'?'Wait for the renter to check the signed copy.|කුලී නිවැසියා අත්සන් කළ පිටපත පරීක්ෂා කරන තුරු ඉන්න.':owner?'Waiting for the renter to confirm receipt.|කුලී නිවැසියා යතුරු ලැබුණු බව තහවුරු කරන තුරු ඉන්න.':
     v.step==='confirm'?'You confirmed receipt. The owner finishes the handover.|ඔබ යතුරු ලැබුණු බව තහවුරු කළා. හිමිකරු භාරදීම සම්පූර්ණ කරයි.':
       'The owner will confirm when the keys are ready.|යතුරු සූදානම් වූ විට හිමිකරු තහවුරු කරයි.';
   return <>
     <div role="status" aria-atomic="true">
-      <div className="lk-role">{t(roles[v.role])} · {t(v.handed?'Complete|සම්පූර්ණයි':mine?'Your turn|ඔබේ වාරය':'Please wait|රැඳී සිටින්න')}</div>
+      <div className="lk-role">{t(roles[v.role])} · {t(v.handed?'Keys handed over|යතුරු භාර දුන්නා':mine?'Your turn|ඔබේ වාරය':'Please wait|රැඳී සිටින්න')}</div>
       <h3>{t(mine||v.handed?labels[v.step]:waiting)}</h3>
     </div>
     {v.handed&&<p>{date(v.handed)}</p>}
     <dl><dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.deposit)}</dd>
-      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.required?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>
-    {v.actions.includes('giveKeys')&&<form className="lk-form" onSubmit={e=>{
-      e.preventDefault();send('giveKeys',{complete:true,...(v.paper?{pages:Number(new FormData(e.currentTarget).get('pages'))}:{})});
+      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>
+    {v.actions.includes('sendCopy')&&<form className="lk-form" key="copy" onSubmit={e=>{
+      e.preventDefault();send('sendCopy',{complete:true,pages:Number(new FormData(e.currentTarget).get('pages'))});
     }}>
       {v.paper&&<label>{t('Pages in the signed paper copy|අත්සන් කළ පිටපතේ පිටු ගණන')}
         <input required type="number" min="1" max="999" name="pages"/></label>}
       <label className="lk-check"><input type="checkbox" required name="complete"/>
-        {t(v.paper?'I checked all pages and both signatures.|සියලු පිටු සහ අත්සන් දෙකම පරීක්ෂා කළා.':'I checked the signed agreement and required payments.|අත්සන් කළ ගිවිසුම සහ අවශ්‍ය ගෙවීම් පරීක්ෂා කළා.')}</label>
-      <button className="lk-primary" data-key="give">{t(v.returned?'I corrected the copy|පිටපත නිවැරදි කළා':'I gave the keys to the renter|මම යතුරු භාර දුන්නා')}</button>
+        {t('I checked both signatures and gave the renter the complete copy.|අත්සන් දෙක පරීක්ෂා කර සම්පූර්ණ පිටපත කුලී නිවැසියාට දුන්නා.')}</label>
+      <button className="lk-primary" data-key="copy">{t('Ask the renter to check the copy|පිටපත පරීක්ෂා කරන ලෙස ඉල්ලන්න')}</button>
     </form>}
-    {v.actions.includes('receiveKeys')&&<>
-      {v.paper&&<p>{t('Check every page of your signed copy. Pages|අත්සන් කළ පිටපතේ සෑම පිටුවක්ම බලන්න. පිටු ගණන')} · {v.pages}</p>}
-      <button className="lk-primary" data-key="receive" onClick={()=>send('receiveKeys',{received:true})}>
-        {t(v.paper?'I received the keys and the complete signed copy|යතුරු සහ අත්සන් කළ සම්පූර්ණ පිටපත ලැබුණා':'I received the keys|මට යතුරු ලැබුණා')}</button>
-      {v.paper&&<button data-key="return" onClick={()=>send('returnCopy',{})}>{t('A page is missing|පිටුවක් අඩුයි')}</button>}
+    {v.actions.includes('acceptCopy')&&<>
+      <p>{t('Check all pages and both signatures. Pages|සියලු පිටු හා අත්සන් දෙකම බලන්න. පිටු ගණන')} · {v.pages}</p>
+      <button className="lk-primary" data-key="accept" onClick={()=>send('acceptCopy',{pages:v.pages})}>
+        {t('My signed copy is complete|අත්සන් කළ මගේ පිටපත සම්පූර්ණයි')}</button>
+      <button className="mt-2" data-key="return" onClick={()=>send('returnCopy',{})}>{t('A page is missing|පිටුවක් අඩුයි')}</button>
     </>}
+    {v.actions.includes('giveKeys')&&<form key="give" className="lk-form" onSubmit={e=>{
+      e.preventDefault();send('giveKeys',{complete:true});
+    }}>
+      <label className="lk-check"><input type="checkbox" required name="complete"/>
+        {t('I checked the signed agreement and required payments.|අත්සන් කළ ගිවිසුම සහ අවශ්‍ය ගෙවීම් පරීක්ෂා කළා.')}</label>
+      <button className="lk-primary" data-key="give">{t('I gave the keys to the renter|මම යතුරු භාර දුන්නා')}</button>
+    </form>}
+    {v.actions.includes('receiveKeys')&&<button className="lk-primary" data-key="receive" onClick={()=>send('receiveKeys',{received:true})}>
+      {t('I received the keys|මට යතුරු ලැබුණා')}</button>}
     {v.review&&<p>{t('The broker changed. Check the fee with support. No fee was issued.|තැරැව්කරු වෙනස් විය. සහාය අංශයෙන් ගාස්තුව විමසන්න. ගාස්තුවක් නිකුත් කළේ නැහැ.')}</p>}
     {v.actions.includes('confirmHandover')&&<>
       {v.due&&<p className="lk-warning">{t('When you confirm, you owe the broker|තහවුරු කළ විට තැරැව්කරුට ගෙවිය යුතුයි')} · {v.broker} · {rupees(v.due)}</p>}
@@ -66,8 +77,9 @@ function Trial({v,send,refresh}) {
   const draft=async e=>{
     e.preventDefault();setWorking(true);
     const billingPeriod=new FormData(e.currentTarget).get('period');
-    const {data,error}=await generateTenancyMonthlyInvoices({billingPeriod,agreementId:v.agreement});
-    show(error||data?.errors?.length?'Check the dates, rent allocation or plan and try again.|දින, කුලී වෙන් කිරීම හෝ සැලැස්ම බලන්න.':
+    const data=await requestMssqlApi('/api/billing/monthly-invoices',{method:'POST',
+      body:{billingPeriod,agreementId:v.agreement}}).catch(()=>null);
+    show(!data||data.errors?.length?'Check the dates, rent allocation or plan and try again.|දින, කුලී වෙන් කිරීම හෝ සැලැස්ම බලන්න.':
       data?.created?.length?'Draft ready. Review it in Invoices.|කෙටුම්පත සූදානම්. ඉන්වොයිසි බලන්න.':
         'Check the period or an existing draft.|කාලය හෝ පවතින කෙටුම්පත බලන්න.');
     setWorking(false);await refresh();
@@ -78,9 +90,9 @@ function Trial({v,send,refresh}) {
       <h3>{t('Try rent management free for 45 days|දින 45ක් නොමිලේ කුලී කළමනාකරණය අත්හදා බලන්න')}</h3>
       <p>{t('Prepare invoices and track rent for this home. No card or automatic charge.|මෙම නිවසට ඉන්වොයිසි සකසා කුලී ගෙවීම් බලන්න. කාඩ්පතක් හෝ ස්වයංක්‍රීය අය කිරීමක් නැහැ.')}</p>
       <p>{t('Accept before|පිළිගත හැකි අවසන් වේලාව')} <strong>{date(trial.until)}</strong> · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
-      <p>{t('Start now and finish at this time on|දැන් ඇරඹුවොත් මේ වේලාවට අවසන් වන දිනය')} <strong>{trial.endDate}</strong></p>
+      <p>{t('Start now and your trial ends at this time on|දැන් ඇරඹුවොත් මේ වේලාවට අවසන් වන දිනය')} <strong className="whitespace-nowrap">{new Intl.DateTimeFormat(si()?'si-LK':'en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
       <button data-trial-start className="lk-primary" onClick={()=>send('startTrial',{endDate:trial.endDate})}>{t('Start my free trial|නොමිලේ අරඹන්න')}</button>
-      <button data-trial-decline onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
+      <button data-trial-decline className="my-2" onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
     </>:trial.status==='active'?<>
       <div className="lk-role">{t('Trial active until|නොමිලේ භාවිතය අවසන් වන්නේ')} {date(trial.end)}</div>
       <p>{t('Sri Lanka time. No automatic charge.|ශ්‍රී ලංකා වේලාව. ඉබේ අය කිරීමක් නැහැ.')}</p>
@@ -127,7 +139,8 @@ function BankSlip({send}) {
   const submit=e=>{
     e.preventDefault();
     const data=new FormData(e.currentTarget);
-    const image=canvas.current.toDataURL('image/jpeg',0.76).split(',')[1];
+    let image=canvas.current.toDataURL('image/jpeg',0.76).split(',')[1];
+    if (image.length>220000) {image=canvas.current.toDataURL('image/jpeg',0.54).split(',')[1];}
     if (image.length>220000) {setProblem(true);return;}
     send('sendSlip',{method:data.get('method'),reference:data.get('reference').trim(),image});
   };
@@ -165,8 +178,11 @@ function Commission({v,send,loadSlip}) {
     {f.unpaid&&<p role="status">{t('Broker reported no payment. Check with each other before paying again.|ගෙවීම ලැබී නැති බව තැරැව්කරු දන්වා ඇත. නැවත ගෙවීමට පෙර අනෙක් පාර්ශ්වයෙන් විමසන්න.')}</p>}
     {f.status==='mismatch'&&<p role="status">{t('The credit did not match. The owner should check the payment and send the correct slip.|ගිණුමට බැර වූ මුදල නොගැළපේ. හිමිකරු ගෙවීම පරීක්ෂා කර නිවැරදි පත්‍රිකාව යවන්න.')}</p>}
     {v.actions.includes('sendSlip')&&<>
-      <p className="lk-role">{t('Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
-      <BankSlip send={send}/>
+      <p className="lk-role">{t(f.status==='mismatch'?'Send corrected proof. Do not pay twice.|නිවැරදි සාක්ෂිය යවන්න. දෙවරක් ගෙවන්න එපා.':'Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
+      <details data-slip-form>
+        <summary>{t('Add a bank slip|බැංකු පත්‍රිකාවක් එක් කරන්න')}</summary>
+        <BankSlip send={send}/>
+      </details>
     </>}
     {v.actions.includes('reportUnpaid')&&<>
       <p>{t('Waiting for the owner to send proof.|හිමිකරු ගෙවීම් සාක්ෂිය යවන තුරු ඉන්න.')}</p>
@@ -203,9 +219,9 @@ export default function HomeHandover({view:v,busy,warning,send,refresh,loadSlip}
     <fieldset disabled={busy} className="lk-body min-w-0">
       {warning&&<p role="alert">{warning}</p>}
       {v.role!=='broker'&&<KeySteps v={v} send={send}/>}
-      {v.trial&&<Trial v={v} send={send} refresh={refresh}/>}
       {v.fee&&<Commission key={v.revision} v={v} send={send} loadSlip={loadSlip}/>}
-      <button type="button" data-refresh onClick={refresh}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>
+      {v.trial&&<Trial v={v} send={send} refresh={refresh}/>}
+      <button type="button" className="mt-4" data-refresh onClick={refresh}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>
     </fieldset>
   </section>;
 }

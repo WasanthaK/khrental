@@ -86,20 +86,23 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     assert.equal((await read('free')).phase,'handover');
     await at('activate',{});
     const ready=await read('free');
-    assert.equal(ready.step,'give');assert.equal(ready.paper,paper);assert.equal(ready.trial,null);
+    assert.equal(ready.step,paper?'copy':'give');assert.equal(ready.paper,paper);assert.equal(ready.trial,null);
     await api('broker',path,undefined,404);
     await api('other',path,undefined,404);
     await act('visitor','giveKeys',{complete:true},404);
-    const give=()=>act('free','giveKeys',paper?{complete:true,pages:4}:{complete:true});
+    const give=()=>act('free','giveKeys',{complete:true});
     if (index===0) {
       await screens('ordinaryKeys');
     } else {
-      await give();
       if (paper) {
+        await act('free','giveKeys',{complete:true},404);
+        await act('free','sendCopy',{complete:true,pages:4});
         await act('visitor','returnCopy');
         assert.equal((await read('free')).step,'correct');
-        await give();
+        await act('free','sendCopy',{complete:true,pages:4});
+        await act('visitor','acceptCopy',{pages:4});
       }
+      await give();
       await act('free','confirmHandover',{fee:48000},404);
       await act('visitor','receiveKeys',{received:true});
       const before=await read('free');
@@ -112,6 +115,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     assert.equal(initial.step,'done');
     assert.doesNotMatch(JSON.stringify(initial),/fee|trial|broker|score|reference|receipt/i);
     const bill=(month,expected=200)=>api('free','billing/monthly-invoices',{agreementId:agreement,billingPeriod:date(month).slice(0,7)},expected);
+    if (index===2) {
+      // Advance only this fixture's handover, keeping the database clock authoritative.
+      await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-6,handed_at) WHERE agreement_id=@agreement",{agreement});
+    }
     const owner=await read('free');
     assert.equal(owner.fee.status,'due');
     if (index!==0) {
@@ -137,6 +144,18 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.equal(statement[1].paid,required?48000:0);
       assert.equal(statement[0].paid,0);
       assert.equal(statement[0].total,48000);
+      if(index===2){
+        const start=await one('SELECT DATEDIFF(day,handed_at,trial_at) AS waited FROM lk_home_handovers WHERE agreement_id=@agreement',{agreement});
+        assert.equal(start.waited,6);
+        await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-46,handed_at),trial_at=DATEADD(day,-46,trial_at) WHERE agreement_id=@agreement",{agreement});
+        const ended=await read('free');
+        assert.equal(ended.trial.status,'ended');
+        assert.equal(ended.statement,undefined);
+        await bill(3,409);
+        assert.equal((await at('onboarding')).agreement.id,agreement);
+        assert.equal((await one('SELECT COUNT(*) n FROM invoices WHERE agreementid=@agreement',{agreement})).n,2);
+        console.log('LK_TRIAL_WINDOW=PASS late_acceptance full_term expired_no_draft records_retained');
+      }
     }
     if(index===1) {
       await act('broker','reportUnpaid');
@@ -176,6 +195,7 @@ export async function ordinaryScreens(open,errors) {
   };
   const owner=await open('principal',1180);
   await owner.waitForSelector('[data-keys=give] input[name=complete]');
+  assert.match(await owner.$eval('[data-keys=give] dl',el=>el.innerText),/Confirmed/);
   await owner.click('[data-keys=give] input[name=complete]');
   await click(owner,'[data-key=give]');
   await owner.waitForSelector('[data-keys=receive]');
@@ -191,6 +211,8 @@ export async function ordinaryScreens(open,errors) {
   await owner.waitForSelector('[data-trial=offered]');
   await click(owner,'[data-trial-start]');
   await owner.waitForSelector('[data-trial=active]');
+  await click(owner,'[data-make-draft]');
+  await owner.waitForFunction(()=>document.querySelector('[data-trial=active]')?.innerText.includes('Balance Rs. 0'));
   assert.equal(await renter.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
   console.log('LK_ORDINARY_BROWSER=PASS owner_desktop renter_mobile keys fee_warning explicit_opt_in');

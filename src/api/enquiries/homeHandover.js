@@ -31,14 +31,17 @@ export function handoverView(f,s,role,now) {
     view.deposit=f.deposit;
     view.rent=f.rent;
     view.paper=f.paper;
-    view.turn=s.handed?null:s.released&&!s.received?'renter':'owner';
-    view.step=s.handed?'done':!f.ready?'blocked':s.received?'confirm':s.released?'receive':s.returned?'correct':'give';
+    const paperPending=f.paper&&!s.copyAccepted;
+    view.step=s.handed?'done':!f.ready?'blocked':s.received?'confirm':s.released?'receive':
+      paperPending?(s.pages?'checkCopy':s.returned?'correct':'copy'):'give';
+    view.turn=s.handed?null:['receive','checkCopy'].includes(view.step)?'renter':'owner';
     if (s.pages) {view.pages=s.pages;}
     if (s.handed) {view.handed=s.handed;}
     if (owner) {
       view.agreement=f.agreement;
       if (f.ready&&!s.handed) {
-        if (!s.released) {actions.push('giveKeys');}
+        if (view.step==='give') {actions.push('giveKeys');}
+        if (['copy','correct'].includes(view.step)) {actions.push('sendCopy');}
         if (s.received) {
           actions.push('confirmHandover');
           if (f.fee) {view.due=f.fee;view.broker=f.name;}
@@ -49,10 +52,8 @@ export function handoverView(f,s,role,now) {
       if (view.trial?.status==='offered') {actions.push('startTrial','declineTrial');}
       if (s.review) {view.review=true;}
     }
-    if (renter&&view.step==='receive') {
-      actions.push('receiveKeys');
-      if (f.paper) {actions.push('returnCopy');}
-    }
+    if (renter&&view.step==='checkCopy') {actions.push('acceptCopy','returnCopy');}
+    if (renter&&view.step==='receive') {actions.push('receiveKeys');}
   }
   if (!renter&&s.fee) {
     view.fee={amount:s.fee,broker:f.name,status:s.receipt?'paid':s.pending?'checking':s.mismatch?'mismatch':'due'};
@@ -68,7 +69,7 @@ export function handoverView(f,s,role,now) {
     else if (!s.unpaid) {actions.push('reportUnpaid');}
   }
   // Bind decisions to the displayed terms, local preview date and current lease.
-  view.revision=digest([f.agreement,view,renter?s.released:s.version]);
+  view.revision=digest([f.agreement,view,renter?[s.copySent,s.released]:s.version]);
   return view;
 }
 
@@ -79,16 +80,17 @@ export function advanceHandover(f,previous,role,body,now) {
   guard(view.revision===revision,409);
   guard(view.actions.includes(action));
   const s={...previous,version:(previous.version||0)+1};
-  if (action==='giveKeys') {
-    exact(data,f.paper?['pages','complete']:['complete']);
-    guard(data.complete===true,400);
-    if (f.paper) {
-      guard(Number.isSafeInteger(data.pages)&&data.pages>0&&data.pages<=999,400);
-      s.pages=data.pages;
-    }
-    s.released=now;delete s.returned;
+  if (action==='sendCopy') {
+    exact(data,['pages','complete']);
+    guard(data.complete===true&&Number.isSafeInteger(data.pages)&&data.pages>0&&data.pages<=999,400);
+    s.pages=data.pages;s.copySent=now;delete s.returned;
+  } else if (action==='acceptCopy') {
+    exact(data,['pages']);guard(s.pages===data.pages,409);s.copyAccepted=now;
   } else if (action==='returnCopy') {
-    exact(data,[]);delete s.released;delete s.pages;s.returned=now;
+    exact(data,[]);delete s.pages;s.returned=now;
+  } else if (action==='giveKeys') {
+    exact(data,['complete']);guard(data.complete===true,400);
+    s.released=now;
   } else if (action==='receiveKeys') {
     exact(data,['received']);guard(data.received===true,400);s.received=now;
   } else if (action==='confirmHandover') {

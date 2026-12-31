@@ -43,8 +43,9 @@ const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamo
     ORDER BY i.billingperiod DESC,i.id`,key);
 
 async function persist(q,key,prev,state,role,actor,body) {
-  const bind={...key,revision:state.version,previous:prev.version||0,details:JSON.stringify(state),
-    handed:iso(state.handed),started:iso(state.started),fee:state.fee??null};
+  const {handed,started,fee,...details}=state;
+  const bind={...key,revision:state.version,previous:prev.version||0,details:JSON.stringify(details),
+    handed:iso(handed),started:iso(started),fee:fee??null};
   const changed=await one(q,prev.version?
     `UPDATE dbo.lk_home_handovers SET details=@details,revision=@revision,fee=@fee,
       handed_at=CONVERT(datetime2(3),@handed,126),trial_at=CONVERT(datetime2(3),@started,126)
@@ -61,7 +62,7 @@ async function persist(q,key,prev,state,role,actor,body) {
       VALUES(@agreement,@revision,@broker,@reference,@method,@image)`,slip);
   }
   // No broker evidence, scores, or trial data in the shared tenancy history.
-  if (['giveKeys','returnCopy','receiveKeys','confirmHandover'].includes(body.action)) {
+  if (['sendCopy','acceptCopy','giveKeys','returnCopy','receiveKeys','confirmHandover'].includes(body.action)) {
     await q(`INSERT dbo.tenancy_lifecycle_events(tenant_id,agreement_id,event_type,actor_user_id,metadata)
       VALUES(@tenant,@agreement,@event,@actor,@summary)`,{...key,actor,event:'lk_'+body.action,
       summary:JSON.stringify({role,pages:state.pages,revision:state.version})});
@@ -120,7 +121,9 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body}) {
   const facts={...plan,agreement:f.agreementId,title:e.listing_title,name:row?.display_name,authorised:row?.authorised,
     required:f.firstRentBeforeKeys,paper:lease.signature_status==='manual_signed',ready:!!lease.ready,
     rent:Number(lease.rentamount),deposit:Number(lease.depositamount),fee:payable?amount:null,review:!!first&&!payable};
-  let state=saved?JSON.parse(saved.details):{};
+  // Use the same authoritative timestamps as the invoice writer.
+  let state=saved?{...JSON.parse(saved.details),handed:saved.handed_at?.getTime(),
+    started:saved.trial_at?.getTime(),fee:saved.fee}:{};
   if (body!==undefined) {
     if (body?.action==='showSlip') {
       exact(body,['action','revision','data']);exact(body.data,[]);

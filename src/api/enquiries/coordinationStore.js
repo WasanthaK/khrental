@@ -184,7 +184,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     if (owner) {guard(sameId(who,row.principal));}
   }
   if (role==='broker') {guard(row && sameId(who,row.broker_id));}
-  if (!owner && !row && role!=='renter') {guard(false);}
+
   const params={owner:row?.principal||who,renter:e.seeker_id,tenant:e.tenant_id};
   const s=row?JSON.parse(row.details):null;
   if (row) {
