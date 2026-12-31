@@ -28,7 +28,9 @@ const CheckRow = ({ label, complete }) => (
 function FirstRentAllocation({plan,currency,working,save}){
   const si=document.documentElement.lang.startsWith('si');
   const money=n=>new Intl.NumberFormat(si?'si-LK':'en-LK',{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
-  const month=period=>new Intl.DateTimeFormat(si?'si-LK':'en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
+  const months=['ජනවාරි','පෙබරවාරි','මාර්තු','අප්‍රේල්','මැයි','ජූනි','ජූලි','අගෝස්තු','සැප්තැම්බර්','ඔක්තෝබර්','නොවැම්බර්','දෙසැම්බර්'];
+  const month=period=>si?period.slice(0,4)+' '+months[Number(period.slice(5))-1]:
+    new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
   return <section className="border rounded-lg p-4 space-y-2" data-rent-allocation>
     <h3 className="font-semibold">{si?'කලින් ලැබුණු කුලිය':'Rent received in advance'} · {money(plan.first+plan.balance)}</h3>
     <p>{month(plan.period)} · {money(plan.first)}</p>

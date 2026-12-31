@@ -50,6 +50,19 @@ const modules={
       model.canConfirmFirstRent=model.firstRentBeforeKeys;
       if (model.canConfirmFirstRent) {model.readiness.checks.firstRentSatisfied=false;}
     }
+    if(timing==='split'){
+      document.documentElement.lang=new URLSearchParams(location.search).get('lang')||'en';
+      model.agreement.rentamount=48000;
+      model.firstRentBeforeKeys=true;
+      model.readiness.checks.firstRentSatisfied=true;
+      model.firstRentReview={period:'2027-01',first:24774.19,next:'2027-02',balance:23225.81,
+        version:'current-decision',canSplit:true,approved:false};
+    }
+    export const approveFirstRentSplit=async(id,version)=>{
+      if(id!=='fixture'||version!==model.firstRentReview.version){throw Error('Wrong allocation');}
+      window.allocations=(window.allocations||0)+1;
+      model.firstRentReview={...model.firstRentReview,approved:true};
+    };
     export const confirmFirstRent=async(id,confirmation)=>{
       if (!model.canConfirmFirstRent || id!=='fixture') {throw Error('Unexpected confirmation');}
       window.confirmation=confirmation;
@@ -108,6 +121,29 @@ try {
   await ownerPage.waitForFunction(() => document.body.innerText.includes('Changes apply to future invoice drafts.'));
   assert.equal(await ownerPage.$eval(dueDay, input => input.value), '22');
   await ownerPage.close();
+  for(const [width,lang] of [[390,'si'],[1440,'en']]){
+    const check=await browser.newPage();
+    check.on('pageerror',e=>errors.push(e.message));
+    await check.setViewport({width,height:900});
+    await check.goto(origin+'/dashboard/agreements/fixture/onboarding?owner&timing=split&lang='+lang);
+    const panel='[data-rent-allocation]';
+    await check.waitForSelector(panel,{visible:true});
+    const copy=await check.$eval(panel,e=>e.innerText);
+    assert.match(copy,lang==='si'?/ජනවාරි/:/January/);
+    assert.match(copy,lang==='si'?/පෙබරවාරි/:/February/);
+    assert.match(copy,/24,774\.19/);
+    assert.match(copy,/23,225\.81/);
+    assert.equal(await check.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await check.click(panel+' button');
+    assert.equal(await check.evaluate(()=>window.allocations),undefined);
+    await check.click(panel+' input');
+    await check.click(panel+' button');
+    await check.waitForSelector(panel+' [role=status]');
+    assert.equal(await check.evaluate(()=>window.allocations),1);
+    assert.equal(await check.$(panel+' button'),null);
+    await check.close();
+    console.log('FIRST_RENT_ALLOCATION_BROWSER=PASS',lang,width);
+  }
   for (const [timing,width] of [['later',390],['before',390],['before',1440],['later',1440]]) {
     const check=await browser.newPage();
     check.on('pageerror',e=>errors.push(e.message));
