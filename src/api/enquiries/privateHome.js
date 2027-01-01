@@ -1,6 +1,6 @@
 // A sealed example for the existing private roster. No database adapter, live
 // listing, stored contact, dispatch, signer, invoice or payment provider.
-import {practiceDate,practiceTerm} from './privateDates.js';
+import {practiceDate} from './privateDates.js';
 import {trialHomes} from './privateTrial.js';
 import {change,exact,guard,project} from './coordination.js';
 import {checkFirstRentCredit,firstRentPeriod} from '../platform/firstRentCredit.js';
@@ -51,14 +51,13 @@ export function decideReplacement(track,command,role) {
   track.replacement[route]=step;
 }
 
-export function privateAccount(track,route,state,role) {
+export function privateAccount(track,route,state,role,{start,month},dueDay) {
   if(!['owner','renter'].includes(role)){return {};}
   const decision=track.replacement?.[route];
   const candidate=project(facts,replacement(decision),role,at);
   const ref='TEST-'+track.home.toUpperCase()+'-'+route.toUpperCase();
   // Bill the month in the approved draft even if handover crosses a month boundary.
   const dates=track.dates?.[route];
-  const {start}=practiceTerm(dates?.prepareDraft);
   const rent=state.rent;
   const period=start.slice(0,7);
   const dueBeforeKeys=firstRentPeriod({startdate:start,terms:{firstRentBeforeKeys:state.firstRentBeforeKeys}},period);
@@ -75,7 +74,7 @@ export function privateAccount(track,route,state,role) {
     receipts.push({id:ref,receipt_number:ref,amount,issued_at:event.createdat});
   } else {guard(!dueBeforeKeys&&state.proof.length===1,409);}
   return {
-    account:{total:rent,period,receipts,legacyDate:receipts.length>0&&dates?.checkRent==null,
+    account:{total:rent,period,month,dueDay,receipts,legacyDate:receipts.length>0&&dates?.checkRent==null,
       credited:calculateVerifiedPaymentTotal(payments),
       outstanding:calculateOutstandingBalance(rent,payments)},
     replacement:{decision:decision||null,choices:role==='renter'?candidate.actions:[]}

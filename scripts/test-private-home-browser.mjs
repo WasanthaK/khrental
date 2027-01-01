@@ -69,11 +69,17 @@ async function verify(route,required,lang,trial=false) {
      if(f.type==='chunk'){await page.addScriptTag({content:f.code});}
    }
  }
- // The browser's Sinhala calendar can use different month names. Compare
- // its localized date with a known March 1, independent of the app clock.
- const expectedDate=await page.evaluate(si=>{
-   if(si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length){return '2028-03-01';}
-   return new Date('2028-03-01T12:00:00Z').toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'UTC',dateStyle:'medium'});
+ // Independently format the known Colombo wall time. Preserve the browser's
+ // month names, separators and day period, including the numeric fallback.
+ const expected=await page.evaluate(si=>{
+   if(si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length){
+     return {date:'2028-03-01',midnight:'2028-03-01 00:05',noon:'2028-03-01 12:05'};
+   }
+   const locale=si?'si-LK':'en-GB';
+   const opts={timeZone:'UTC',dateStyle:'medium'};
+   const format=new Intl.DateTimeFormat(locale,{...opts,timeStyle:'short'});
+   const stamp=hour=>format.format(Date.UTC(2028,2,1,hour,5)).replace(/\s+/gu,' ');
+   return {date:new Intl.DateTimeFormat(locale,opts).format(Date.UTC(2028,2,1)),midnight:stamp(0),noon:stamp(12)};
  },si);
  const label=route+' '+lang+' '+(required?'require':'defer')
  const root='[data-private-practice] '
@@ -117,7 +123,11 @@ async function verify(route,required,lang,trial=false) {
        assert.ok(account.includes('48,000')&&account.includes('2028-04'),account);
        assert.equal(await byRole[who].$eval('[data-private-credit] strong',el=>el.innerText.replace(/[^0-9]/g,'')),required?'48000':'0');
        assert.equal(account.includes('TEST-'+run.toUpperCase()+'-'+route.toUpperCase()),required);
-       assert.equal(account.includes(expectedDate),required,account);
+       assert.equal(account.includes(expected.date),required,account);
+       const summary=await byRole[who].$eval('[data-rent-summary]',el=>el.innerText);
+       assert.ok(summary.includes(names.renter),summary);
+       assert.ok(summary.includes(si?(required?'2028 අප්‍රේල් මාසයේ':'2028 අප්‍රේල් 1 වැනිදා'):
+         (required?'April 2028 rent in full':'by 1 April 2028')),summary);
      }
      assert.deepEqual(flow.receipts,required?['checkDeposit','checkRent']:['checkDeposit'])
      assert.equal(flow.copyAccepted,route==='notary')
@@ -205,6 +215,17 @@ async function verify(route,required,lang,trial=false) {
          assert.equal(await page.$(panel+'button'),null);
        }
      }
+     if(trial){
+       const mismatch=structuredClone(p);
+       mismatch.runs[run].reviews[route].renter='unknown';
+       page=byRole.owner;
+       await page.evaluate(v=>window.showTest(v),{role:'owner',version:++tick,expiresAt,serverNow:now,
+         routes:practiceView(mismatch,'owner',now)});
+       await page.waitForSelector('[data-approval-mismatch]');
+       assert.match(await text('[data-approval-mismatch]'),si?/සංවිධානය/:/test organiser/);
+       assert.equal(await page.$('[data-private-account],[data-private-trial],[data-fee-stage],.lk-contract,[data-handover-receipts]'),null);
+       assert.ok(await page.$(root+'ol'));
+     }
      console.log('WAITING ROLES, DRAFT VISIBILITY, RECEIPTS, FEES, RATINGS PASS',label,steps.length,'actions',flow.receipts.join('+'),'summary',status.includes('48,000')===required?'OK':'MISMATCH')
      return
    }
@@ -285,8 +306,9 @@ async function verify(route,required,lang,trial=false) {
      if(action==='scheduleSigning'){
        assert.match(plan,si?/සමන් තහවුරු කළ විට ඇරඹේ/:/Starts when Saman confirms/);
      } else {
-       assert.ok(plan.includes(expectedDate),plan);
-       assert.match(plan,/00:05|12:05/);
+       const shown=plan.split(' · ')[1].replace(/\s+/gu,' ');
+       assert.equal(shown,expected.midnight,plan);
+       assert.notEqual(shown,expected.noon,plan);
      }
    }
    if(action==='provideSlips'){

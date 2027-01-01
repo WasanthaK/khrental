@@ -155,7 +155,7 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
   const link='#practice-'+run+'-'+route;
   const reading=anchor===link;
   const flow=test.routes?.[route][run];
-  const next=flow?.next;
+  const next=flow?.approvalMismatch?null:flow?.next;
   const homeForm=home&&['invite','acceptWork','approveAdvert','enquire'].includes(next?.action);
   const t=label=>choose(label,si,next?.actor);
   const {money,completed,stepMessage,practiceButton}=wording(t);
@@ -234,7 +234,9 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
         {next?.action==='bookVisit'&&!flow.legacy&&<p>{t('{renter} asked to see the house.|{renter} නිවස බලන්න ඉල්ලුවා.')}</p>}
         <div role="status" ref={status} tabIndex={-1}>
           <p className="lk-role">{example?t('Automated example|ස්වයංක්‍රීය උදාහරණය'):t('Your group|ඔබේ කණ්ඩායම')} · {flow.history.length} / {flow.total}</p>
-          {next?<>
+          {flow.approvalMismatch?<p className="lk-warning" data-approval-mismatch>
+            {t('This practice run is paused. We could not match the approved agreement. Ask the test organiser to check it. Your history is saved.|අනුමත කළ ගිවිසුම හඳුනාගත නොහැකි නිසා මෙම පුහුණු වාරය නවතා ඇත. පරීක්ෂණය සංවිධානය කළ අයගෙන් එය පරීක්ෂා කරන ලෙස ඉල්ලන්න. ඔබේ පෙර පියවර සුරක්ෂිතයි.')}
+          </p>:next?<>
             <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|ඊළඟ වාරය ·')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
             {missingRent?<p className="lk-warning">{t('Refresh progress to see {renter}’s requested rent.|{renter} ඉල්ලූ කුලිය බැලීමට ප්‍රගතිය නැවත බලන්න.')}</p>:<>
               <p className="lk-next">{(home&&homePrompts[next.action]&&t(homePrompts[next.action]))||(!example&&reviewPrompt(flow,waiting,t))||stepMessage(flow,waiting,revising,route)}</p>
@@ -263,7 +265,7 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
         </div>
         {homeForm&&mine&&(next.action!=='enquire'||reading)&&
           <HomeStep key={stepId} action={next.action} appointmentExpires={flow.appointmentExpires} {...{t,si,busy,send}}/>}
-        {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
+        {!example&&!flow.approvalMismatch&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
           flow={flow} mine={mine} busy={busy} t={t} send={data=>send('review',data)}/>}
         {flow.management&&test.role==='owner'&&<PrivateTrial key={'trial-'+run+route} management={flow.management}
           expiresAt={test.expiresAt} si={si} busy={busy} send={send}/>}
@@ -273,7 +275,7 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
             ...(commission.revision?{revision:commission.revision}:{})})}/>}
         {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}
           replacement={flow.replacement} {...{t,si,busy,send}}/>}
-        {(!home||next)&&<FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
+        {!flow.approvalMismatch&&(!home||next)&&<FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
           onChange={choosing?value=>selectRent({stepId,value}):undefined}/>}
         <div className="lk-buttons">
           {example&&!next&&flow.legacy&&<button disabled={busy} onClick={()=>send('withLink')}>{t('Try the example with {renter}’s enquiry|{renter}ගේ විමසීම සමඟ උදාහරණය බලන්න')}</button>}

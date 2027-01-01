@@ -3,7 +3,7 @@ import {trialHomes,privateTrialView,decidePrivateTrial,recordPrivateKeys} from '
 import {homeRuns,validateHomeStep,decideReplacement,privateAccount} from './privateHome.js';
 import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
 import {newLetting,runLetting} from './brokerJourney.js';
-import {draftTerms,nextTerm,privateDraft} from './privateDraft.js';
+import {draftTerms,nextTerm,resolvePrivateDraft} from './privateDraft.js';
 import {exact,guard} from './coordination.js';
 
 // The internal replay clock preserves relative deadlines even when users practise
@@ -108,11 +108,24 @@ function replay(route,track,example,role) {
   const visible=state.version&&!pending&&(role!=='renter'||state.phase!=='ownerReview'||(review.earlier&&state.version===1));
   // A previously signed run does not attest to the new wording.
   const reviewed=state.phase==='ownerReview'||review.owner;
-  const draft=visible&&role!=='broker'&&!example&&reviewed?privateDraft(state,review.changes,dates?.prepareDraft):undefined;
-  const latest=draftTerms(review.changes).change;
+  const terms=draftTerms(review.changes);
+  const resolved=!example&&state.version&&!pending?
+    resolvePrivateDraft(state,review,dates?.prepareDraft,terms):undefined;
+  if (resolved===null) {
+    // Keep the history readable without presenting unverified text as signed.
+    // Internal command replays have no viewer and must stop before any write.
+    guard(role,409);
+    return {approvalMismatch:true,history,total:steps.length,rent:state.rent,next:done?null:{actor,action}};
+  }
+  const draft=visible&&role!=='broker'&&reviewed?resolved?.draft:undefined;
+  const latest=terms.change;
   const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
   const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
-  return {...(done&&track.home?privateAccount(track,route,state,role):{}),firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
+  return {...(done&&track.home?privateAccount(track,route,state,role,resolved.term,terms.due):{}),
+    firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,
+    ...(!role?{review,legacyTerm:resolved?.legacyTerm}:{}),commissions,...(role?{}:{fee}),
+    advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},
+    history,total:steps.length,rent:state.rent,deposit:state.deposit,
     ...(track.home&&role===actor&&['acceptWork','approveAdvert'].includes(action)&&dates?.invite!=null?
       {appointmentExpires:new Date(dates.invite+30*day).toISOString()}:{}),
     ...(action==='sign'?{signingAt:dates?.scheduleSigning??state.signingAt,legacyDate:dates?.scheduleSigning==null}:{}),
@@ -136,7 +149,7 @@ export function practiceView(progress,role,now=Date.now()) {
       for (const run of repeats) {
         const track=sample(progress,run);
         const flow=replay(route,track,false,role);
-        const offer=privateTrialView(track,route,flow,role,now);
+        const offer=!flow.approvalMismatch&&privateTrialView(track,route,flow,role,now);
         if (offer) {flow.management=offer;}
         views[run]=flow;
       }
@@ -157,6 +170,7 @@ export function advancePractice(progress,body,role,version,now=Date.now()) {
   if(homeRuns.includes(run)) {
     guard(command.action==='privateTest'&&track.home===run,400);
     const flow=replay(command.route,track,false,role);
+    guard(!flow.approvalMismatch,409);
     const {next}=flow;
     // The SQL row is locked and saved against its current version. These two
     // independent actions also carry the revision of the task the user saw.
@@ -213,7 +227,7 @@ function advanceTrack(progress,body,role,version,now) {
   guard(body.version===version,409);
   const example=mode!=='act'&&!deciding;
   const track=example?examples(progress,route):progress;
-  const {next,total,legacy,draft,review,history}=replay(route,track,example);
+  const {next,total,legacy,draft,review,history,legacyTerm}=replay(route,track,example);
   if (choosing) {
     guard(mode==='act'&&next?.action==='issue'&&role==='owner'&&typeof body.firstRentBeforeKeys==='boolean',400);
     track.rules??={};track.rules[route]??=[];
@@ -241,6 +255,8 @@ function advanceTrack(progress,body,role,version,now) {
       } else {
         guard(body.read===false&&draft.options.some(o=>o.choice===body.choice),400);
         updated.changes=[...review.changes,{by:role,choice:body.choice}];
+        // A request for different wording clears consent, not the agreed period.
+        if (legacyTerm) {updated.legacyTerm=true;}
         delete updated.owner;
         delete updated.renter;
       }

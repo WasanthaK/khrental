@@ -16,6 +16,7 @@ export function practiceTerm(preparedAt) {
   const from=start.getUTCFullYear(),until=end.getUTCFullYear(),day=end.getUTCDate();
   return {
     start:start.toISOString().slice(0,10),
+    month:{en:en[first]+' '+from,si:from+' '+si[first]},
     en:'1 '+en[first]+' '+from+' to '+day+' '+en[last]+' '+until,
     si:from+' '+si[first]+' 1 සිට '+until+' '+si[last]+' '+day
   };

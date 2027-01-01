@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {advancePractice,emptyPractice,practiceView} from '../src/api/enquiries/privateJourney.js';
 
 const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
-function fixture(now=Date.UTC(2027,0,1,4)) {
-  let data=emptyPractice(),version=1;
+function fixture(now=Date.UTC(2027,0,1,4),initial=emptyPractice()) {
+  let data=structuredClone(initial),version=1;
   const read=(route,run,role='owner')=>practiceView(data,role,now)[route][run];
   function send(role,command){
     advancePractice(data,{action:'privateTest',version,...command},role,version,now);
@@ -322,3 +322,69 @@ test('Practice corrections across months keep the first draft term, including le
   assert.notEqual(revised.id,draft.id);
   assert.deepEqual(revised.clauses[1],draft.clauses[1]);
 });
+
+// The previous build approved the fixed February term and kept the preparation
+// timestamp written by the newer build. Pin its four real fixture identifiers.
+for (const [route,required,owner] of [
+  ['simple',true,'82b4b03424309146b540cc65509c3bfcd2aeb6590f090d3b1079885d0749194c'],
+  ['simple',false,'2480fa90ee42ae3256a8e178eb67cf2ce7d4d5fa77f0d405ececbf09102aa96e'],
+  ['notary',true,'4b3c1642aa31a59cca8e82d9288e81a633d9a54f8b9aaca54dc4ca70ea648a59'],
+  ['notary',false,'6acc073dc31bce9dfdaa2ef289d81408b903e5084b85e28798de9527ea362c57']
+]) {
+  test(route+' restores the approved lease and first bill after rollback, prepaid='+required,()=>{
+    const at=Date.parse('2028-02-29T23:54:00+05:30');
+    const run=required?'home1':'home2';
+    const group=route==='simple'?27:31;
+    const home={...emptyPractice(),home:run,[route]:18,adverts:{[route]:true},
+      rules:{[route]:[required,required]},dates:{[route]:{prepareDraft:at}},
+      reviews:{[route]:{owner,changes:[]}}};
+    const p={...emptyPractice(),[route]:group,adverts:{[route]:true},runs:{[run]:home}};
+    const restored=fixture(at,p);
+    const renter=restored.read(route,run,'renter');
+    assert.equal(renter.draft.id,owner);
+    assert.match(renter.draft.clauses[1][1],/1 February 2027 to 31 January 2028/);
+    assert.equal(restored.read(route,run,'broker').draft,undefined);
+    restored.finish(route,run,required);
+    const bill=restored.read(route,run).account;
+    assert.equal(bill.period,'2027-02');
+    assert.equal(bill.credited,required?48000:0);
+
+    // A requested correction must retain the restored term even after the
+    // previous approval IDs are cleared to obtain fresh consent.
+    const revision=fixture(at,p);
+    revision.send('renter',{route,run,mode:'review',draftId:owner,choice:'due',read:false});
+    revision.advance(86400000);
+    revision.send('broker',{route,run,mode:'act'});
+    const next=revision.read(route,run).draft;
+    assert.notEqual(next.id,owner);
+    assert.deepEqual(next.clauses[1],renter.draft.clauses[1]);
+    revision.finish(route,run,required);
+    assert.equal(revision.read(route,run).account.dueDay,5);
+    assert.equal(revision.read(route,run).account.period,'2027-02');
+
+    // Both signers finished on the previous build.
+    home[route]=group+Number(required);
+    home.reviews[route].renter=owner;
+    const saved=JSON.stringify(p);
+    const finished=practiceView(p,'owner',at)[route][run];
+    assert.equal(finished.draft.id,owner);
+    assert.deepEqual(finished.signed,['owner','renter']);
+    assert.equal(finished.account.period,'2027-02');
+    assert.equal(JSON.stringify(p),saved);
+
+    // Never use just one approval if the two records disagree.
+    home.reviews[route].renter='unrecognized';
+    const blocked=fixture(at,p);
+    for(const role of ['owner','renter','broker']){
+      const view=blocked.read(route,run,role);
+      assert.equal(view.approvalMismatch,true);
+      assert.equal(view.history.length,finished.history.length);
+      assert.equal(view.draft,undefined);
+      assert.equal(view.account,undefined);
+      assert.equal(view.commissions,undefined);
+    }
+    blocked.reject('owner',{route,run,mode:'replacement',step:'replace'});
+    blocked.reject('owner',{route,run,mode:'fee',task:'transfer',kind:'group',stars:null});
+    assert.equal(blocked.read(route,'home3').next.action,'invite');
+  });
+}

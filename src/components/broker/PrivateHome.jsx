@@ -80,12 +80,16 @@ export function PrivateAccount({account,t,si,...props}){
       new Date(value).toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium'});
     return account.legacyDate?t('Example date|ආදර්ශ දිනය')+' · '+shown:shown;
   };
+  const month=account.month?.[si?'si':'en']??account.period;
+  const day=account.dueDay;
   const showFirst=props.role==='renter'&&!!props.replacement.decision;
   return <section data-private-account>
     {showFirst&&<Replacement {...props} t={t}/>}
     <h3>{t('Sample rent account · No real charges|ආදර්ශ කුලී ගිණුම · සැබෑ අය කිරීම් නැත')}</h3>
-    <p>{account.receipts.length?t('{owner} confirmed the first rent. {renter} has nothing more to pay for this month.|{owner} පළමු කුලිය තහවුරු කළා. {renter} මේ මාසය සඳහා තවත් ගෙවිය යුතු නැත.'):
-      t('{renter} pays the first rent on the agreed date. The deposit is separate.|{renter} එකඟ වූ දිනයට පළමු කුලිය ගෙවිය යුතුයි. තැන්පතුව වෙනමයි.')}</p>
+    <p data-rent-summary>{account.receipts.length?
+      t('{owner} confirmed that {renter} paid the '+month+' rent in full.|{renter} '+month+' මාසයේ කුලිය සම්පූර්ණයෙන් ගෙවූ බව {owner} තහවුරු කළා.'):
+      day?t('{renter} must pay the first month’s rent by '+day+' '+month+'. The deposit is separate.|{renter} '+month+' '+day+' වැනිදා වන විට පළමු මාසයේ කුලිය ගෙවිය යුතුයි. තැන්පතුව වෙනමයි.'):
+        t('{renter} pays the first rent on the agreed date. The deposit is separate.|{renter} එකඟ වූ දිනයට පළමු කුලිය ගෙවිය යුතුයි. තැන්පතුව වෙනමයි.')}</p>
     <p data-private-credit>{t('Rent received|ලැබුණු කුලිය')} · <strong>{money(account.credited)}</strong></p>
     <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
       <InvoiceAmounts total={money(account.total)} outstanding={money(account.outstanding)} period={account.period} si={si}/>

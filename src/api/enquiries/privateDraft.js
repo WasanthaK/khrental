@@ -31,9 +31,23 @@ export function draftTerms(changes) {
 
 // The two languages form a single version. Keep every clause on screen, using the
 // accepted offer and the same nine sections as the lease rehearsal.
-export function privateDraft(state,changes,preparedAt) {
-  const term=practiceTerm(preparedAt);
-  const {due,notice,repairs,options}=draftTerms(changes);
+export function resolvePrivateDraft(state,review,preparedAt,terms) {
+  // The previous build retained the timestamp but used the fixed example
+  // dates. Only an exact match to every stored approval can select a draft.
+  const {owner,renter,legacyTerm}=review;
+  if (renter!=null&&owner==null) {return null;}
+  const candidates=legacyTerm||preparedAt==null?[null]:[preparedAt,null];
+  for (const at of candidates) {
+    const term=practiceTerm(at);
+    const draft=privateDraft(state,review.changes,term,terms);
+    if ((owner==null||draft.id===owner)&&(renter==null||draft.id===renter)) {
+      return {draft,term,legacyTerm:at==null&&preparedAt!=null};
+    }
+  }
+  return null;
+}
+
+function privateDraft(state,changes,term,{due,notice,repairs,options}) {
   guard(state.version===changes.length+1&&repairs===state.limit&&state.accepted?.rent===state.rent&&
     state.accepted.deposit===state.deposit,409);
   const rent=digits(state.rent),deposit=digits(state.deposit),limit=digits(state.limit);
