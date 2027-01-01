@@ -1,3 +1,4 @@
+import {ordinaryHandover} from './homeHandoverStore.js';
 import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
 import {syncMedia} from './brokerMedia.js';
@@ -16,8 +17,9 @@ const valid=(value,limit)=>typeof value==='string' && value.trim().length>=2 && 
   /^(?:[\p{L}\p{M}\p{Zs}.'’-]|\u200d)+$/u.test(value);
 const flag=env=>env.LK_BROKER_COORDINATION_ENABLED==='true' && env.LK_BROKER_SCHEMA_READY==='true';
 
-export async function brokerDesk({store,actor,body,env}) {
+export async function brokerDesk({store,actor,body,env,offset=0}) {
   guard(flag(env));
+  guard((offset===0||typeof offset==='string'&&/^\d{1,6}$/.test(offset))&&Number(offset)%50===0,400);
   return store.withCoordination(actor,false,async q=>{
     const actorId=actor.actorId;
     const canReview=await mayReview(q,actor,env);
@@ -39,18 +41,36 @@ export async function brokerDesk({store,actor,body,env}) {
     const privateTest=await privateDesk(q,actorId,profile,practice?body:undefined);
     if (privateTest) {return {canReview,profile:profile||null,privateTest,items:[]};}
     if (profile?.status!=='approved') {return {canReview,profile:profile||null,items:[]};}
-    const rows=await q("SELECT enquiry_id AS id FROM dbo.lk_broker_cases WHERE broker_id=@actorId AND JSON_VALUE(details,'$.status') IN ('invited','accepted') ORDER BY updated_at DESC,enquiry_id",{actorId});
-    // Recheck all eligibility and signing state. Never list closed enquiries or former clients.
-    const items=[];
-    for (const row of rows) {
-      try {
-        const {view}=await coordinate(q,null,{actor,id:row.id,owner:false,env});
-        if (view?.role==='broker') {items.push({id:row.id});}
-      } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
-      if (items.length===50) {break;}
-    }
-    return {canReview,profile,items};
+    const page=await brokerWorkPage(q,actorId,Number(offset),id=>coordinate(q,null,{actor,id,owner:false,env}));
+    return {canReview,profile,...page};
   });
+}
+
+// Page after access checks. Ineligible or revoked assignments do not count as visible slots.
+export async function brokerWorkPage(q,actorId,offset,read) {
+  const receipts=await one(q,"SELECT OBJECT_ID('dbo.lk_home_handovers','U') AS ready");
+  const rows=await q(`SELECT c.enquiry_id AS id FROM dbo.lk_broker_cases c
+    ${receipts.ready?`LEFT JOIN dbo.lk_home_handovers h ON h.enquiry_id=c.enquiry_id
+      AND h.tenant_id=c.tenant_id AND h.broker_id=@actorId`:''}
+    WHERE c.broker_id=@actorId AND (JSON_VALUE(c.details,'$.status') IN ('invited','accepted')
+      ${receipts.ready?`OR h.fee IS NOT NULL OR JSON_VALUE(h.details,'$.review')='true'`:''})
+    ORDER BY ${receipts.ready?`CASE WHEN JSON_VALUE(h.details,'$.pending') IS NOT NULL THEN 0
+      WHEN JSON_VALUE(h.details,'$.receipt.id') IS NOT NULL THEN 2 ELSE 1 END,`:''}
+      c.updated_at DESC,c.enquiry_id`,{actorId});
+  // Signing ends the assignment. Only a separate, earned fee projection can remain.
+  const items=[];
+  let skip=Number(offset);
+  for (const row of rows) {
+    try {
+      const {view}=await read(row.id);
+      if (view?.role==='broker') {
+        if (skip>0) {skip--;continue;}
+        items.push({id:row.id});
+      }
+    } catch (error) {if (error.code!=='COORDINATION_UNAVAILABLE') {throw error;}}
+    if (items.length>50) {break;}
+  }
+  return {items:items.slice(0,50),hasMore:items.length>50,offset:Number(offset)};
 }
 
 // Extract only the public progress of the invited parties. A lawyer's details,
@@ -183,7 +203,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     if (owner) {guard(sameId(who,row.principal));}
   }
   if (role==='broker') {guard(row && sameId(who,row.broker_id));}
-  if (!owner && !row) {guard(body===undefined);return {view:null};}
+
   const params={owner:row?.principal||who,renter:e.seeker_id,tenant:e.tenant_id};
   const s=row?JSON.parse(row.details):null;
   if (row) {
@@ -194,6 +214,13 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     row.display_name=profile?.display_name;
   }
   const {f,viewing}=await facts(q,e,row,env);
+  if (['active','closed'].includes(f.agreement)) {
+    const result=await ordinaryHandover(q,{e,row,f,role,who,body,checkWrite});
+    if (result) {return result;}
+    if (f.agreement==='closed') {guard(body===undefined&&role!=='broker');return {view:null};}
+  }
+  if (body!==undefined) {guard(env.PROPERTY_RENTAL_OFFERS_ENABLED==='true',409);}
+  if (!owner && !row) {guard(body===undefined);return {view:null};}
   if (body!==undefined) {
     const {state,event,viewing:appointment}=change(f,s,role,body,now);
     await checkWrite(e.tenant_id);
@@ -218,6 +245,9 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
   }
   const view=project(f,s,role,now);
   view.title=e.listing_title;
+  if (owner&&view.phase==='handover'&&f.agreement!=='active'&&!isRehearsalOffer(e,env)) {
+    view.onboardingId=f.agreementId;
+  }
   if (owner && view.turn==='owner' && ['prepare','checkDraft'].includes(view.phase) && isUuid(f.agreementId)) {
     view.draftId=f.agreementId;
   }

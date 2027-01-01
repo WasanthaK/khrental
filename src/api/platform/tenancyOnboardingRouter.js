@@ -239,6 +239,10 @@ const buildOnboardingProjection = async (tenantId, agreement) => {
     : null;
   const rentalReservation=await loadRentalReservationReadiness({query:runSingleQuery,tenantId,agreement,enabled:process.env.PROPERTY_RENTAL_OFFERS_SCHEMA_READY==='true'});
   const beforeKeys=firstRentRule(agreement);
+  const handover=agreement.status==='active'&&typeof beforeKeys==='boolean'&&await runSingleQuery(
+    `SELECT TOP (1) TRY_CONVERT(uniqueidentifier,JSON_VALUE(metadata,'$.homeHandover')) AS enquiry
+      FROM tenancy_lifecycle_events WHERE tenant_id=@tenantId AND agreement_id=@id AND event_type='tenancy_activated'`,
+    {tenantId,id:agreement.id});
   const firstRentConfirmed=beforeKeys===true && !!await runSingleQuery(
     `SELECT TOP (1) id FROM tenancy_lifecycle_events
      WHERE tenant_id=@tenantId AND agreement_id=@agreementId AND event_type='first_rent_confirmed'
@@ -272,6 +276,7 @@ const buildOnboardingProjection = async (tenantId, agreement) => {
     invitation,
     deposit,
     checklist,
+    ...(handover?.enquiry?{handoverEnquiry:handover.enquiry}:{}),
     firstRentBeforeKeys:beforeKeys,
     readiness: {
       ...readiness,
@@ -846,6 +851,19 @@ export const createTenancyOnboardingRouter = () => {
         );
       }
 
+      // Opt in at activation only. Previously active homes keep their existing billing rules.
+      const home=process.env.LK_BROKER_COORDINATION_ENABLED==='true'&&process.env.LK_BROKER_SCHEMA_READY==='true'
+        &&process.env.PROPERTY_RENTAL_OFFERS_SCHEMA_READY==='true'&&!agreement.unitid
+        &&typeof projection.firstRentBeforeKeys==='boolean'&&await runSingleQuery(
+          `SELECT l.enquiry_id AS enquiry FROM dbo.rental_offer_agreement_links l
+            JOIN dbo.property_enquiries e ON e.id=l.enquiry_id AND e.country_code='LK'
+            JOIN dbo.properties p ON p.id=e.property_id AND p.tenant_id=e.tenant_id AND p.country_code='LK'
+            JOIN dbo.tenancy_lifecycle_events ev ON ev.agreement_id=l.agreement_id AND ev.tenant_id=e.tenant_id
+              AND ev.event_type='accepted_offer_linked'
+            WHERE l.agreement_id=@id AND e.tenant_id=@tenantId AND e.seeker_id=@renter AND p.id=@property
+              AND LOWER(p.propertytype) IN ('house','apartment','residential','condo')
+              AND OBJECT_ID('dbo.lk_move_in_slips','U') IS NOT NULL`,
+          {tenantId:req.tenantId,id:agreement.id,property:agreement.propertyid,renter:agreement.renteeid});
       const occupancyConflict = await runSingleQuery(
         agreement.unitid
           ? `SELECT TOP 1 id FROM agreements
@@ -931,7 +949,7 @@ export const createTenancyOnboardingRouter = () => {
           unitId: agreement.unitid || null,
           actorUserId: req.user.id,
           fromStatus: agreement.status,
-          metadata: JSON.stringify({ checklistId: projection.checklist?.id || null })
+          metadata: JSON.stringify({ checklistId: projection.checklist?.id || null,homeHandover:home?.enquiry })
         }
       );
 

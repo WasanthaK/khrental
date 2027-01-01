@@ -1,3 +1,4 @@
+import HomeHandover from './HomeHandover.jsx';
 import BrokerChoice from './BrokerChoice.jsx';
 import FirstRent from './FirstRent.jsx';
 import PrivateBrokerTest from './PrivateBrokerTest.jsx';
@@ -101,7 +102,7 @@ function Action({action,view,busy,close,send}) {
   </form>;
 }
 
-export function Coordination({id,call,renterName}) {
+export function Coordination({id,call,renterName,focused=false}) {
   const [view,setView]=useState(null),[busy,setBusy]=useState(false),[action,select]=useState(null);
   const [warning,warn]=useState('');
   const seq=useRef(0),writing=useRef(false);
@@ -113,9 +114,10 @@ export function Coordination({id,call,renterName}) {
       const result=await call({path});
       if (ticket===seq.current) {setView(result.view);}
     } catch (error) {
-      if (ticket===seq.current) {setView(null);select(null);warn(error.status===404?'':t('Unable to check access. Refresh to try again.|අවසරය බලන්න බැහැ. නැවත උත්සාහ කරන්න.'));}
+      if (ticket===seq.current) {if ([401,403,404].includes(error.status)) {setView(null);select(null);}
+        warn(error.status===404?(focused?t('This handover is unavailable in this account.|මෙම ගිණුමෙන් මෙම භාරදීම බලන්න බැහැ.'):''):t('Unable to check access. Refresh to try again.|අවසරය බලන්න බැහැ. නැවත උත්සාහ කරන්න.'));}
     }
-  },[call,path]);
+  },[call,path,focused]);
   const invalidate=useCallback(()=>{seq.current++;},[]);
   useEffect(()=>{
     if (!enabled) {return undefined;}
@@ -132,7 +134,7 @@ export function Coordination({id,call,renterName}) {
     writing.current=true;setBusy(true);warn('');
     const ticket=++seq.current;
     try {
-      const updated=await call({path,method:'POST',body:{action:key,data,revision:view.revision}});
+      const updated=await call({path:key==='sendMoveSlip'?'/'+id+'/move-slip':key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
       if (ticket===seq.current) {setView(updated.view);select(null);}
       if (kitsEnabled&&['acceptWork','takeOver','replace'].includes(key)) {
         window.dispatchEvent(new Event('quixo-broker-media-change'));
@@ -140,8 +142,11 @@ export function Coordination({id,call,renterName}) {
       return updated.view;
     } catch (error) {
       if (ticket===seq.current) {
-        select(null);setView(null);
-        warn(error.status===400?t('Check the values and dates.|අගයන් හා දින නැවත බලන්න.'):t('Access or task changed. Review the latest step.|අවසරය හෝ වැඩය වෙනස් වී ඇත. අලුත්ම පියවර බලන්න.'));
+        select(null);
+        const slip=['sendSlip','sendMoveSlip'].includes(key);
+        if (!slip||[401,403,404].includes(error.status)) {setView(null);}
+        warn(slip?error.status===409?t('Check the bank reference and use a new, clearer photo for a correction. Do not pay again.|බැංකු යොමුව බලන්න. නිවැරදි කිරීමට අලුත් පැහැදිලි ඡායාරූපයක් තෝරන්න. නැවත ගෙවන්න එපා.'):
+          t('Check the reference and choose a smaller, clear JPG or PNG, then try again.|යොමුව බලන්න. කුඩා පැහැදිලි JPG හෝ PNG එකක් තෝරා නැවත උත්සාහ කරන්න.'):error.status===400?t('Check the values and dates.|අගයන් හා දින නැවත බලන්න.'):t('Access or task changed. Review the latest step.|අවසරය හෝ වැඩය වෙනස් වී ඇත. අලුත්ම පියවර බලන්න.'));
         writing.current=false;await refresh();
       }
       return null;
@@ -153,6 +158,10 @@ export function Coordination({id,call,renterName}) {
     if (!next) {throw new Error(t('Check the latest appointment.|අලුත්ම වේලාව බලන්න.'));}
     return next.viewing;
   };
+  if (view.phase==='keys') {
+    return <HomeHandover key={id+':'+view.role} view={view} busy={busy} warning={warning} send={send} refresh={refresh}
+      loadSlip={(action='showSlip')=>call({path,method:'POST',body:{action,data:{},revision:view.revision}})}/>;
+  }
   const {heading,detail,primary}=guidance(view,renterName);
   const current=action?.revision===view.revision?action.key:null;
   return <section className="lk-flow" data-role={view.role} data-stage={view.phase}>
@@ -164,6 +173,8 @@ export function Coordination({id,call,renterName}) {
         {view.reminder&&<p>{t('Your broker has sent a reminder.|තැරැව්කරු මතක් කිරීමක් එවා ඇත.')}</p>}
         {view.latest&&!view.draftMissing&&<p>{describe(view.latest)} · {sriTime(view.latest.at)}</p>}
       </div>
+      {view.onboardingId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.onboardingId+'/onboarding'}>
+        {t('Check payments and activate the tenancy|ගෙවීම් පරීක්ෂා කර කුලී ගිවිසුම සක්‍රිය කරන්න')}</a>}
       {view.role==='owner'&&view.draftId&&<a className="lk-primary lk-draft" href={'/dashboard/agreements/'+view.draftId}>
         {t('Open the draft|කෙටුම්පත විවෘත කරන්න')}</a>}
       {view.broker&&view.lead==='broker'&&<p>{t('Broker|තැරැව්කරු')} · {view.broker}</p>}
@@ -206,9 +217,9 @@ export function Coordination({id,call,renterName}) {
 export function BrokerDesk({call,onPracticeRole}) {
   const [retryPractice,setRetryPractice]=useState(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
-  const load=useCallback(async body=>{
+  const load=useCallback(async (body,offset=0)=>{
     setBusy(true);warn('');
-    try {setDesk(await call({path:'/broker-desk',...(body?{method:'POST',body}:{})}));}
+    try {setDesk(await call({path:offset?'/broker-desk?offset='+offset:'/broker-desk',...(body?{method:'POST',body}:{})}));}
     catch (e) {
       setRetryPractice(body?.action==='privateTest');
       if (body?.action==='privateTest') {
@@ -250,6 +261,10 @@ export function BrokerDesk({call,onPracticeRole}) {
       </form>}
       {desk?.profile&&!correction&&desk.profile.status!=='approved'&&<p>{desk.profile.status==='pending'?t('Waiting for profile review.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):t('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
       {desk?.items.map(item=><Coordination key={item.id} id={item.id} call={call}/>)}
+      {(desk?.hasMore||desk?.offset>0)&&<nav className="flex flex-wrap gap-3">
+        {desk.offset>0&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset-50)}>{t('Previous cases|පෙර කටයුතු')}</button>}
+        {desk.hasMore&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset+50)}>{t('More cases|තවත් කටයුතු')}</button>}
+      </nav>}
       <button type="button" disabled={busy} onClick={()=>load()}>{t('Refresh my work|මගේ වැඩ නැවත බලන්න')}</button>
     </div>
     </details>

@@ -1,0 +1,429 @@
+// Real customer routes, disposable server only. No external providers or mail.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import sharp from 'sharp';
+import {brokerWorkPage} from '../src/api/enquiries/coordinationStore.js';
+import {checkHomeTrial} from '../src/api/enquiries/homeHandoverStore.js';
+import {createMonthlyBillingRouter} from '../src/api/platform/monthlyBillingRouter.js';
+
+// Run the actual desk query on isolated SQL rows. The oldest assignment needs
+// action and the newest one is inaccessible. Neither may disappear into history.
+async function verifyDeskPages(q,actorId) {
+  const pending=randomUUID(),denied=randomUUID();
+  const fixture=async(sql,params)=>{
+    if (!sql.includes('FROM dbo.lk_broker_cases c')) {return q(sql,params);}
+    const rows=`DECLARE @cases TABLE(enquiry_id uniqueidentifier,tenant_id int,broker_id uniqueidentifier,
+        details nvarchar(100),updated_at int);
+      DECLARE @homes TABLE(enquiry_id uniqueidentifier,tenant_id int,broker_id uniqueidentifier,
+        details nvarchar(100),fee int);
+      DECLARE @n int=1;
+      WHILE @n<=50 BEGIN
+        INSERT @cases VALUES(NEWID(),1,@actorId,N'{"status":"accepted"}',@n);
+        SET @n=@n+1;
+      END;
+      INSERT @homes SELECT enquiry_id,1,@actorId,N'{"receipt":{"id":"settled"}}',48000 FROM @cases;
+      INSERT @cases VALUES(@pending,1,@actorId,N'{"status":"revoked"}',0),(@denied,1,@actorId,N'{"status":"accepted"}',51);
+      INSERT @homes VALUES(@pending,1,@actorId,N'{"pending":4}',48000);
+    `;
+    return q(rows+sql.replace('dbo.lk_broker_cases c','@cases c').replace('dbo.lk_home_handovers h','@homes h'),
+      {...params,pending,denied});
+  };
+  const page=offset=>brokerWorkPage(fixture,actorId,offset,async id=>({
+    view:id.toLowerCase()===denied.toLowerCase()?null:{role:'broker',private:'omit'}
+  }));
+  const first=await page(0),last=await page(50);
+  assert.equal(first.items.length,50);assert.equal(first.hasMore,true);
+  assert.equal(first.items[0].id.toLowerCase(),pending.toLowerCase());
+  assert.equal(last.items.length,1);assert.equal(last.hasMore,false);
+  assert.ok([...first.items,...last.items].every(item=>Object.keys(item).join()==='id'));
+  console.log('LK_BROKER_DESK=PASS pending_first history_page hidden_assignment minimal_projection');
+}
+
+export async function ordinaryChecks({app,origin,users,q,one,screens}) {
+  const free=users.free,tenantId=free.tenantId;
+  await verifyDeskPages(q,users.broker.id);
+  app.use('/api/billing',createMonthlyBillingRouter());
+  const api=async(who,path,body,expected=200,method=body?'POST':'GET')=>{
+    const owner=who==='free'||who==='owner';
+    const response=await fetch(origin+'/api/'+(path.startsWith('/')?(owner?'owner-enquiries':'property-enquiries'):'')+path,{
+      method,headers:{Origin:origin,Authorization:'Bearer '+users[who].token,'Content-Type':'application/json',
+        ...(owner?{'x-tenant-id':who==='free'?tenantId:users.owner.tenantId}:{})},
+      ...(body?{body:JSON.stringify(body)}:{})});
+    const result=await response.json();
+    if (expected===null) {return response.status;}
+    assert.equal(response.status,expected,[who,path.split('/').at(-1),body?.action,response.status,result.code||result.error?.code].join(' '));
+    return result.data;
+  };
+  const freeState=async()=>one(`SELECT (SELECT COUNT(*) FROM dbo.management_billing_accounts WHERE tenant_id=@tenantId) accounts,
+    (SELECT COUNT(*) FROM dbo.management_billing_commands WHERE tenant_id=@tenantId) commands`,{tenantId});
+  assert.deepEqual(await freeState(),{accounts:0,commands:0});
+  const kit=(who,body)=>api(who,'/media-kit',body);
+  const broker=(await one("SELECT public_id AS id FROM lk_broker_profiles WHERE actor_id=@actor",{actor:users.broker.id})).id;
+  const {id:templateId}=await one(`INSERT agreement_templates(tenant_id,name,content) OUTPUT inserted.id
+    VALUES(@tenantId,'Home agreement','<p>{{premises}} · {{monthlyRent}} · {{renteeName}}</p>')`,{tenantId});
+  const day=86400000,now=new Date(),future=n=>new Date(now.getTime()+day*n).toISOString();
+  const date=n=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+n,1)).toISOString().slice(0,10);
+  const image=(await sharp({create:{width:400,height:200,channels:3,background:'#efeefe'}}).jpeg().toBuffer()).toString('base64');
+  const clearer=(await sharp({create:{width:440,height:220,channels:3,background:'#cff0cc'}}).jpeg().toBuffer()).toString('base64');
+  const {BILLING_ACCOUNT:account,BILLING_PRICE:price}=await import('../src/api/managementBilling/contract.js');
+  const pending=()=>q(`INSERT management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
+    VALUES(@tenantId,@account,@price,'LK','[]')`,{tenantId,account,price});
+  for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true]]) {
+    const direct=index===4,replaced=index===5,lead=replaced?'relief':'broker';
+    const name='Ordinary house '+index;
+    await api('free','platform/query',{table:'properties',action:'insert',payload:{name,address:'Example street',
+      country_code:'LK',propertytype:'house',status:'inactive',checklistitems:['Inspect rooms'],rentalvalues:{rent:48000,listingCategory:'residential'}}});
+    const {id:home}=await one('SELECT id FROM properties WHERE tenant_id=@tenantId AND name=@name',{tenantId,name});
+    let assigned;
+    const pick=r=>r.placements.items.find(item=>item.id===assigned);
+    if (direct) {
+      // A second control uses a listing published by its owner without a broker.
+      await q(`UPDATE properties SET status='available' WHERE id=@home;
+        IF NOT EXISTS(SELECT 1 FROM public_listing_preferences WHERE property_id=@home)
+          INSERT public_listing_preferences(tenant_id,property_id,country_code) VALUES(@tenantId,@home,'LK');
+        UPDATE public_listing_preferences SET public_headline=@name,location_label='Colombo',opted_out=0
+          WHERE property_id=@home`,{home,tenantId,name});
+    } else {
+      const appointed=await kit('free',{action:'appoint',broker,property:home,fee:48000,agree:true,days:30});
+      assigned=appointed.placements.items.find(item=>item.name===name).id;
+      const invite=pick(await kit('broker'));
+      await kit('broker',{action:'acceptHome',id:assigned,revision:invite.revision,headline:name,locationLabel:'Colombo'});
+      const accepted=pick(await kit('free'));
+      await kit('free',{action:'publishHome',id:assigned,revision:accepted.revision});
+      assert.deepEqual(await freeState(),{accounts:0,commands:0});
+    }
+    const {listingId}=await one('SELECT public_id AS listingId FROM public_listing_preferences WHERE property_id=@home',{home});
+    const {id}=await api('visitor','/',{listingId,placementId:assigned,country:'LK',consent:true,
+      message:'Could I see this home?',requestId:randomUUID()},201);
+    const path='/'+id+'/coordination';
+    const read=async who=>(await api(who,path)).view;
+    const act=async(who,action,data={},expected=200)=>{
+      const result=await api(who,action==='sendSlip'?'/'+id+'/fee-slip':action==='sendMoveSlip'?'/'+id+'/move-slip':path,
+        {action,revision:(await read(who)).revision,data},expected);
+      return result?.view;
+    };
+    const task=(who,route,action,version,data={})=>api(who,'/'+id+'/'+route,{action,version,requestId:randomUUID(),...data});
+    if (replaced) {
+      const {replacement}=await one(`IF NOT EXISTS(SELECT 1 FROM lk_broker_profiles WHERE actor_id=@actor)
+          INSERT lk_broker_profiles(actor_id,display_name,district,review_status,reviewed_by,reviewed_at)
+          VALUES(@actor,'Replacement broker','Colombo','approved',@reviewer,SYSUTCDATETIME());
+        SELECT public_id AS replacement FROM lk_broker_profiles WHERE actor_id=@actor`,
+      {actor:users.relief.id,reviewer:users.reviewer.id});
+      await act('free','replace',{broker:replacement,start:null,end:Date.now()+10*day,fee:47000,agree:true});
+      await act('visitor','allowBroker');
+      await act(lead,'acceptWork',{agree:true});
+      await api('broker',path,undefined,404);
+    }
+    const visit={startsAt:future(1),endsAt:future(1.04),instructions:'Meet outside'};
+    if (direct) {await task('free','viewing','propose',0,visit);}
+    else {await act(lead,'viewing',{action:'propose',version:0,requestId:randomUUID(),...visit});}
+    await task('visitor','viewing','accept',1);
+    // Move only the disposable appointment into the past.
+    await q('UPDATE property_viewings SET starts_at=DATEADD(hour,-3,SYSUTCDATETIME()),ends_at=DATEADD(hour,-2,SYSUTCDATETIME()) WHERE enquiry_id=@id',{id});
+    if (direct) {await task('free','viewing','complete',2);}
+    else {await act(lead,'viewing',{action:'complete',version:2,requestId:randomUUID()});}
+    await task('visitor','application','submit',0,{moveInDate:date(1),occupants:2,termMonths:12,statement:'Request a one year lease',consent:true});
+    if (!direct) {await act(lead,'recommend',{result:'proceed'});}
+    await task('free','application','accept',1,{note:'Application approved'});
+    await task('free','offer','issue',0,{rent:'48000',deposit:'100000',unitId:null,fees:'0',firstRentBeforeKeys:required,
+      applicationVersion:2,terms:'One year lease',offerUntil:future(2),holdUntil:future(5),startDate:date(1),endDate:date(13)});
+    await task('visitor','offer','accept',1,{consent:true});
+    const approval={templateId};
+    if (!direct) {
+      await act(lead,'proposeDraft',{templateId,checklist:'ready'});
+      const {preparation}=await api('free','/'+id+'/offer');
+      assert.equal(preparation.ready,true);
+      approval.proposal=preparation.proposal;
+    }
+    const linked=await task('free','offer','agreement',2,approval);
+    const agreement=linked.offer.agreementId;
+    const at=(suffix,body,expected,method)=>api('free','tenancies/'+agreement+'/'+suffix,body,expected,method);
+    await at('activate',{},409);
+    if (paper) {await at('manual-signature',{});}
+    else {
+      // Provider completion boundary. No signing request or external invite.
+      await q("UPDATE agreements SET signature_status='completed',signature_completed_at=SYSUTCDATETIME() WHERE id=@agreement",{agreement});
+    }
+    await at('checklist',{},201);
+    const item=(await at('onboarding')).checklist.items[0];
+    await at('checklist/items/'+item.id,{status:'completed'},200,'PATCH');
+    await at('activate',{},409);
+    await at('deposits',{transactionType:'security_deposit',amount:100000,paymentReference:'EXAMPLE-DEP-'+index},201);
+    if (required) {
+      await at('activate',{},409);
+      await at('first-rent',{received:true,amount:'48000.00',...(index===3?{reference:'EXAMPLE-DEP-'+index,combinedTotal:'148000.00'}:{reference:'EXAMPLE-RENT-'+index})});
+    }
+    assert.equal((await read('free')).phase,'handover');
+    const active=await at('activate',{});
+    assert.equal(active.handoverEnquiry?.toLowerCase(),id.toLowerCase());
+    const bill=(month,expected=200)=>api('free','billing/monthly-invoices',{agreementId:agreement,billingPeriod:date(month).slice(0,7)},expected);
+    if (direct) {
+      // Model a tenancy activated before this feature. Restore the fixture afterwards.
+      const previous=await one(`UPDATE tenancy_lifecycle_events SET metadata=N'{}' OUTPUT DELETED.metadata
+        WHERE agreement_id=@agreement AND event_type='tenancy_activated'`,{agreement});
+      await checkHomeTrial(q,tenantId,agreement);
+      assert.notEqual((await read('free'))?.phase,'keys');
+      await q(`UPDATE tenancy_lifecycle_events SET metadata=@metadata
+        WHERE agreement_id=@agreement AND event_type='tenancy_activated'`,{agreement,metadata:previous.metadata});
+    }
+    await bill(1,409);
+    await act('free','giveKeys',{complete:true},404);
+    const credits=index===3?['combined']:required?['deposit','rent']:['deposit'];
+    for (const kind of credits) {
+      const payer=await read('visitor');
+      assert.equal(payer.payment.kind,kind);
+      assert.equal(payer.payment.reference,undefined);
+      assert.equal(payer.turn,'renter');
+      const amount=kind==='combined'?148000:kind==='deposit'?100000:48000;
+      const proof={kind,amount,reference:(kind==='rent'?'EXAMPLE-RENT-':'EXAMPLE-DEP-')+index,method:'transfer',image};
+      await act('visitor','sendMoveSlip',{...proof,reference:'NOT-MY-PAYMENT'},409);
+      await act('visitor','sendMoveSlip',proof);
+      await act('visitor','confirmMoveCredit',{amount,received:true},404);
+      await api('broker',path,undefined,404);
+      const check=await read('free');
+      assert.equal(check.turn,'owner');
+      assert.equal(check.payment.reference,proof.reference);
+      const photo=await api('free',path,{action:'showMoveSlip',revision:check.revision,data:{}});
+      assert.ok(photo.image);
+      await act('free','confirmMoveCredit',{amount:1,received:true},400);
+      if (index===0) {
+        await act('free','returnMoveSlip');
+        await act('free','giveKeys',{complete:true},404);
+        assert.equal((await read('visitor')).payment.returned,true);
+        await act('visitor','sendMoveSlip',{...proof,image:clearer});
+        await api('free',path,{action:'confirmMoveCredit',revision:check.revision,data:{amount,received:true}},409);
+      }
+      await act('free','confirmMoveCredit',{amount,received:true});
+    }
+    assert.equal((await one('SELECT COUNT(*) AS n FROM lk_move_in_slips WHERE agreement_id=@agreement AND matched=1',{agreement})).n,credits.length);
+    const ready=await read('free');
+    assert.equal(ready.step,paper?'copy':'give');assert.equal(ready.paper,paper);assert.equal(ready.trial,null);
+    await api('broker',path,undefined,404);
+    await api('other',path,undefined,404);
+    await act('visitor','giveKeys',{complete:true},404);
+    const give=()=>act('free','giveKeys',{complete:true});
+    if (index===0) {
+      await screens('ordinaryKeys');
+    } else {
+      if (paper) {
+        await act('free','giveKeys',{complete:true},404);
+        await act('free','sendCopy',{complete:true,pages:4});
+        await act('visitor','returnCopy');
+        assert.equal((await read('free')).step,'correct');
+        await act('free','sendCopy',{complete:true,pages:4});
+        await act('visitor','acceptCopy',{pages:4});
+      }
+      await give();
+      await act('free','confirmHandover',{fee:48000},404);
+      await act('visitor','receiveKeys',{received:true});
+      if (index===2) {
+        const appointment=pick(await kit('free'));
+        await kit('free',{action:'stopHome',id:assigned,revision:appointment.revision});
+        await api('broker',path,undefined,404);
+      }
+      const before=await read('free');
+      assert.equal(before.due,direct||replaced?undefined:48000);assert.equal(before.trial,null);
+      assert.equal((await one('SELECT fee FROM lk_home_handovers WHERE agreement_id=@agreement',{agreement})).fee,null);
+      const post=()=>api('free',path,{action:'confirmHandover',data:{fee:direct||replaced?null:48000},revision:before.revision},null);
+      assert.deepEqual((await Promise.all([post(),post()])).sort(),[200,409]);
+    }
+    let initial=await read('visitor');
+    assert.equal(initial.step,'done');
+    assert.doesNotMatch(JSON.stringify(initial),/fee|trial|broker|score|reference|receipt/i);
+    if (replaced) {
+      const owner=await read('free'),replacement=await read(lead);
+      assert.equal(owner.fee,undefined);
+      assert.ok(owner.review&&replacement.review&&owner.caseId===replacement.caseId);
+      assert.doesNotMatch(JSON.stringify(replacement),/deposit|rent|reference|trial|amount/i);
+      await api('broker',path,undefined,404);
+      console.log('LK_FEE_REVIEW=PASS replaced_broker shared_case no_auto_fee');
+      continue;
+    }
+    if (direct) {
+      const offer=await read('free');
+      assert.equal(offer.fee,undefined);
+      assert.equal(offer.trial.status,'offered');
+      await api('broker',path,undefined,404);
+      await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-7,handed_at) WHERE agreement_id=@agreement",{agreement});
+      assert.equal((await read('free')).trial.status,'missed');
+      await api('free',path,{action:'startTrial',revision:offer.revision,data:{endDate:offer.trial.endDate}},409);
+      await bill(1,409);
+      assert.deepEqual(await freeState(),{accounts:0,commands:0});
+      console.log('LK_DIRECT_HOME=PASS no_broker no_fee missed_window no_draft');
+      continue;
+    }
+    if (index===2) {
+      // Advance only this fixture's handover, keeping the database clock authoritative.
+      await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-6,handed_at) WHERE agreement_id=@agreement",{agreement});
+      const adjusted=await read('visitor');
+      assert.deepEqual(adjusted,{...initial,handed:initial.handed-6*day,revision:adjusted.revision});
+      initial=adjusted;
+    }
+    const owner=await read('free');
+    if (index===2) {
+      await pending();
+      await q(`INSERT dbo.management_live_orders(id,tenant_id,actor_id,merchant_id,product_id,price_id,quantity,inventory_hash)
+        VALUES(NEWID(),@tenantId,@actor,'sample','sample','sample',1,REPLICATE('1',64))`,{tenantId,actor:free.id});
+      process.env.PROPERTY_RENTAL_OFFERS_ENABLED='false';
+      assert.deepEqual((await read('free')).trial,owner.trial);
+      await api('free','/'+id+'/offer',{action:'issue'},409);
+    }
+    assert.equal(owner.fee.status,'due');
+    if (index!==0) {
+      assert.equal(owner.trial.status,'offered');
+      await act('visitor','startTrial',{endDate:owner.trial.endDate},404);
+      await act('broker','startTrial',{endDate:owner.trial.endDate},404);
+      await bill(1,409);
+      if (index===3) {
+        await act('free','declineTrial');
+        assert.equal((await read('free')).trial.status,'declined');
+        await bill(1,409);
+      } else {
+        const post=()=>api('free',path,{action:'startTrial',revision:owner.revision,data:{endDate:owner.trial.endDate}},null);
+        assert.deepEqual((await Promise.all([post(),post()])).sort(),[200,409]);
+      }
+    }
+    if (index!==3) {
+      const {trial}=await read('free');
+      assert.equal(trial.status,'active');assert.equal(trial.end-trial.start,45*day);
+      await bill(1);await bill(1);await bill(2);
+      const {statement}=await read('free');
+      assert.equal(statement.length,2);
+      assert.equal(statement[1].paid,required?48000:0);
+      assert.equal(statement[0].paid,0);
+      assert.equal(statement[0].total,48000);
+      if(index===2){
+        await q('UPDATE management_live_orders SET closed_at=SYSUTCDATETIME() WHERE tenant_id=@tenantId',{tenantId});
+        assert.deepEqual((await read('free')).trial,trial);
+        await q('UPDATE management_live_orders SET risk_hold=1 WHERE tenant_id=@tenantId',{tenantId});
+        assert.equal((await read('free')).trial.status,'existing');
+        await bill(3,403);
+        await q('UPDATE management_live_orders SET risk_hold=0 WHERE tenant_id=@tenantId',{tenantId});
+        assert.deepEqual((await read('free')).trial,trial);
+        const start=await one('SELECT DATEDIFF(day,handed_at,trial_at) AS waited FROM lk_home_handovers WHERE agreement_id=@agreement',{agreement});
+        assert.equal(start.waited,6);
+        assert.deepEqual(await read('visitor'),initial);
+        await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-46,handed_at),trial_at=DATEADD(day,-46,trial_at) WHERE agreement_id=@agreement",{agreement});
+        // The disposable clock change also moved the renter's own key date.
+        const afterMove=await read('visitor');
+        assert.deepEqual(afterMove,{...initial,handed:initial.handed-46*day,revision:afterMove.revision});
+        initial=afterMove;
+        const ended=await read('free');
+        assert.equal(ended.trial.status,'ended');
+        assert.equal(ended.statement,undefined);
+        await bill(3,409);
+        assert.equal((await at('onboarding')).agreement.id,agreement);
+        assert.equal((await one('SELECT COUNT(*) n FROM invoices WHERE agreementid=@agreement',{agreement})).n,2);
+        await q('DELETE FROM management_billing_accounts WHERE tenant_id=@tenantId',{tenantId});
+        await q('DELETE FROM management_live_orders WHERE tenant_id=@tenantId',{tenantId});
+        console.log('LK_TRIAL_WINDOW=PASS late_acceptance full_term expired_no_draft records_retained');
+      }
+    }
+    if(index===1) {
+      const appointment=pick(await kit('free'));
+      await kit('free',{action:'stopHome',id:assigned,revision:appointment.revision});
+      assert.ok((await api('broker','/broker-desk')).items.some(item=>item.id===id));
+      await act('broker','reportUnpaid');
+      assert.ok((await read('free')).fee.unpaid);
+      assert.equal((await read('free')).fee.receipt,undefined);
+    }
+    const close=async()=>{
+      await q(`UPDATE agreements SET status='closed',closed_at=SYSUTCDATETIME(),closed_by=@actor
+        WHERE id=@agreement`,{actor:free.id,agreement});
+      const history=await read('free');
+      assert.equal(history.onboardingId,undefined);
+      assert.equal(history.trial,undefined);
+      assert.equal(history.step,'closed');
+      initial=await read('visitor');
+      assert.equal(initial.step,'closed');
+      assert.equal(initial.fee,undefined);
+      assert.deepEqual((await read('broker')).fee,history.fee);
+    };
+    if (index===3) {await close();}
+    const slip={method:paper?'deposit':'transfer',reference:'EXAMPLE-FEE-'+index,image};
+    await act('free','sendSlip',{...slip,image:'invalid'},400);
+    if (index!==0) {await act('free','sendSlip',{...slip,reference:'EXAMPLE-FEE-0'},409);}
+    await act('free','sendSlip',slip);
+    assert.equal((await read('broker')).fee.status,'checking');
+    if (index===2) {
+      await act('broker','reportMismatch');
+      await act('free','sendSlip',slip,409);
+      await act('free','sendSlip',{...slip,image:clearer});
+      assert.equal((await read('broker')).fee.reference,slip.reference);
+      assert.equal((await one('SELECT COUNT(*) n FROM lk_fee_corrections WHERE agreement_id=@agreement',{agreement})).n,1);
+      process.env.PROPERTY_RENTAL_OFFERS_ENABLED='true';
+    } else if (index===1) {
+      await act('broker','reportMismatch');
+      await act('free','sendSlip',{...slip,reference:'CORRECTED-01'});
+    }
+    const load=who=>api(who,path,{action:'showSlip',revision:'untrusted',data:{}},404);
+    await load('visitor');
+    const photo=await api('broker',path,{action:'showSlip',revision:(await read('broker')).revision,data:{}});
+    assert.equal((await sharp(Buffer.from(photo.image,'base64')).metadata()).format,'jpeg');
+    await act('broker','matchCredit',{amount:47000,received:true},400);
+    const revision=(await read('broker')).revision;
+    const settle=()=>api('broker',path,{action:'matchCredit',data:{amount:48000,received:true},revision},null);
+    assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
+    const paid=await read('broker');
+    if (index===1) {await close();}
+    assert.equal((await read('free')).fee.receipt.id,paid.fee.receipt.id);
+    await act('free','rateService',{score:4});
+    assert.equal((await read('broker')).fee.scores,undefined);
+    assert.deepEqual((await act('broker','rateService',{score:5})).fee.scores,{owner:4,broker:5});
+    assert.deepEqual(await read('visitor'),initial);
+    assert.deepEqual(await freeState(),{accounts:0,commands:0});
+    if(index===2) {
+      // A pending checkout gives no rights. Only the existing billing guard
+      // may grant paid access. Exercise its sandbox branch, then clean up.
+      const prior=process.env.MANAGEMENT_BILLING_WRITE_ENFORCEMENT_TENANT_IDS;
+      await pending();
+      try {
+        await bill(3,409);
+        process.env.MANAGEMENT_BILLING_WRITE_ENFORCEMENT_TENANT_IDS=prior+','+tenantId;
+        await bill(3,403);
+        await q(`UPDATE management_billing_accounts SET subscription_status='active',initial_payment_verified=1,
+          paid_through=DATEADD(day,30,SYSUTCDATETIME()) WHERE tenant_id=@tenantId`,{tenantId});
+        const paidHome=await read('free');
+        assert.equal(paidHome.trial.status,'existing');
+        assert.ok(!paidHome.actions.includes('startTrial'));
+        assert.equal((await bill(3)).created.length,1);
+        console.log('LK_VERIFIED_PLAN=PASS pending_blocked paid_allowed no_second_trial');
+      } finally {
+        process.env.MANAGEMENT_BILLING_WRITE_ENFORCEMENT_TENANT_IDS=prior;
+        await q('DELETE FROM management_billing_accounts WHERE tenant_id=@tenantId',{tenantId});
+      }
+    }
+    console.log('LK_ORDINARY_HOME=PASS',paper?'manual':'provider_boundary',required?'required':'deferred',index===3?'declined':'trial');
+  }
+}
+
+export async function ordinaryScreens(open,errors) {
+  const click=async(page,selector)=>{
+    await page.bringToFront();
+    await page.waitForSelector(selector,{visible:true});
+    await page.focus(selector);await page.keyboard.press('Enter');
+  };
+  const owner=await open('principal',1180);
+  await owner.waitForSelector('[data-keys=give] input[name=complete]');
+  assert.match(await owner.$eval('[data-keys=give] dl',el=>el.innerText),/Confirmed/);
+  await owner.click('[data-keys=give] input[name=complete]');
+  await click(owner,'[data-key=give]');
+  await owner.waitForSelector('[data-keys=receive]');
+  const renter=await open('applicant',360);
+  await click(renter,'[data-key=receive]');
+  await renter.waitForSelector('[data-keys=confirm]');
+  assert.match(await renter.$eval('[data-keys]',el=>el.innerText),/හිමිකරු/);
+  assert.equal(await renter.$('[data-fee],[data-trial]'),null);
+  await click(owner,'[data-keys] [data-refresh]');
+  await owner.waitForSelector('[data-key=finish]');
+  assert.match(await owner.$eval('[data-keys]',el=>el.innerText),/Sample Broker.*48,000/);
+  await click(owner,'[data-key=finish]');
+  await owner.waitForSelector('[data-trial=offered]');
+  await click(owner,'[data-trial-start]');
+  await owner.waitForSelector('[data-trial=active]');
+  await click(owner,'[data-make-draft]');
+  await owner.waitForFunction(()=>document.querySelector('[data-trial=active]')?.innerText.includes('Balance Rs. 0'));
+  assert.equal(await renter.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.deepEqual(errors,[]);
+  console.log('LK_ORDINARY_BROWSER=PASS owner_desktop renter_mobile keys fee_warning explicit_opt_in');
+}

@@ -53,10 +53,17 @@ export async function stopHome(q,row,actor){
   await q(`UPDATE dbo.lk_broker_placements SET stopped=SYSUTCDATETIME() WHERE id=@id AND tenant_id=@tenant AND stopped IS NULL;
     UPDATE dbo.lk_broker_adverts SET stopped=SYSUTCDATETIME() WHERE code=@code AND tenant_id=@tenant AND stopped IS NULL;
     DECLARE @ended TABLE(enquiry UNIQUEIDENTIFIER,revision INT,broker UNIQUEIDENTIFIER);
-    UPDATE dbo.lk_broker_cases SET revision=revision+1,updated_at=SYSUTCDATETIME(),
-      details=JSON_MODIFY(JSON_MODIFY(details,'$.status','revoked'),'$.revision',revision+1)
+    -- Ending advertising revokes the appointment, but preserves the signed placement.
+    UPDATE c SET revision=c.revision+1,updated_at=SYSUTCDATETIME(),
+      details=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(c.details,'$.status','revoked'),'$.revision',c.revision+1),
+        '$.signedPlacement',(SELECT CONVERT(varchar(36),l.agreement_id) FROM dbo.rental_offer_agreement_links l
+          JOIN dbo.property_rental_offers o ON o.enquiry_id=l.enquiry_id AND o.agreement_id=l.agreement_id AND o.status='agreement'
+          JOIN dbo.agreements a WITH(HOLDLOCK) ON a.id=l.agreement_id AND a.tenant_id=c.tenant_id AND a.propertyid=c.property_id
+          WHERE l.enquiry_id=c.enquiry_id AND (a.signature_completed_at IS NOT NULL OR a.signeddate IS NOT NULL
+          OR a.signature_status IN ('manual_signed','fully_signed','signed','complete','completed','signing_complete')))
+          )
     OUTPUT INSERTED.enquiry_id,INSERTED.revision,INSERTED.broker_id INTO @ended
-    WHERE tenant_id=@tenant AND TRY_CONVERT(UNIQUEIDENTIFIER,JSON_VALUE(details,'$.placement'))=@id
+    FROM dbo.lk_broker_cases c WHERE tenant_id=@tenant AND TRY_CONVERT(UNIQUEIDENTIFIER,JSON_VALUE(details,'$.placement'))=@id
       AND JSON_VALUE(details,'$.status')='accepted';
     INSERT dbo.lk_broker_history(enquiry_id,revision,actor_id,broker_id,event_kind,summary)
       SELECT enquiry,revision,@actor,broker,'stopHome',N'{"action":"stopHome"}' FROM @ended;`,args);

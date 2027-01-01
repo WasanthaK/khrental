@@ -10,7 +10,7 @@ const off={VITE_LK_BROKER_COORDINATION:'false',VITE_LK_BROKER_MEDIA:'false'};
 test('broker UI stays off until all serving prerequisites and schema are ready',()=>{
   assert.deepEqual(brokerBrowserFlags({}),off);
   for(const key of Object.keys(ready).filter(key=>key!=='LK_BROKER_MEDIA_ENABLED')){
-    assert.deepEqual(brokerBrowserFlags({...ready,[key]:'false'}),off,key);
+    assert.deepEqual(brokerBrowserFlags({...ready,[key]:'false'}),key==='PROPERTY_RENTAL_OFFERS_ENABLED'?{...off,VITE_LK_BROKER_COORDINATION:'true'}:off,key);
   }
   assert.deepEqual(brokerBrowserFlags({...off,VITE_LK_BROKER_MEDIA:'true',VITE_LK_BROKER_COORDINATION:'true'}),off);
 });

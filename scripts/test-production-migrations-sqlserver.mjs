@@ -76,7 +76,8 @@ const INTEGRATION_TESTED_MIGRATION_IDS = new Set([
   '20261205_03_customer_complimentary_access',
   '20261227_01_lk_broker_coordination',
   '20261228_01_lk_private_broker_tests',
-  '20261231_01_lk_home_appointments'
+  '20261231_01_lk_home_appointments',
+  '20261231_02_lk_home_handovers'
 ]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
