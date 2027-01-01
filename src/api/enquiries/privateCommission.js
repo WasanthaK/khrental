@@ -151,9 +151,9 @@ export function advanceFee(track,route,body,role,amount) {
   return {...track.fees,[route]:{...track.fees?.[route],[kind]:updated}};
 }
 
-export function commissionCommand(body,role,version) {
-  exact(body,['action','route','mode','version','kind','task','stars']);
+export function commissionCommand(body,role,version,revision) {
+  exact(body,['action','route','mode','version','kind','task','stars',...(revision?['revision']:[])]);
   guard(body.action==='privateTest'&&body.mode==='fee'&&['simple','notary'].includes(body.route),400);
-  guard(body.version===version,409);
+  guard(revision?body.revision===revision:body.version===version,409);
   guard(parties.includes(role));
 }

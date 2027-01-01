@@ -84,5 +84,5 @@ export async function privateDesk(q,actorId,profile,body) {
     guard(saved,409);
     test.version=saved.version;
   }
-  return {role,version:test.version,expiresAt:test.expires_at,routes:practiceView(progress,role,now)};
+  return {role,version:test.version,serverNow:now,expiresAt:test.expires_at,routes:practiceView(progress,role,now)};
 }

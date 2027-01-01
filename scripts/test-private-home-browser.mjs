@@ -8,34 +8,42 @@ import {advancePractice,emptyPractice,practiceView} from '../src/api/enquiries/p
 const entry=process.cwd()+'/private-home-test.jsx';
 const source=`
   import {createRoot} from 'react-dom/client';
+  import {useState} from 'react';
   import Private from './src/components/broker/PrivateBrokerTest.jsx';
   import './src/index.css';
   import './src/components/broker/letting.css';
   import './src/components/broker/media.css';
   const root=createRoot(document.getElementById("root"));
-  window.showTest=v=>root.render(<div data-version={v.version}>
-    <Private test={v} busy={false} load={d=>{if(d) window.command=d}}/>
-  </div>);
+  function Screen({test}) {
+    const [si,setSi]=useState(document.documentElement.lang==='si');
+    return <div data-version={test.version}>
+      <Private test={test} si={si} setSi={setSi} busy={false} load={d=>{if(d) window.command=d}}/>
+    </div>;
+  }
+  window.showTest=test=>root.render(<Screen test={test}/>);
 `;
 const bundle=await build({configFile:false,publicDir:false,envFile:false,logLevel:'error',
   esbuild:{jsx:'automatic'},plugins:[{name:'private-home',resolveId:id=>id===entry?id:null,load:id=>id===entry?source:null}],
   build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
 const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const issues=[];
+// Keep the simulated group and its decisions on one clock on every run.
+const now=Date.UTC(2027,0,1,4);
+const expiresAt=new Date(now+2*86400000).toISOString();
 async function verify(route,required,lang,trial=false) {
  const si=lang==='si'
  const names={owner:si?'මායා':'Maya',broker:si?'සමන්':'Saman',renter:si?'රවි':'Ravi'}
  const p=emptyPractice()
  const run=trial?(required?'home3':'home4'):(required?'home1':'home2')
  for(let i=1;i<40;i++) {
-   const next=practiceView(p,'owner')[route].group.next
+   const next=practiceView(p,'owner',now)[route].group.next
    if(!next) {break}
    const b={action:'privateTest',mode:'act',version:i,route}
-   if(['shareDraft','approveDraft'].includes(next.action)){Object.assign(b,{mode:'review',choice:'approve',read:true,draftId:practiceView(p,next.actor)[route].group.draft.id})}
+   if(['shareDraft','approveDraft'].includes(next.action)){Object.assign(b,{mode:'review',choice:'approve',read:true,draftId:practiceView(p,next.actor,now)[route].group.draft.id})}
    if(next.action==='issue'){b.firstRentBeforeKeys=true}
-   advancePractice(p,b,next.actor,i)
+   advancePractice(p,b,next.actor,i,now)
  }
- const before=practiceView(p,'owner')[route].group
+ const before=practiceView(p,'owner',now)[route].group
  assert.equal(before.next,null)
  const people=['owner','broker','renter']
  const contexts=await Promise.all(people.map(()=>browser.createBrowserContext()))
@@ -68,13 +76,13 @@ async function verify(route,required,lang,trial=false) {
  let requests=0
  try {
  for(let version=1;version<45;version++){
-   const next=practiceView(p,'owner')[route][run].next
+   const next=practiceView(p,'owner',now)[route][run].next
    const role=next?.actor||'owner'
    page=byRole[role]
    await Promise.all(people.filter(who=>who!==role).map(async who=>{
      const other=byRole[who]
-     const routes=practiceView(p,who)
-     await other.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version,expiresAt:'2027-01-03T01:00:00Z',routes})
+     const routes=practiceView(p,who,now)
+     await other.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version,expiresAt,serverNow:now,routes})
      await other.waitForSelector('[data-version="'+version+'"] '+root.trim())
      if(next) {
        const status=await other.$eval(root+'[role="status"]',el=>el.innerText)
@@ -86,10 +94,10 @@ async function verify(route,required,lang,trial=false) {
      if(who==='renter'){assert.equal(await other.$('[data-fee-stage]'),null)}
      if(who==='broker'||(who==='renter'&&next?.action==='shareDraft')){assert.equal(await other.$('article.lk-contract'),null)}
    }))
-   const routes=practiceView(p,role)
+   const routes=practiceView(p,role,now)
    const flow=routes[route][run]
    const action=next?.action
-   await page.evaluate(v=>{window.command=null;window.showTest(v)},{role,version,expiresAt:'2027-01-03T01:00:00Z',routes})
+   await page.evaluate(v=>{window.command=null;window.showTest(v)},{role,version,expiresAt,serverNow:now,routes})
    await page.waitForSelector('[data-version="'+version+'"] '+root.trim())
    const status=await text('[role="status"]')
    assert.doesNotMatch(status,/\{(actor|renter|broker|owner)\}|undefined/)
@@ -111,7 +119,7 @@ async function verify(route,required,lang,trial=false) {
      assert.equal(steps.filter(x=>x==='checkRent').length,Number(required))
      assert.equal(steps.at(-3),'giveKeys')
      assert.equal(steps.at(-4),required?'checkRent':'checkDeposit')
-     assert.equal(requests,2);assert.deepEqual(practiceView(p,'owner')[route].group,before)
+     assert.equal(requests,2);assert.deepEqual(practiceView(p,'owner',now)[route].group,before)
      assert.ok(status.includes(si?'දෙදෙනාම යතුරු භාරදීම තහවුරු කළා':'Both confirmed key handover'))
      assert.equal(status.includes('48,000'),required)
      let tick=version
@@ -123,39 +131,43 @@ async function verify(route,required,lang,trial=false) {
        assert.match(offer,si?/මායා/:/Maya/)
        assert.ok(offer.includes('45'))
        const shown=await page.$eval('[data-private-trial] time',el=>Date.parse(el.dateTime))
-       assert.equal(shown,Math.min(flow.management.trial.until,Date.parse('2027-01-03T01:00:00Z')))
+       assert.equal(shown,Math.min(flow.management.trial.until,Date.parse(expiresAt)))
        assert.equal(await page.$('[data-private-trial] a,[data-make-draft]'),null)
        const choice=required?'start':'decline'
+       await page.bringToFront()
        await page.focus('[data-trial-'+choice+']')
        await page.keyboard.press('Enter')
        const command=await page.evaluate(()=>window.command)
        assert.equal(command.mode,'trial')
        assert.equal(command.run,run)
        assert.equal(command.decision,required?'startTrial':'declineTrial')
-       advancePractice(p,command,role,version)
-       await page.evaluate(v=>window.showTest(v),{role,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,role)})
+       advancePractice(p,command,role,version,now)
+       await page.evaluate(v=>window.showTest(v),{role,version:++tick,expiresAt,serverNow:now,routes:practiceView(p,role,now)})
        await page.waitForSelector('[data-private-trial='+(required?'active':'declined')+']')
+       await page.waitForFunction(()=>document.activeElement.matches('[data-trial-result]'))
+       await page.keyboard.press('Tab')
+       assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-fee-stage] button.lk-primary')))
        assert.equal(await page.$('[data-trial-start],[data-make-draft],[data-private-trial] a'),null)
        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
        console.log('PRIVATE_TRIAL_BROWSER=PASS',lang,route,choice)
      } else {assert.equal(await page.$('[data-private-trial]'),null)}
      for(const [who,task] of [['owner','transfer'],['broker','credit'],['broker','rateOwner'],['owner','rateBroker']]){
        page=byRole[who]
-       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)})
+       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt,serverNow:now,routes:practiceView(p,who,now)})
        await page.waitForSelector('[data-version="'+tick+'"] [data-fee-stage]')
        if(task.startsWith('rate')){await page.select('[data-fee-stage] select','5')}
        await page.click('[data-fee-stage] button.lk-primary')
        const command=await page.evaluate(()=>window.command)
        assert.equal(command.run,run)
        assert.equal(command.task,task)
-       advancePractice(p,command,who,tick)
-       assert.equal(practiceView(p,'renter')[route][run].commissions,undefined)
+       advancePractice(p,command,who,tick,now)
+       assert.equal(practiceView(p,'renter',now)[route][run].commissions,undefined)
      }
-     assert.deepEqual(practiceView(p,'owner')[route][run].commissions.group.scores,{broker:5,owner:5})
-     assert.deepEqual(practiceView(p,'owner')[route].group,before)
+     assert.deepEqual(practiceView(p,'owner',now)[route][run].commissions.group.scores,{broker:5,owner:5})
+     assert.deepEqual(practiceView(p,'owner',now)[route].group,before)
      for(const who of ['owner','renter']){
        page=byRole[who];
-       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)});
+       await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt,serverNow:now,routes:practiceView(p,who,now)});
        await page.waitForSelector('[data-version="'+tick+'"] [data-private-replacement]');
        const panel='[data-private-replacement] ';
        if(who==='owner'){await page.click(panel+'summary');}
@@ -174,9 +186,9 @@ async function verify(route,required,lang,trial=false) {
        await page.click(panel+'.lk-primary');
        const command=await page.evaluate(()=>window.command);
        assert.equal(command.step,step);
-       advancePractice(p,command,who,tick);
-       assert.deepEqual(practiceView(p,who)[route][run].account,flow.account);
-       await page.evaluate(v=>window.showTest(v),{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)});
+       advancePractice(p,command,who,tick,now);
+       assert.deepEqual(practiceView(p,who,now)[route][run].account,flow.account);
+       await page.evaluate(v=>window.showTest(v),{role:who,version:++tick,expiresAt,serverNow:now,routes:practiceView(p,who,now)});
        await page.waitForSelector('[data-version="'+tick+'"] [data-private-replacement]');
        const result=await text(panel.trim());
        assert.ok(result.includes(names.renter),result);
@@ -238,9 +250,9 @@ async function verify(route,required,lang,trial=false) {
      const otherRun=required?'home2':'home1';
      if(requests===1){
        advancePractice(p,{action:'privateTest',mode:'home',step:'appoint',confirmed:true,
-         route,run:otherRun,version},'owner',version);
+         route,run:otherRun,version},'owner',version,now);
        version++;
-       await page.evaluate(v=>window.showTest(v),{role,version,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,role)});
+       await page.evaluate(v=>window.showTest(v),{role,version,expiresAt,serverNow:now,routes:practiceView(p,role,now)});
        await page.waitForSelector('[data-version="'+version+'"] '+checkbox);
        assert.equal(await page.$eval(checkbox,el=>el.checked),wanted);
      }
@@ -275,7 +287,7 @@ async function verify(route,required,lang,trial=false) {
      await page.waitForSelector('[data-private-practice][lang="'+lang+'"]');
    }
    if(action==='issue'){assert.equal(body.firstRentBeforeKeys,requests===1?!required:required)}
-   advancePractice(p,body,role,version)
+   advancePractice(p,body,role,version,now)
    steps.push(action)
  }
  throw Error('Did not finish')

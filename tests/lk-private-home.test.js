@@ -54,7 +54,8 @@ function fixture() {
     }
     assert.fail('Unfinished practice');
   }
-  return {read,finish,send,reject,advance:ms=>{now+=ms;}};
+  const snapshot=role=>({role,version,serverNow:now,routes:practiceView(data,role,now)});
+  return {read,finish,send,reject,snapshot,advance:ms=>{now+=ms;}};
 }
 
 test('Home exercises are locked until the primary group finishes the selected route',()=>{
@@ -194,4 +195,46 @@ test('Declining a private trial leaves the fee and deposit independent',()=>{
   assert.equal(result.management.trial.status,'declined');
   assert.deepEqual(result.account,account);
   assert.deepEqual(result.commissions,commissions);
+});
+
+for(const route of ['simple','notary']){
+  test(route+' overlapping credit and trial decisions stay independent and reject old tasks',()=>{
+    const {read,finish,send,reject,snapshot}=fixture();
+    finish(route,'group',true);
+    for(const run of ['home3','home4']){
+      finish(route,run,run==='home3');
+      const renter=read(route,run,'renter');
+      const fee={route,run,mode:'fee',kind:'group',task:'transfer',stars:null};
+      const transfer={...fee,revision:read(route,run).commissions.group.revision};
+      reject('owner',fee);
+      send('owner',transfer);
+      const {version}=snapshot('broker');
+      const {revision,trial}=read(route,run).management;
+      const start=run==='home3';
+      const decide={route,run,version,mode:'trial',revision,decision:start?'startTrial':'declineTrial',
+        data:start?{endDate:trial.endDate}:{}};
+      const credit={...fee,version,task:'credit',revision:read(route,run,'broker').commissions.group.revision};
+      reject('broker',{...credit,revision:read(route,run).commissions.group.revision});
+      reject('broker',{...credit,version:0});
+      reject('owner',{...decide,version:version+1});
+      const first=start?['owner',decide]:['broker',credit];
+      const second=start?['broker',credit]:['owner',decide];
+      send(...first);
+      reject(...first);
+      send(...second);
+      reject(...second);
+      reject('broker',{...credit,version:version+2});
+      reject('owner',transfer);
+      const result=read(route,run);
+      assert.deepEqual(result.commissions.group.history.map(event=>event.task),['transfer','credit']);
+      assert.ok(result.commissions.group.receipt);
+      assert.equal(result.management.trial.status,start?'active':'declined');
+      assert.deepEqual(read(route,run,'renter'),renter);
+    }
+  });
+}
+
+test('Private trial recovery keeps the chosen language and follows the server clock in English and Sinhala',async()=>{
+  const {verifyTrialRecovery}=await import('../scripts/test-private-trial-recovery.mjs');
+  await verifyTrialRecovery(fixture);
 });

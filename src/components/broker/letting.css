@@ -2,7 +2,7 @@
 .lk-flow *{box-sizing:border-box}
 .lk-flow[data-role=broker],.lk-flow[data-role=relief],.lk-identity[data-role=broker]{--accent:#663c97;--pale:#f2ecfa}
 .lk-flow[data-role=renter],.lk-identity[data-role=renter]{--accent:#145aa8;--pale:#e8f3ff}
-.lk-identity[data-role=owner]{--accent:#006958;--pale:#e6f5f0}
+.lk-identity[data-role=owner],[data-private-trial][data-role=owner]{--accent:#006958;--pale:#e6f5f0}
 .lk-identity{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between;align-items:center;margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--pale);color:var(--accent);font-size:14px;font-weight:600}
 .lk-identity strong{font-size:17px}
 .lk-flow .lk-wait{margin:6px 0;color:#465d70}

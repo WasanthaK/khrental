@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {trialHomes,privateTrialView,decidePrivateTrial,recordPrivateKeys} from './privateTrial.js';
 import {homeRuns,validateHomeStep,decideReplacement,privateAccount} from './privateHome.js';
 import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
@@ -93,6 +94,11 @@ function replay(route,track,example,role) {
   }
   const fee=done?state.fees[0].fee:null;
   const commissions=done&&!(example&&!withLink)?feeView(track,route,example,role,fee):undefined;
+  if (commissions?.group&&trialHomes.includes(track.home)) {
+    // Only the visible fee history participates. A trial choice cannot change this task.
+    commissions.group.revision=createHash('sha256')
+      .update(JSON.stringify([track.home,route,role,commissions.group])).digest('hex');
+  }
   const pending=state.phase==='draft'&&review.changes.length>0;
   const visible=state.version&&!pending&&(role!=='renter'||state.phase!=='ownerReview'||(review.earlier&&state.version===1));
   // A previously signed run does not attest to the new wording.
@@ -143,12 +149,21 @@ export function advancePractice(progress,body,role,version,now=Date.now()) {
   const track=sample(progress,run);
   if(homeRuns.includes(run)) {
     guard(command.action==='privateTest'&&track.home===run,400);
-    guard(command.version===version,409);
     const flow=replay(command.route,track,false,role);
     const {next}=flow;
-    if (command.mode==='trial') {
-      return decidePrivateTrial(track,command,flow,role,now);
+    // The SQL row is locked and saved against its current version. These two
+    // independent actions also carry the revision of the task the user saw.
+    if (trialHomes.includes(run)&&['trial','fee'].includes(command.mode)) {
+      guard(Number.isSafeInteger(command.version)&&command.version>0&&command.version<=version,409);
+      if (command.mode==='trial') {return decidePrivateTrial(track,command,flow,role,now);}
+      guard(!next,409);
+      const fee=flow.commissions?.group;
+      guard(fee);
+      commissionCommand(command,role,version,fee.revision);
+      track.fees=advanceFee(track,command.route,command,role,fee.amount);
+      return;
     }
+    guard(command.version===version,409);
     if(command.mode==='replacement') {
       guard(!next,409);
       decideReplacement(track,command,role);

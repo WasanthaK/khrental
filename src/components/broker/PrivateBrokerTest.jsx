@@ -124,9 +124,8 @@ function wording(t) {
   return {money,completed,stepMessage,practiceButton};
 }
 
-export default function PrivateBrokerTest({test,busy,load}) {
+export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
   const [selection,selectRent]=useState(null);
-  const [si,setSi]=useState(()=>document.documentElement.lang.startsWith('si'));
   const status=useRef(null);
   const submitted=useRef(false);
   useEffect(()=>{
@@ -259,17 +258,18 @@ export default function PrivateBrokerTest({test,busy,load}) {
             {flow.copyAccepted&&<p>{t('The corrected paper copy was accepted.|නිවැරදි කළ කඩදාසි පිටපත පිළිගත්තා.')}</p>}
           </>}
         </div>
-        {flow.management&&test.role==='owner'&&<PrivateTrial management={flow.management}
-          expiresAt={test.expiresAt} si={si} busy={busy} send={send}/>}
         {homeForm&&mine&&(next.action!=='enquire'||reading)&&
           <HomeStep key={stepId} action={next.action} {...{t,si,busy,send}}/>}
-        {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}
-          replacement={flow.replacement} {...{t,si,busy,send}}/>}
         {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
           flow={flow} mine={mine} busy={busy} t={t} send={data=>send('review',data)}/>}
+        {flow.management&&test.role==='owner'&&<PrivateTrial key={'trial-'+run+route} management={flow.management}
+          expiresAt={test.expiresAt} si={si} busy={busy} send={send}/>}
         {commission&&<PrivateCommission t={t} key={run+route+kind} view={commission} kind={kind} example={example} busy={busy}
           chooseCase={choice=>navigate('example',route,choice)}
-          send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars,...scope})}/>}
+          send={(task,stars)=>load({action:'privateTest',mode:'fee',version:test.version,route,kind,task,stars,...scope,
+            ...(commission.revision?{revision:commission.revision}:{})})}/>}
+        {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}
+          replacement={flow.replacement} {...{t,si,busy,send}}/>}
         {(!home||next)&&<FirstRent language={si?'si':'en'} disabled={busy} value={choosing?selectedRent:flow.firstRentBeforeKeys}
           onChange={choosing?value=>selectRent({stepId,value}):undefined}/>}
         <div className="lk-buttons">
