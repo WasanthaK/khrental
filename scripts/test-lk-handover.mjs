@@ -288,8 +288,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       const {trial}=await read('free');
       assert.equal(trial.status,'active');assert.equal(trial.end-trial.start,45*day);
       await checkHomeTrial(q,tenantId,agreement);
-      const {at}=await one('SELECT trial_at AS at FROM dbo.lk_home_handovers WHERE agreement_id=@agreement',{agreement});
-      assert.equal(at.getTime(),trial.start);
+      const {trial_at:storedStart}=await one('SELECT trial_at FROM dbo.lk_home_handovers WHERE agreement_id=@agreement',{agreement});
+      assert.equal(storedStart.getTime(),trial.start);
       activated.add((paper?'paper':'simple')+'-'+(required?'paid':'deferred'));
       await bill(1);await bill(1);await bill(2);
       const {statement}=await read('free');
@@ -327,7 +327,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     if(index===1) {
       const appointment=pick(await kit('free'));
       await kit('free',{action:'stopHome',id:assigned,revision:appointment.revision});
-      assert.ok((await api('broker','/broker-desk')).items.some(item=>item.id===id));
+      assert.ok((await api('broker','/broker-desk')).items.some(entry=>entry.id===id));
       await act('broker','reportUnpaid');
       assert.ok((await read('free')).fee.unpaid);
       assert.equal((await read('free')).fee.receipt,undefined);
