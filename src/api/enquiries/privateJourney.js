@@ -6,7 +6,8 @@ import {newLetting,runLetting} from './brokerJourney.js';
 import {draftTerms,nextTerm,privateDraft} from './privateDraft.js';
 import {exact,guard} from './coordination.js';
 
-// A fixed, fictional case. No client-supplied media, parties, dates, terms or evidence.
+// The internal replay clock preserves relative deadlines even when users practise
+// several days of tasks in minutes. Display dates come from saved server instants.
 const day=86400000;
 const start=Date.UTC(2027,0,1);
 const routes=['simple','notary'];
@@ -49,6 +50,7 @@ export const emptyPractice=()=>({simple:0,notary:0,examples:{simple:0,notary:0}}
 const examples=(progress,route)=>progress.linkExamples?.[route]===undefined?progress.examples:progress.linkExamples;
 function replay(route,track,example,role) {
   const count=track[route];
+  const dates=track.dates?.[route];
   const withLink=count===0||track.adverts?.[route]===true;
   const original=scenario(route,withLink,{},[],track.home);
   const past=count-original.findIndex(([,action])=>action==='shareDraft');
@@ -75,7 +77,10 @@ function replay(route,track,example,role) {
       state=runLetting(state,'owner',{action:'approveAdvert',revision:state.revision,data:{}},now).state;
     }
     const event={actor,action,automated:example||actor==='reviewer'};
-    if (action==='scheduleSigning') {event.signingAt=state.signingAt;}
+    if (action==='scheduleSigning') {
+      event.signingAt=dates?.scheduleSigning??state.signingAt;
+      if (dates?.scheduleSigning==null) {event.legacyDate=true;}
+    }
     // An earlier offer keeps its own rent when a later offer replaces it.
     if (action==='issue') {event.rent=state.rent;event.firstRentBeforeKeys=state.firstRentBeforeKeys;}
     if (action==='provideSlips') {event.depositOnly=state.firstRentBeforeKeys===false;}
@@ -103,12 +108,14 @@ function replay(route,track,example,role) {
   const visible=state.version&&!pending&&(role!=='renter'||state.phase!=='ownerReview'||(review.earlier&&state.version===1));
   // A previously signed run does not attest to the new wording.
   const reviewed=state.phase==='ownerReview'||review.owner;
-  const draft=visible&&role!=='broker'&&!example&&reviewed?privateDraft(state,review.changes):undefined;
+  const draft=visible&&role!=='broker'&&!example&&reviewed?privateDraft(state,review.changes,dates?.prepareDraft):undefined;
   const latest=draftTerms(review.changes).change;
   const change=role==='renter'&&!draft&&latest?.by==='owner'?undefined:latest;
   const recheck=!!review.earlier&&state.version===1&&state.phase==='ownerReview';
   return {...(done&&track.home?privateAccount(track,route,state,role):{}),firstRentBeforeKeys:state.firstRentBeforeKeys,draft,change,recheck,...(!role?{review}:{}),commissions,...(role?{}:{fee}),advertOpen:withLink&&!!state.live,legacy:!withLink,next:done?null:{actor,action},history,total:steps.length,rent:state.rent,deposit:state.deposit,
-    ...(action==='scheduleSigning'?{signingAt:steps[count][2].at}:action==='sign'?{signingAt:state.signingAt}:{}),
+    ...(track.home&&role===actor&&['acceptWork','approveAdvert'].includes(action)&&dates?.invite!=null?
+      {appointmentExpires:new Date(dates.invite+30*day).toISOString()}:{}),
+    ...(action==='sign'?{signingAt:dates?.scheduleSigning??state.signingAt,legacyDate:dates?.scheduleSigning==null}:{}),
     ...(role==='owner'&&!example&&action==='confirmKeys'&&actor==='owner'?{closingFee:state.fee}:{}),
     requestedRent:state.requested??null,
     signed:state.signed,copyAccepted:!!state.copyAccepted,proof:!!state.proof,
@@ -139,7 +146,7 @@ export function practiceView(progress,role,now=Date.now()) {
 }
 
 export function advancePractice(progress,body,role,version,now=Date.now()) {
-  if (!Object.hasOwn(body??{},'run')) {return advanceTrack(progress,body,role,version);}
+  if (!Object.hasOwn(body??{},'run')) {return advanceTrack(progress,body,role,version,now);}
   const {run,...command}=body;
   guard(repeats.includes(run)&&routes.includes(command.route),400);
   guard(['act','review'].includes(command.mode)||(command.mode==='fee'&&command.kind==='group')||
@@ -160,7 +167,7 @@ export function advancePractice(progress,body,role,version,now=Date.now()) {
       const fee=flow.commissions?.group;
       guard(fee);
       commissionCommand(command,role,version,fee.revision);
-      track.fees=advanceFee(track,command.route,command,role,fee.amount);
+      track.fees=advanceFee(track,command.route,command,role,fee.amount,now);
       return;
     }
     guard(command.version===version,409);
@@ -172,7 +179,7 @@ export function advancePractice(progress,body,role,version,now=Date.now()) {
     guard(next||command.mode==='fee',409);
     if(next){validateHomeStep(command,next);}
     if(trialHomes.includes(run)&&['giveKeys','confirmKeys'].includes(next?.action)){
-      advanceTrack(track,command,role,version);
+      advanceTrack(track,command,role,version,now);
       recordPrivateKeys(track,command.route,flow,role,now);
       return;
     }
@@ -180,22 +187,22 @@ export function advancePractice(progress,body,role,version,now=Date.now()) {
   if(command.mode==='home') {
     const {action,route}=command;
     const act={action,route,version,mode:'act'};
-    advanceTrack(track,act,role,version);
+    advanceTrack(track,act,role,version,now);
     // Accepting and submitting the proposed advert is one broker form.
-    if(command.step==='acceptHome'){advanceTrack(track,act,role,version);}
-  } else {advanceTrack(track,command,role,version);}
+    if(command.step==='acceptHome'){advanceTrack(track,act,role,version,now);}
+  } else {advanceTrack(track,command,role,version,now);}
   progress.runs??={};
   progress.runs[run]=track;
 }
 
-function advanceTrack(progress,body,role,version) {
+function advanceTrack(progress,body,role,version,now) {
   if (body?.mode==='fee') {
     commissionCommand(body,role,version);
     const demo=body.kind!=='group';
     const track=demo?examples(progress,body.route):progress;
     const result=replay(body.route,track,demo);
     guard(!result.next&&result.fee===50000&&(!demo||!result.legacy),409);
-    track.fees=advanceFee(track,body.route,body,role,result.fee);
+    track.fees=advanceFee(track,body.route,body,role,result.fee,now);
     return;
   }
   const deciding=body?.mode==='review';
@@ -243,6 +250,14 @@ function advanceTrack(progress,body,role,version) {
     if(['scheduleSigning','sign'].includes(next.action)&&track.reviews?.[route]) {
       guard(draft&&review.owner===draft.id&&review.renter===draft.id,409);
     }
+  }
+  // Save each date only after the current task, role and payload have passed.
+  // A correction must not move the lease term agreed in the first draft.
+  if (!example&&['invite','prepareDraft','scheduleSigning','checkRent'].includes(next.action)&&
+      !(next.action==='prepareDraft'&&history.some(event=>event.action==='prepareDraft'))) {
+    track.dates??={};
+    track.dates[route]??={};
+    track.dates[route][next.action]=now;
   }
   if (!legacy) {
     track.adverts??={};

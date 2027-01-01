@@ -100,10 +100,12 @@ export async function draftScreens(route,open,wait,click,errors) {
   await wait(broker,'Arrange signing with Maya and Ravi.');
   const plan=page=>page.$eval(root+' [data-signing-plan]',el=>el.innerText);
   const suggestion=await plan(broker);
-  assert.match(suggestion,/2027.*Sri Lanka time/);
+  assert.match(suggestion,/Starts when Saman confirms/);
   assert.ok(suggestion.includes(route==='notary'?'Sample notary’s office':'Sample home'));
   await click(broker,'Arrange practice signing');
   await waitingForSigner(broker,'Maya');
+  const scheduled=await plan(broker);
+  assert.match(scheduled,/\d{4}.*Sri Lanka time/);
   await click(broker,'සිංහල');
   await waitingForSigner(broker,'මායා',true);
   assert.match(await plan(broker),/ශ්‍රී ලංකා වේලාව/);
@@ -111,7 +113,7 @@ export async function draftScreens(route,open,wait,click,errors) {
   await waitingForSigner(renter,'මායා',true);
   await refresh(owner);
   await wait(owner,'Your turn · Maya');
-  assert.equal(await plan(owner),suggestion);
+  assert.equal(await plan(owner),scheduled);
   await click(owner,'Record my practice signature');
   await waitingForSigner(owner,'Ravi');
   await owner.click(root+' details:last-of-type summary');

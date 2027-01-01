@@ -143,6 +143,7 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
       const required=run==='run3'||run==='home1'||run==='home3';
       if(run==='home1'){prior=(await desk('maya')).privateTest.routes[route];}
       if(run==='home3'){prior=(await desk('maya')).privateTest.routes[route];}
+      let arranged,paid;
       for(let i=0;view.routes[route][run].next&&i<40;i++) {
         const {actor,action}=view.routes[route][run].next;
         const who=people[actor];
@@ -160,12 +161,22 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         }
         view=(await desk(who,command)).privateTest;
         if(home&&action==='acceptOffer'){assert.equal(view.routes[route][run].advertOpen,false);}
+        if(action==='scheduleSigning'){
+          arranged=view.serverNow;
+          assert.equal(view.routes[route][run].signingAt,arranged);
+        }
+        if(action==='checkRent'){paid=view.serverNow;}
       }
       const result=view.routes[route][run];
       assert.equal(result.next,null);
       assert.deepEqual(result.confirmed,['renter','owner']);
       assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
       assert.equal(result.copyAccepted,route==='notary');
+      assert.equal(result.history.find(e=>e.action==='scheduleSigning').signingAt,arranged);
+      if(home&&required){
+        assert.ok(paid>=arranged);
+        assert.equal(result.account.receipts[0].issued_at,new Date(paid+19800000).toISOString().slice(0,10));
+      }
       if(run==='home3'||run==='home4'){
         const {trial,revision}=result.management;
         assert.equal(trial.status,'offered');

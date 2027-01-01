@@ -159,9 +159,11 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
   const homeForm=home&&['invite','acceptWork','approveAdvert','enquire'].includes(next?.action);
   const t=label=>choose(label,si,next?.actor);
   const {money,completed,stepMessage,practiceButton}=wording(t);
-  const signingPlan=at=>[
+  const signingPlan=(at,legacyDate)=>[
     t('Practice signing only|ආදර්ශ අත්සන් කිරීම පමණයි'),
-    sriTime(at,si),t('Sri Lanka time|ශ්‍රී ලංකා වේලාව'),
+    ...(at==null?[t('Starts when {broker} confirms|{broker} තහවුරු කළ විට ඇරඹේ')]:
+      [sriTime(at,si),t(legacyDate?'Example date · Sri Lanka time|ආදර්ශ දිනය · ශ්‍රී ලංකා වේලාව':
+        'Sri Lanka time|ශ්‍රී ලංකා වේලාව')]),
     t(route==='notary'?'Sample notary’s office, Colombo|ආදර්ශ නොතාරිස් කාර්යාලය, කොළඹ':
       'Sample home, Lake Road, Colombo|ආදර්ශ නිවස, ලේක් පාර, කොළඹ')
   ].join(' · ');
@@ -236,7 +238,8 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
             <h3>{example?t('Next|ඊළඟට'):mine?t('Your turn|ඔබේ වාරය'):t('Waiting for|ඊළඟ වාරය ·')}{waiting?' ':' · '}{t(people[next.actor])}</h3>
             {missingRent?<p className="lk-warning">{t('Refresh progress to see {renter}’s requested rent.|{renter} ඉල්ලූ කුලිය බැලීමට ප්‍රගතිය නැවත බලන්න.')}</p>:<>
               <p className="lk-next">{(home&&homePrompts[next.action]&&t(homePrompts[next.action]))||(!example&&reviewPrompt(flow,waiting,t))||stepMessage(flow,waiting,revising,route)}</p>
-              {flow.signingAt&&<p data-signing-plan>{signingPlan(flow.signingAt)}</p>}
+              {((!example&&next.action==='scheduleSigning')||flow.signingAt!=null)&&
+                <p data-signing-plan>{signingPlan(flow.signingAt,flow.legacyDate)}</p>}
               {mine&&!example&&test.role==='owner'&&next.action==='confirmKeys'&&<p className="lk-warning">
                 {Number.isSafeInteger(flow.closingFee)?<>
                   {t('When you confirm, the fee due to {broker} is |ඔබ තහවුරු කළ විට {broker}ට ගෙවිය යුතු ගාස්තුව ')}
@@ -259,7 +262,7 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
           </>}
         </div>
         {homeForm&&mine&&(next.action!=='enquire'||reading)&&
-          <HomeStep key={stepId} action={next.action} {...{t,si,busy,send}}/>}
+          <HomeStep key={stepId} action={next.action} appointmentExpires={flow.appointmentExpires} {...{t,si,busy,send}}/>}
         {!example&&<PrivateDraft key={[run,route,test.role,flow.draft?.id,next?.action].join('/')}
           flow={flow} mine={mine} busy={busy} t={t} send={data=>send('review',data)}/>}
         {flow.management&&test.role==='owner'&&<PrivateTrial key={'trial-'+run+route} management={flow.management}
@@ -286,7 +289,7 @@ export default function PrivateBrokerTest({test,busy,load,si,setSi}) {
         {flow.history.length>0&&<details>
           <summary>{t('Review completed steps|කළ පියවර බලන්න')}</summary>
           <ol>{flow.history.map((event,i)=><li key={i}>{t(people[event.actor])} · {completed(event)}{event.draftVersion&&<> · {t('Version|පිටපත')} {event.draftVersion}</>}
-            {event.signingAt&&<> · {signingPlan(event.signingAt)}</>} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
+            {event.signingAt&&<> · {signingPlan(event.signingAt,event.legacyDate)}</>} {event.automated&&t('(automated)|(ස්වයංක්‍රීයයි)')}</li>)}</ol>
         </details>}
         <p>{t('Access ends|අවසරය අවසන් වන දිනය')} {new Date(test.expiresAt).toLocaleString('en-GB',{timeZone:'Asia/Colombo'})} · Sri Lanka</p>
       </>}

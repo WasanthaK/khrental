@@ -12,7 +12,7 @@ export const homePrompts={
   enquire:'{renter} opens the private advert and agrees to let {broker} arrange the viewing.|{renter} පෞද්ගලික දැන්වීම විවෘත කර නිවස බැලීමට කටයුතු සලසන්න {broker}ට අවසර දිය යුතුයි.'
 };
 
-export function HomeStep({action,t,si,busy,send}) {
+export function HomeStep({action,t,si,busy,send,appointmentExpires}) {
   const [consent,setConsent]=useState(false);
   const id=useId();
   // Only a fixed decision crosses the private boundary, never the live form payload.
@@ -31,7 +31,7 @@ export function HomeStep({action,t,si,busy,send}) {
   }
   const home={id:'sample-home',name:t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස'),rent:50000,private:true};
   const row={...home,title:t('Colombo house for rent|කොළඹ නිවසක් කුලියට'),area:broker.district,
-    broker:broker.name,fee:50000,expires:'2027-01-31T00:00:00Z',
+    broker:broker.name,fee:50000,expires:appointmentExpires,
     status:action==='acceptWork'?'invited':'accepted'};
   const placements=action==='invite'?{items:[],homes:[home]}:{items:[row],homes:[]};
   // The broker's read-only title and area are translated default values.
@@ -75,8 +75,11 @@ function Replacement({role,t,busy,send,replacement}) {
 
 export function PrivateAccount({account,t,si,...props}){
   const money=value=>t('Rs. |රු. ')+value.toLocaleString('en-LK');
-  const date=value=>si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length?value:
-    new Date(value).toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium'});
+  const date=value=>{
+    const shown=si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length?value:
+      new Date(value).toLocaleDateString(si?'si-LK':'en-GB',{timeZone:'Asia/Colombo',dateStyle:'medium'});
+    return account.legacyDate?t('Example date|ආදර්ශ දිනය')+' · '+shown:shown;
+  };
   const showFirst=props.role==='renter'&&!!props.replacement.decision;
   return <section data-private-account>
     {showFirst&&<Replacement {...props} t={t}/>}

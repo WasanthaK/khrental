@@ -1,3 +1,4 @@
+import {practiceDate} from './privateDates.js';
 import {exact,guard} from './coordination.js';
 
 // Entirely synthetic, including the bank, reviewer and deadlines. This module
@@ -23,12 +24,12 @@ const directions={
   complete:{}
 };
 
-function fixture(route,kind,action,home) {
+function fixture(route,kind,action,home,date) {
   const id=(route==='simple'?'S':'N')+'-'+(home?.toUpperCase()||({paid:'1',unpaid:'2',group:'3'})[kind]);
   if (action==='challenge') {
-    return {method:'transfer',amount:48000,recipient:'Maya',date:'2027-01-04',ref:'RENT-'+id};
+    return {method:'transfer',amount:48000,recipient:'Maya',date:date??'2027-01-04',ref:'RENT-'+id};
   }
-  return {method:action,amount:50000,recipient:'Saman',date:action==='deposit'?'2027-01-12':'2027-01-04',
+  return {method:action,amount:50000,recipient:'Saman',date:date??(action==='deposit'?'2027-01-12':'2027-01-04'),
     ref:(action==='deposit'?'DEP-':'TX-')+id};
 }
 
@@ -44,7 +45,7 @@ function actionsFor(state,role) {
   if (state.rated[role]) {return [];}
   return directions[state.stage][role]||[];
 }
-function move(state,route,kind,event,home) {
+function move(state,route,kind,event,home,events) {
   const {actor,task,stars}=event;
   const invoice='FEE-'+(home?home.toUpperCase()+'-':'')+route.toUpperCase();
   guard(actionsFor(state,actor).includes(task),409);
@@ -63,7 +64,7 @@ function move(state,route,kind,event,home) {
     state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='open';state.stage='claim';break;
   case 'challenge':
-    state.challenge=fixture(route,kind,task,home);
+    state.challenge=fixture(route,kind,task,home,event.date);
     state.dispute='review';state.stage='review';break;
   case 'review':
     guard(state.claim&&state.challenge&&state.challenge.recipient!=='Saman'&&state.challenge.amount!==state.amount,409);
@@ -75,14 +76,17 @@ function move(state,route,kind,event,home) {
     state.dispute='upheld';state.paused=true;state.stage='unpaid';break;
   case 'transfer':
   case 'deposit':
-    state.proof=fixture(route,kind,task,home);
+    state.proof=fixture(route,kind,task,home,event.date);
     state.stage='checking';break;
   case 'missing':
     // Trace the original transfer instead of asking the owner to pay twice.
     state.claim={invoice,amount:state.amount,statement:'noCredit'};
     state.dispute='tracing';state.stage='correction';break;
   case 'credit': {
-    const sample=fixture(route,kind,state.proof.method,home);
+    // Rebuild the sample bank record from the original payment event, even if
+    // the broker checks it on another day or after tracing a missing credit.
+    const payment=events.find(e=>methods.includes(e.task));
+    const sample=fixture(route,kind,payment.task,home,payment.date);
     const bank={...sample,posted:true};
     const receipt={...sample,number:'RC-'+sample.ref};
     guard(matchesCredit(state.amount,state.proof,bank,receipt),409);
@@ -98,7 +102,7 @@ function reconstruct(track,route,kind,amount) {
   const events=track.fees?.[route]?.[kind]||[];
   guard(Array.isArray(events)&&events.length<=18,409);
   const state={stage:'due',amount,paused:false,rated:{},dispute:null};
-  for (const event of events) {move(state,route,kind,event,track.home);}
+  for (const event of events) {move(state,route,kind,event,track.home,events);}
   return {state,events};
 }
 
@@ -125,7 +129,7 @@ export function feeView(track,route,example,role,amount) {
   }));
 }
 
-export function advanceFee(track,route,body,role,amount) {
+export function advanceFee(track,route,body,role,amount,now) {
   guard(parties.includes(role));
   const {kind,task,stars}=body;
   guard(['paid','unpaid','group'].includes(kind),400);
@@ -139,12 +143,13 @@ export function advanceFee(track,route,body,role,amount) {
   } else {
     guard(actionsFor(state,role).includes(task));
     entry={actor:role,task,stars};
+    if (methods.includes(task)||task==='challenge') {entry.date=practiceDate(now);}
   }
-  move(state,route,kind,entry,track.home);
+  move(state,route,kind,entry,track.home,events);
   const updated=[...events,entry];
   if (!demo&&['review','appeal'].includes(state.stage)) {
     const review={actor:'reviewer',task:state.stage==='review'?'review':'decision',stars:null};
-    move(state,route,kind,review,track.home);
+    move(state,route,kind,review,track.home,events);
     updated.push(review);
   }
   guard(updated.length<=18,409);
