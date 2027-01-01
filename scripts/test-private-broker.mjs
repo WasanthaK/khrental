@@ -127,7 +127,9 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   const unrelated=async()=>{
     const rows={};
     for(const table of ['lk_broker_placements','public_listing_preferences','property_enquiries',
-      'lk_broker_reviews','agreements','invoices','payments','payment_receipts']){
+      'lk_broker_reviews','agreements','invoices','payments','payment_receipts',
+      'lk_home_handovers','lk_move_in_slips','lk_fee_slips','lk_fee_corrections','lk_broker_adverts',
+      'tenancy_lifecycle_events','management_billing_accounts','management_billing_commands']){
       rows[table]=(await q('SELECT * FROM dbo.'+table)).map(row=>JSON.stringify(row)).sort();
     }
     return JSON.stringify(rows);
@@ -136,10 +138,11 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
   for (const route of ['simple','notary']) {
     let prior;
-    for (const run of ['run2','run3','home1','home2']) {
+    for (const run of ['run2','run3','home1','home2','home3','home4']) {
       const home=run.startsWith('home');
-      const required=run==='run3'||run==='home1';
+      const required=run==='run3'||run==='home1'||run==='home3';
       if(run==='home1'){prior=(await desk('maya')).privateTest.routes[route];}
+      if(run==='home3'){prior=(await desk('maya')).privateTest.routes[route];}
       for(let i=0;view.routes[route][run].next&&i<40;i++) {
         const {actor,action}=view.routes[route][run].next;
         const who=people[actor];
@@ -163,7 +166,36 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
       assert.deepEqual(result.confirmed,['renter','owner']);
       assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
       assert.equal(result.copyAccepted,route==='notary');
-      if(home){
+      if(run==='home3'||run==='home4'){
+        const {trial,revision}=result.management;
+        assert.equal(trial.status,'offered');
+        const choose={...act(route,view.version,'trial'),run,revision,decision:'startTrial',data:{endDate:trial.endDate}};
+        const check=async who=>(await desk(who)).privateTest.routes[route][run];
+        for(const who of ['saman','ravi']){
+          assert.equal((await check(who)).management,undefined);
+          await desk(who,choose,404);
+        }
+        await desk('other',choose,404);
+        await desk('maya',{...choose,now:0},400);
+        await desk('maya',{...choose,decision:'sendSlip'},400);
+        await desk('maya',{...choose,data:{endDate:'2000-01-01'}},409);
+        await desk('maya',{...choose,run:'home1'},400);
+        await desk('maya',{...choose,revision:'outdated'},409);
+        const {moment}=await one('SELECT SYSUTCDATETIME() AS moment');
+        view=(await desk('maya',choose)).privateTest;
+        await desk('maya',choose,409);
+        await desk('maya',{...choose,version:view.version},409);
+        const active=await check('maya');
+        assert.equal(active.management.trial.status,'active');
+        assert.ok(active.management.trial.start>=moment.getTime());
+        assert.equal(active.management.trial.end-active.management.trial.start,45*86400000);
+        assert.deepEqual(active.account,result.account);
+        assert.deepEqual(active.commissions,result.commissions);
+        for (const who of ['saman','ravi']) {assert.equal((await check(who)).management,undefined);}
+        const homes=(await desk('maya')).privateTest.routes[route];
+        for(const old of ['home1','home2']) {assert.deepEqual(homes[old],prior[old]);}
+        console.log('PRIVATE_TRIAL_SQL=PASS',route,run,'persisted owner_only duplicate_denied');
+      } else if(home){
         const {account}=result;
         assert.equal(account.outstanding,required?0:48000);
         assert.equal(account.credited,required?48000:0);

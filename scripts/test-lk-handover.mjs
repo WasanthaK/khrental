@@ -68,7 +68,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const {BILLING_ACCOUNT:account,BILLING_PRICE:price}=await import('../src/api/managementBilling/contract.js');
   const pending=()=>q(`INSERT management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
     VALUES(@tenantId,@account,@price,'LK','[]')`,{tenantId,account,price});
-  for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true]]) {
+  const activated=new Set();
+  for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true],[6,true,true]]) {
     const direct=index===4,replaced=index===5,lead=replaced?'relief':'broker';
     const name='Ordinary house '+index;
     await api('free','platform/query',{table:'properties',action:'insert',payload:{name,address:'Example street',
@@ -286,6 +287,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     if (index!==3) {
       const {trial}=await read('free');
       assert.equal(trial.status,'active');assert.equal(trial.end-trial.start,45*day);
+      await checkHomeTrial(q,tenantId,agreement);
+      const {at}=await one('SELECT trial_at AS at FROM dbo.lk_home_handovers WHERE agreement_id=@agreement',{agreement});
+      assert.equal(at.getTime(),trial.start);
+      activated.add((paper?'paper':'simple')+'-'+(required?'paid':'deferred'));
       await bill(1);await bill(1);await bill(2);
       const {statement}=await read('free');
       assert.equal(statement.length,2);
@@ -395,6 +400,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     }
     console.log('LK_ORDINARY_HOME=PASS',paper?'manual':'provider_boundary',required?'required':'deferred',index===3?'declined':'trial');
   }
+  return [...activated].sort();
 }
 
 export async function ordinaryScreens(open,errors) {

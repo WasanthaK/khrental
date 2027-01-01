@@ -1,3 +1,4 @@
+import {PrivateTrial} from './TrialOffer.jsx';
 import {HomeStep,PrivateAccount,homePrompts} from './PrivateHome.jsx';
 import FirstRent from './FirstRent.jsx';
 import PrivateCommission from './PrivateCommission.jsx';
@@ -133,10 +134,10 @@ export default function PrivateBrokerTest({test,busy,load}) {
   },[busy,test.version]);
   // A fragment selects the view, never the signed-in person or their permissions.
   const [anchor,open]=useState(()=>window.location.hash);
-  const selected=/^#practice-(group|run2|run3|home1|home2|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
+  const selected=/^#practice-(group|run2|run3|home[1-4]|example)-(simple|notary)(?:-(journey|paid|unpaid))?$/.exec(anchor);
   const route=selected?.[2]||'simple',example=selected?.[1]==='example';
   const run=selected?.[1]||'group';
-  const home=run==='home1'||run==='home2';
+  const home=/^home[1-4]$/.test(run);
   const repeat=home||run==='run2'||run==='run3';
   const scope=repeat?{run}:{};
   const kind=example?(selected?.[3]==='unpaid'?'unpaid':'paid'):'group';
@@ -147,7 +148,7 @@ export default function PrivateBrokerTest({test,busy,load}) {
     const follow=()=>{
       const hash=window.location.hash;
       open(hash);
-      if (/^#practice-(group|run2|run3|home1|home2|example)-(simple|notary)$/.test(hash)) {load();}
+      if (/^#practice-(group|run2|run3|home[1-4]|example)-(simple|notary)$/.test(hash)) {load();}
     };
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
@@ -214,6 +215,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
             <option value="run3">{t('Run 3|3 වන වාරය')}</option>
             {test.routes[route].home1&&<option value="home1">{t('Private home A|පෞද්ගලික නිවස A')}</option>}
             {test.routes[route].home2&&<option value="home2">{t('Private home B|පෞද්ගලික නිවස B')}</option>}
+            {test.routes[route].home3&&<option value="home3">{t('Trial home C|අත්හදා බැලීම සඳහා නිවස C')}</option>}
+            {test.routes[route].home4&&<option value="home4">{t('Trial home D|අත්හදා බැලීම සඳහා නිවස D')}</option>}
           </select>
         </label>}
         <p>{t('Sample home in Colombo|කොළඹ ආදර්ශ නිවස')}{!comparing&&<> · {t('Monthly rent|මාසික කුලිය')} {money(flow.rent)}</>}</p>
@@ -256,6 +259,8 @@ export default function PrivateBrokerTest({test,busy,load}) {
             {flow.copyAccepted&&<p>{t('The corrected paper copy was accepted.|නිවැරදි කළ කඩදාසි පිටපත පිළිගත්තා.')}</p>}
           </>}
         </div>
+        {flow.management&&test.role==='owner'&&<PrivateTrial management={flow.management}
+          expiresAt={test.expiresAt} si={si} busy={busy} send={send}/>}
         {homeForm&&mine&&(next.action!=='enquire'||reading)&&
           <HomeStep key={stepId} action={next.action} {...{t,si,busy,send}}/>}
         {home&&flow.account&&<PrivateAccount key={run+route} role={test.role} account={flow.account}

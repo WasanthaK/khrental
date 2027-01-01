@@ -22,11 +22,11 @@ const bundle=await build({configFile:false,publicDir:false,envFile:false,logLeve
   build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
 const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const issues=[];
-async function verify(route,required,lang) {
+async function verify(route,required,lang,trial=false) {
  const si=lang==='si'
  const names={owner:si?'මායා':'Maya',broker:si?'සමන්':'Saman',renter:si?'රවි':'Ravi'}
  const p=emptyPractice()
- const run=required?'home1':'home2'
+ const run=trial?(required?'home3':'home4'):(required?'home1':'home2')
  for(let i=1;i<40;i++) {
    const next=practiceView(p,'owner')[route].group.next
    if(!next) {break}
@@ -115,6 +115,28 @@ async function verify(route,required,lang) {
      assert.ok(status.includes(si?'දෙදෙනාම යතුරු භාරදීම තහවුරු කළා':'Both confirmed key handover'))
      assert.equal(status.includes('48,000'),required)
      let tick=version
+     for (const who of ['broker','renter']) {
+       assert.equal(await byRole[who].$('[data-private-trial]'),null)
+     }
+     if (trial) {
+       const offer=await text('[data-private-trial=offered]')
+       assert.match(offer,si?/මායා/:/Maya/)
+       assert.ok(offer.includes('45'))
+       assert.equal(await page.$('[data-private-trial] a,[data-make-draft]'),null)
+       const choice=required?'start':'decline'
+       await page.focus('[data-trial-'+choice+']')
+       await page.keyboard.press('Enter')
+       const command=await page.evaluate(()=>window.command)
+       assert.equal(command.mode,'trial')
+       assert.equal(command.run,run)
+       assert.equal(command.decision,required?'startTrial':'declineTrial')
+       advancePractice(p,command,role,version)
+       await page.evaluate(v=>window.showTest(v),{role,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,role)})
+       await page.waitForSelector('[data-private-trial='+(required?'active':'declined')+']')
+       assert.equal(await page.$('[data-trial-start],[data-make-draft],[data-private-trial] a'),null)
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+       console.log('PRIVATE_TRIAL_BROWSER=PASS',lang,route,choice)
+     } else {assert.equal(await page.$('[data-private-trial]'),null)}
      for(const [who,task] of [['owner','transfer'],['broker','credit'],['broker','rateOwner'],['owner','rateBroker']]){
        page=byRole[who]
        await page.evaluate(v=>{window.command=null;window.showTest(v)},{role:who,version:++tick,expiresAt:'2027-01-03T01:00:00Z',routes:practiceView(p,who)})
@@ -258,7 +280,7 @@ async function verify(route,required,lang) {
  }catch(e){console.log('FAILED',label,steps.at(-1),(await text('[role="status"]')).slice(0,168),e.stack.slice(0,460));throw e}
  finally{await Promise.all(contexts.map(c=>c.close()))}
 }
-try{for(const lang of ['en','si']){for(const route of ['simple','notary']){for(const required of [false,true]){await verify(route,required,lang)}}}}
+try{for(const lang of ['en','si']){for(const route of ['simple','notary']){for(const required of [false,true]){await verify(route,required,lang,true);await verify(route,required,lang)}}}}
 finally{await browser.close()}
 console.log('Summary issues:',issues.length,issues.slice(0,1))
 if(issues.length){process.exitCode=1}

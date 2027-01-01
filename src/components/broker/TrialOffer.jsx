@@ -1,0 +1,34 @@
+import {sriTime} from './coordinationText.js';
+import {choose,translate} from './lettingText.js';
+
+// The parent owns the command transport. This choice has no billing or navigation API.
+export function TrialOffer({trial,send,si,busy=false,practice=false}) {
+  const t=pair=>translate(pair,si);
+  return <>
+      {practice?<h3>{choose('{owner}, would you like to try managing this home for 45 days?|{owner}, මේ නිවස කළමනාකරණය කිරීම දින 45ක් අත්හදා බලන්න කැමතිද?',si)}</h3>:<h3>{t('Try rent management free for 45 days|දින 45ක් නොමිලේ කුලී කළමනාකරණය අත්හදා බලන්න')}</h3>}
+      {!practice&&<p>{t('Prepare invoices and track rent for this home. No card or automatic charge.|මෙම නිවසට ඉන්වොයිසි සකසා කුලී ගෙවීම් බලන්න. කාඩ්පතක් හෝ ස්වයංක්‍රීය අය කිරීමක් නැහැ.')}</p>}
+      <p>{t('Accept before|පිළිගත හැකි අවසන් වේලාව')} <strong>{sriTime(trial.until,si)}</strong> · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
+      <p>{t('If you start now, your 45 days end on|දැන් ඇරඹුවොත් දින 45 අවසන් වන දිනය')} <strong className="whitespace-nowrap">{si?trial.endDate:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
+      <button type="button" disabled={busy} data-trial-start className="lk-primary" onClick={()=>send('startTrial',{endDate:trial.endDate})}>{t(practice?'Start the practice trial|පුහුණුව සඳහා අරඹන්න':'Start my free trial|නොමිලේ අරඹන්න')}</button>
+      <button type="button" disabled={busy} data-trial-decline className="my-2" onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
+  </>;
+}
+
+export function PrivateTrial({management,expiresAt,si,busy,send}) {
+  const {trial,revision}=management;
+  const t=pair=>translate(pair,si);
+  const offer=trial.status==='offered';
+  return <section className="my-4 border-y py-3" data-private-trial={trial.status}>
+    <strong className="lk-role">{t('Owner · Practice only|හිමිකාරිය · පුහුණුවට පමණි')}</strong>
+    <p>{t('This choice only affects this example. No subscription or charge.|මෙම තේරීම මේ උදාහරණයට පමණයි. ගෙවීම් සැලැස්මක් හෝ මුදල් අය කිරීමක් නැහැ.')}</p>
+    {offer&&<TrialOffer trial={trial} si={si} busy={busy} practice
+      send={(decision,data)=>send('trial',{decision,revision,data})}/>}
+    <div role="status">
+      {trial.status==='active'&&<p>{t('Practice trial active until|ආදර්ශ අත්හදා බැලීම අවසන් වන්නේ')} <strong>{sriTime(trial.end,si)}</strong></p>}
+      {trial.status==='declined'&&<p>{t('You declined the practice trial.|ඔබ ආදර්ශ අත්හදා බැලීම ප්‍රතික්ෂේප කළා.')}</p>}
+      {trial.status==='missed'&&<p>{t('The seven days to accept have passed.|පිළිගැනීමට තිබූ දින හත අවසන්.')}</p>}
+      {trial.status==='ended'&&<p>{t('The practice trial has ended.|ආදර්ශ අත්හදා බැලීම අවසන්.')}</p>}
+    </div>
+    <p>{t('Private test access ends on|පෞද්ගලික පරීක්ෂණයට ප්‍රවේශය අවසන් වන්නේ')} {sriTime(new Date(expiresAt).getTime(),si)} · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
+  </section>;
+}

@@ -382,8 +382,9 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,free,origin,onboardingA
   assert.equal((await raw('renter','copy')).status,401);
   assert.equal((await raw('renter','notices')).status,401);
   await privateChecks({origin,users,person,q,one,screens});
-  await ordinaryChecks({app,origin,users,q,one,screens});
+  const trialCases=await ordinaryChecks({app,origin,users,q,one,screens});
   console.log('LEASE_APP_HANDOVER_SQL=PASS attestation freeze filing_return race retained_copies session_revoked no_real_activation');
+  return trialCases;
 }
 
 async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
