@@ -229,8 +229,17 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.deepEqual((await Promise.all([post(),post()])).sort(),[200,409]);
     }
     let initial=await read('visitor');
-    assert.equal(initial.step,'done');
-    assert.doesNotMatch(JSON.stringify(initial),/fee|trial|broker|score|reference|receipt/i);
+    // A valid hex revision can contain the letters "fee". Check its format
+    // separately and reject any extra field or unexpected visible value.
+    const {revision:renterRevision,handed,title,...visible}=initial;
+    assert.match(renterRevision,/^[0-9a-f]{64}$/);
+    assert.ok(Number.isSafeInteger(handed)&&handed>0);
+    assert.equal(typeof title,'string');
+    assert.doesNotMatch(title,/fee|trial|broker|score|reference|receipt/i);
+    assert.deepEqual(visible,{
+      role:'renter',phase:'keys',step:'done',actions:[],turn:null,
+      firstRentBeforeKeys:required,deposit:100000,rent:48000,paper,...(paper?{pages:4}:{})
+    });
     if (replaced) {
       const owner=await read('free'),replacement=await read(lead);
       assert.equal(owner.fee,undefined);
