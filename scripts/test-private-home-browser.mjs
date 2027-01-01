@@ -122,6 +122,8 @@ async function verify(route,required,lang,trial=false) {
        const offer=await text('[data-private-trial=offered]')
        assert.match(offer,si?/මායා/:/Maya/)
        assert.ok(offer.includes('45'))
+       const shown=await page.$eval('[data-private-trial] time',el=>Date.parse(el.dateTime))
+       assert.equal(shown,Math.min(flow.management.trial.until,Date.parse('2027-01-03T01:00:00Z')))
        assert.equal(await page.$('[data-private-trial] a,[data-make-draft]'),null)
        const choice=required?'start':'decline'
        await page.focus('[data-trial-'+choice+']')

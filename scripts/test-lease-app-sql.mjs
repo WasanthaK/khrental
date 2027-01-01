@@ -1,6 +1,6 @@
 import {ordinaryChecks,ordinaryScreens} from './test-lk-handover.mjs';
 import {draftScreens,handoverScreens} from './test-private-draft.mjs';
-import {commissionScreens,privateChecks,privateScreens,revisedOfferScreens} from './test-private-broker.mjs';
+import {commissionScreens,privateChecks,privateScreens,revisedOfferScreens,trialScreens} from './test-private-broker.mjs';
 import {brokerBrowserFlags} from './lk-broker-config.mjs';
 import {mediaScreens,placementScreens,mountPublicMedia} from './test-lk-media.mjs';
 import {coordinationChecks,runCoordinationScreens} from './test-lk-coordination-app.mjs';
@@ -517,6 +517,9 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
       assert.deepEqual(errors,[]);
       console.log('LK_REVIEW_BROWSER=PASS verified_global_admin private_queue mobile_confirmation');
       return;
+    }
+    if (phase==='trial-simple'||phase==='trial-notary') {
+      await trialScreens(phase.slice('trial-'.length),open,errors);return;
     }
     if (phase==='commission') {await commissionScreens(open,wait,click,errors);return;}
     if (phase==='private') {await privateScreens(open,wait,click,errors);return;}

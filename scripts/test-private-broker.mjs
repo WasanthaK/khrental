@@ -182,7 +182,10 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         await desk('maya',{...choose,run:'home1'},400);
         await desk('maya',{...choose,revision:'outdated'},409);
         const {moment}=await one('SELECT SYSUTCDATETIME() AS moment');
-        view=(await desk('maya',choose)).privateTest;
+        if (run==='home3') {
+          await screens('trial-'+route);
+          view=(await desk('maya')).privateTest;
+        } else {view=(await desk('maya',choose)).privateTest;}
         await desk('maya',choose,409);
         await desk('maya',{...choose,version:view.version},409);
         const active=await check('maya');
@@ -385,4 +388,37 @@ export async function commissionScreens(open,wait,click,errors) {
   await wait(owner,'Fee settled');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_FEE_BROWSER=PASS mobile desktop role_isolation example_group_route_switches both_fee_paths');
+}
+
+// Use the authenticated owner screen and the same HTTP service as the readback.
+export async function trialScreens(route,open,errors) {
+  const si=route==='notary';
+  const owner=await open('maya',si?360:1180);
+  const root='[data-private-practice]';
+  const select=async(selector,value)=>{
+    const field=root+' '+selector;
+    await owner.waitForSelector(field+':enabled');
+    await owner.select(field,value);
+    await owner.waitForFunction((el,choice)=>document.querySelector(el)?.value===choice,{},field,value);
+  };
+  if (si) {
+    await select('select:not([data-practice-run])',route);
+    await owner.waitForFunction(()=>location.hash.includes('group-notary'));
+    await owner.click(root+' .lk-language');
+    await owner.waitForSelector(root+'[lang=si]');
+  }
+  await select('select[data-practice-run]','home3');
+  const choice=root+' [data-private-trial=offered]';
+  const start=choice+' [data-trial-start]:enabled';
+  await owner.waitForSelector(start,{visible:true});
+  const label=await owner.$eval(choice,node=>node.innerText);
+  assert.ok(label.includes(si?'මායා':'Maya')&&label.includes('45'));
+  assert.equal(await owner.$(choice+' a'),null);
+  await owner.focus(start);
+  await owner.keyboard.press('Enter');
+  await owner.waitForSelector(root+' [data-private-trial=active]');
+  assert.equal(await owner.$('[data-trial-start],[data-make-draft]'),null);
+  assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.deepEqual(errors,[]);
+  console.log('PRIVATE_TRIAL_HTTP_BROWSER=PASS',route,si?'si':'en','owner_keyboard');
 }
