@@ -4,10 +4,10 @@ import {advancePractice,emptyPractice,practiceView} from '../src/api/enquiries/p
 
 const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
 function fixture() {
-  let data=emptyPractice(),version=1;
-  const read=(route,run,role='owner')=>practiceView(data,role)[route][run];
+  let data=emptyPractice(),version=1,now=Date.UTC(2027,0,1,4);
+  const read=(route,run,role='owner')=>practiceView(data,role,now)[route][run];
   function send(role,command){
-    advancePractice(data,{action:'privateTest',version,...command},role,version);
+    advancePractice(data,{action:'privateTest',version,...command},role,version,now);
     version++;
     data=JSON.parse(JSON.stringify(data));
   }
@@ -54,7 +54,8 @@ function fixture() {
     }
     assert.fail('Unfinished practice');
   }
-  return {read,finish,send,reject};
+  const snapshot=role=>({role,version,serverNow:now,routes:practiceView(data,role,now)});
+  return {read,finish,send,reject,snapshot,advance:ms=>{now+=ms;}};
 }
 
 test('Home exercises are locked until the primary group finishes the selected route',()=>{
@@ -132,4 +133,108 @@ test('Both contracts preserve all six histories, isolate two new homes and enfor
   assert.equal(ids.size,2);
   assert.equal(claims.size,4);
   for(const {route,run,expected} of original){assert.deepEqual(read(route,run),expected);}
+});
+
+for(const route of ['simple','notary']){
+  test(route+' private trial requires both keys, owner consent and a current date for this home',()=>{
+    const day=86400000;
+    const {read,finish,send,reject,advance}=fixture();
+    const offer=(run='home3')=>read(route,run).management;
+    const command=(run='home3')=>{
+      const {trial,revision}=offer(run);
+      return {run,route,mode:'trial',decision:'startTrial',revision,data:{endDate:trial.endDate}};
+    };
+    finish(route,'group',true);
+    const old=read(route,'group');
+    assert.equal(offer(),undefined);
+    reject('owner',{run:'home3',route,mode:'trial',decision:'startTrial',revision:'early',data:{}});
+    finish(route,'home3',true);
+    finish(route,'home4',false);
+    const first=command();
+    assert.equal(offer().trial.until,Date.UTC(2027,0,8,4));
+    const before=read(route,'home3','renter');
+    assert.equal(before.management,undefined);
+    assert.equal(read(route,'home3','broker').management,undefined);
+    for(const role of ['renter','broker']){reject(role,first);}
+    for(const run of ['home1','home2','home4','run2','__proto__']){reject('owner',{...first,run});}
+    reject('owner',{...first,decision:'sendSlip'});
+    reject('owner',{...first,data:{...first.data,started:1}});
+    reject('owner',{...first,role:'owner'});
+    advance(6*day);
+    reject('owner',first);
+    const yes=command();
+    send('owner',yes);
+    const {start,end,status}=offer().trial;
+    assert.equal(status,'active');
+    assert.equal(start,Date.UTC(2027,0,7,4));
+    assert.equal(end-start,45*day);
+    reject('owner',yes);
+    reject('owner',{...yes,decision:'declineTrial',data:{}});
+    assert.deepEqual(read(route,'home3','renter'),before);
+    assert.deepEqual(read(route,'group'),old);
+    const last=command('home4');
+    advance(day);
+    reject('owner',last);
+    assert.equal(offer('home4').trial.status,'missed');
+    advance(44*day);
+    assert.equal(offer().trial.status,'ended');
+    assert.deepEqual(read(route,'home3','renter'),before);
+  });
+}
+
+test('Declining a private trial leaves the fee and deposit independent',()=>{
+  const {read,send,finish,reject}=fixture();
+  const route='simple',run='home4';
+  finish(route,'group',true);
+  finish(route,run,false);
+  const {management,account,commissions}=read(route,run);
+  const decision={route,run,mode:'trial',decision:'declineTrial',revision:management.revision,data:{}};
+  send('owner',decision);
+  reject('owner',decision);
+  const result=read(route,run);
+  assert.equal(result.management.trial.status,'declined');
+  assert.deepEqual(result.account,account);
+  assert.deepEqual(result.commissions,commissions);
+});
+
+for(const route of ['simple','notary']){
+  test(route+' overlapping credit and trial decisions stay independent and reject old tasks',()=>{
+    const {read,finish,send,reject,snapshot}=fixture();
+    finish(route,'group',true);
+    for(const run of ['home3','home4']){
+      finish(route,run,run==='home3');
+      const renter=read(route,run,'renter');
+      const fee={route,run,mode:'fee',kind:'group',task:'transfer',stars:null};
+      const transfer={...fee,revision:read(route,run).commissions.group.revision};
+      reject('owner',fee);
+      send('owner',transfer);
+      const {version}=snapshot('broker');
+      const {revision,trial}=read(route,run).management;
+      const start=run==='home3';
+      const decide={route,run,version,mode:'trial',revision,decision:start?'startTrial':'declineTrial',
+        data:start?{endDate:trial.endDate}:{}};
+      const credit={...fee,version,task:'credit',revision:read(route,run,'broker').commissions.group.revision};
+      reject('broker',{...credit,revision:read(route,run).commissions.group.revision});
+      reject('broker',{...credit,version:0});
+      reject('owner',{...decide,version:version+1});
+      const first=start?['owner',decide]:['broker',credit];
+      const second=start?['broker',credit]:['owner',decide];
+      send(...first);
+      reject(...first);
+      send(...second);
+      reject(...second);
+      reject('broker',{...credit,version:version+2});
+      reject('owner',transfer);
+      const result=read(route,run);
+      assert.deepEqual(result.commissions.group.history.map(event=>event.task),['transfer','credit']);
+      assert.ok(result.commissions.group.receipt);
+      assert.equal(result.management.trial.status,start?'active':'declined');
+      assert.deepEqual(read(route,run,'renter'),renter);
+    }
+  });
+}
+
+test('Private trial recovery keeps the chosen language and follows the server clock in English and Sinhala',async()=>{
+  const {verifyTrialRecovery}=await import('../scripts/test-private-trial-recovery.mjs');
+  await verifyTrialRecovery(fixture);
 });

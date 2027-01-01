@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {trialHomes,privateTrialView,decidePrivateTrial,recordPrivateKeys} from './privateTrial.js';
 import {homeRuns,validateHomeStep,decideReplacement,privateAccount} from './privateHome.js';
 import {advanceFee,commissionCommand,feeView} from './privateCommission.js';
 import {newLetting,runLetting} from './brokerJourney.js';
@@ -92,6 +94,11 @@ function replay(route,track,example,role) {
   }
   const fee=done?state.fees[0].fee:null;
   const commissions=done&&!(example&&!withLink)?feeView(track,route,example,role,fee):undefined;
+  if (commissions?.group&&trialHomes.includes(track.home)) {
+    // Only the visible fee history participates. A trial choice cannot change this task.
+    commissions.group.revision=createHash('sha256')
+      .update(JSON.stringify([track.home,route,role,commissions.group])).digest('hex');
+  }
   const pending=state.phase==='draft'&&review.changes.length>0;
   const visible=state.version&&!pending&&(role!=='renter'||state.phase!=='ownerReview'||(review.earlier&&state.version===1));
   // A previously signed run does not attest to the new wording.
@@ -114,31 +121,49 @@ const repeats=['run2','run3',...homeRuns];
 function sample(progress,run) {
   return progress.runs?.[run]??{...emptyPractice(),...(homeRuns.includes(run)?{home:run}:{})};
 }
-export function practiceView(progress,role) {
+export function practiceView(progress,role,now=Date.now()) {
   return Object.fromEntries(routes.map(route=>{
     const group=replay(route,progress,false,role);
     const views={group,example:replay(route,examples(progress,route),true,role)};
     if (!group.next) {
       for (const run of repeats) {
-        views[run]=replay(route,sample(progress,run),false,role);
+        const track=sample(progress,run);
+        const flow=replay(route,track,false,role);
+        const offer=privateTrialView(track,route,flow,role,now);
+        if (offer) {flow.management=offer;}
+        views[run]=flow;
       }
     }
     return [route,views];
   }));
 }
 
-export function advancePractice(progress,body,role,version) {
+export function advancePractice(progress,body,role,version,now=Date.now()) {
   if (!Object.hasOwn(body??{},'run')) {return advanceTrack(progress,body,role,version);}
   const {run,...command}=body;
   guard(repeats.includes(run)&&routes.includes(command.route),400);
   guard(['act','review'].includes(command.mode)||(command.mode==='fee'&&command.kind==='group')||
-    (homeRuns.includes(run)&&['home','replacement'].includes(command.mode)),400);
+    (homeRuns.includes(run)&&['home','replacement'].includes(command.mode))||
+    (trialHomes.includes(run)&&command.mode==='trial'),400);
   guard(!replay(command.route,progress,false,role).next,409);
   const track=sample(progress,run);
   if(homeRuns.includes(run)) {
     guard(command.action==='privateTest'&&track.home===run,400);
+    const flow=replay(command.route,track,false,role);
+    const {next}=flow;
+    // The SQL row is locked and saved against its current version. These two
+    // independent actions also carry the revision of the task the user saw.
+    if (trialHomes.includes(run)&&['trial','fee'].includes(command.mode)) {
+      guard(Number.isSafeInteger(command.version)&&command.version>0&&command.version<=version,409);
+      if (command.mode==='trial') {return decidePrivateTrial(track,command,flow,role,now);}
+      guard(!next,409);
+      const fee=flow.commissions?.group;
+      guard(fee);
+      commissionCommand(command,role,version,fee.revision);
+      track.fees=advanceFee(track,command.route,command,role,fee.amount);
+      return;
+    }
     guard(command.version===version,409);
-    const {next}=replay(command.route,track,false,role);
     if(command.mode==='replacement') {
       guard(!next,409);
       decideReplacement(track,command,role);
@@ -146,6 +171,11 @@ export function advancePractice(progress,body,role,version) {
     }
     guard(next||command.mode==='fee',409);
     if(next){validateHomeStep(command,next);}
+    if(trialHomes.includes(run)&&['giveKeys','confirmKeys'].includes(next?.action)){
+      advanceTrack(track,command,role,version);
+      recordPrivateKeys(track,command.route,flow,role,now);
+      return;
+    }
   }
   if(command.mode==='home') {
     const {action,route}=command;

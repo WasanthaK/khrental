@@ -214,22 +214,68 @@ export function Coordination({id,call,renterName,focused=false}) {
   </section>;
 }
 
+// Schedule from the SQL timestamp. Only a fresh desk response can extend
+// access, change the offer dates or remove an expired offer.
+function usePracticeClock(test,load) {
+  useEffect(()=>{
+    if (!test?.role) {return;}
+    const now=test.serverNow;
+    const expiry=Date.parse(test.expiresAt);
+    if (!Number.isFinite(now)||!Number.isFinite(expiry)) {return;}
+    let at=expiry;
+    for (const route of Object.values(test.routes)) {
+      for (const flow of Object.values(route)) {
+        const trial=flow.management?.trial;
+        if (trial?.status==='offered') {
+          const midnight=new Date(now+19800000).setUTCHours(24,0,0,0)-19800000;
+          at=Math.min(at,trial.until,midnight);
+        }
+      }
+    }
+    const timer=setTimeout(()=>load(),Math.max(0,at-now));
+    const resume=()=>{if (!document.hidden) {load();}};
+    const restore=event=>{if (event.persisted) {resume();}};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pageshow',restore);
+    return ()=>{
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('pageshow',restore);
+    };
+  },[test,load]);
+}
+
 export function BrokerDesk({call,onPracticeRole}) {
-  const [retryPractice,setRetryPractice]=useState(false);
+  const [si,setSi]=useState(()=>document.documentElement.lang.startsWith('si'));
+  const practice=useRef(false),request=useRef(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async (body,offset=0)=>{
-    setBusy(true);warn('');
-    try {setDesk(await call({path:offset?'/broker-desk?offset='+offset:'/broker-desk',...(body?{method:'POST',body}:{})}));}
-    catch (e) {
-      setRetryPractice(body?.action==='privateTest');
-      if (body?.action==='privateTest') {
+    if (request.current) {return;}
+    request.current=true;
+    setBusy(true);
+    try {
+      const next=await call({path:offset?'/broker-desk?offset='+offset:'/broker-desk',...(body?{method:'POST',body}:{})});
+      // An expired test can return the ordinary broker desk on the next GET.
+      // Never switch someone into live work while recovering a practice step.
+      if (practice.current&&!next.privateTest?.role) {
         setDesk(null);
-        warn(t('Your practice step could not be confirmed. Refresh to check the latest turn.|පුහුණු පියවර තහවුරු කළ නොහැක. නවතම වාරය නැවත බලන්න.'));
-      } else {setDesk(null);warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
+        warn('Private practice access has ended. You can no longer make changes here.|පෞද්ගලික පුහුණුවට ප්‍රවේශය අවසන්. මෙහි තවදුරටත් වෙනස්කම් කළ නොහැක.');
+        return;
+      }
+      if (next.privateTest?.role) {practice.current=true;}
+      setDesk(next);warn('');
+    } catch (e) {
+      setDesk(null);
+      if (practice.current) {
+        warn(e.status===409?
+          'The details changed. Refresh and check them before you choose again.|විස්තර වෙනස් වී ඇත. නැවත තෝරා ගැනීමට පෙර අලුත් විස්තර බලන්න.':
+          'We could not confirm your practice progress. Refresh to see the latest step.|පුහුණුවේ ප්‍රගතිය තහවුරු කළ නොහැක. නවතම පියවර නැවත බලන්න.');
+      } else {warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
     }
-    finally {setBusy(false);}
+    finally {request.current=false;setBusy(false);}
   },[call]);
   useEffect(()=>{if (enabled) {load();}},[load]);
+  usePracticeClock(desk?.privateTest,load);
   // The header follows the signed-in participant, never the person whose turn is next.
   const role=desk?.privateTest?.role;
   useEffect(()=>{
@@ -237,10 +283,11 @@ export function BrokerDesk({call,onPracticeRole}) {
     return ()=>onPracticeRole?.(undefined);
   },[onPracticeRole,role]);
   if (!enabled||(!desk&&!warning)) {return null;}
-  if (retryPractice&&!desk&&warning) {return <section className="lk-flow"><div className="lk-body">
-    <p role="alert">{warning}</p><button disabled={busy} onClick={()=>load()}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>
+  if (practice.current&&!desk&&warning) {return <section className="lk-flow" lang={si?'si':'en'} data-practice-recovery><div className="lk-body">
+    <p role="alert">{translate(warning,si)}</p>
+    <button type="button" disabled={busy} onClick={()=>load()}>{translate('Refresh progress|ප්‍රගතිය නැවත බලන්න',si)}</button>
   </div></section>;}
-  if (desk?.privateTest) {return <PrivateBrokerTest test={desk.privateTest} busy={busy} load={load}/>;}
+  if (desk?.privateTest) {return <PrivateBrokerTest test={desk.privateTest} busy={busy} load={load} si={si} setSi={setSi}/>;}
   const correction=desk?.profile?.status==='rejected';
   return <>
     {desk?.canReview&&<BrokerReview call={call}/>}

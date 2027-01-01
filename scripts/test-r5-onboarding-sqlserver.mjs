@@ -505,7 +505,9 @@ try {
   console.log('R5_MANAGEMENT_WRITES_SQL=PASS database_expiry tenancy_mutation_matrix no_partial_writes billing_day_audit_rollback retained_reads scoped_complimentary');
   console.log('R5_EXIT_SQL=PASS notice_ack isolation inspection settlement refund_reference closure_race stock_release history renter_readback');
   const {verifyLeaseApp}=await import('./test-lease-app-sql.mjs');
-  await verifyLeaseApp({app,pool,q,one,a,b,free:await fixture('r5-free',true),origin,onboardingAt,denyExpired});
+  const trials=await verifyLeaseApp({app,pool,q,one,a,b,free:await fixture('r5-free',true),origin,onboardingAt,denyExpired});
+  assert.deepEqual(trials,['paper-deferred','paper-paid','simple-deferred','simple-paid']);
+  console.log('LK_TRIAL_MATRIX=PASS four_ordinary_activations stored_dates invoices_unlocked');
   console.log('R5_ONBOARDING_SQL=PASS empty_denial repair concurrency deposits replay conflict rollback isolation activation readback retained_inspection renter_access');
 } finally {
   await new Promise(r=>server?server.close(r):r());await closeMssqlPool?.();await pool?.close();if(started){docker(['rm','-f',name]);}

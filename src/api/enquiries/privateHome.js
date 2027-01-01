@@ -1,10 +1,11 @@
 // A sealed example for the existing private roster. No database adapter, live
 // listing, stored contact, dispatch, signer, invoice or payment provider.
+import {trialHomes} from './privateTrial.js';
 import {change,exact,guard,project} from './coordination.js';
 import {checkFirstRentCredit,firstRentPeriod} from '../platform/firstRentCredit.js';
 import {calculateOutstandingBalance,calculateVerifiedPaymentTotal} from '../platform/billingLifecycle.js';
 
-export const homeRuns=['home1','home2'];
+export const homeRuns=['home1','home2',...trialHomes];
 const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
 
 export function validateHomeStep(command,next) {

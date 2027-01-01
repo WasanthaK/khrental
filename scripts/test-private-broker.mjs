@@ -127,7 +127,9 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   const unrelated=async()=>{
     const rows={};
     for(const table of ['lk_broker_placements','public_listing_preferences','property_enquiries',
-      'lk_broker_reviews','agreements','invoices','payments','payment_receipts']){
+      'lk_broker_reviews','agreements','invoices','payments','payment_receipts',
+      'lk_home_handovers','lk_move_in_slips','lk_fee_slips','lk_fee_corrections','lk_broker_adverts',
+      'tenancy_lifecycle_events','management_billing_accounts','management_billing_commands']){
       rows[table]=(await q('SELECT * FROM dbo.'+table)).map(row=>JSON.stringify(row)).sort();
     }
     return JSON.stringify(rows);
@@ -136,10 +138,11 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
   const forms={invite:'appoint',acceptWork:'acceptHome',approveAdvert:'publishHome',enquire:'consent'};
   for (const route of ['simple','notary']) {
     let prior;
-    for (const run of ['run2','run3','home1','home2']) {
+    for (const run of ['run2','run3','home1','home2','home3','home4']) {
       const home=run.startsWith('home');
-      const required=run==='run3'||run==='home1';
+      const required=run==='run3'||run==='home1'||run==='home3';
       if(run==='home1'){prior=(await desk('maya')).privateTest.routes[route];}
+      if(run==='home3'){prior=(await desk('maya')).privateTest.routes[route];}
       for(let i=0;view.routes[route][run].next&&i<40;i++) {
         const {actor,action}=view.routes[route][run].next;
         const who=people[actor];
@@ -163,7 +166,62 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
       assert.deepEqual(result.confirmed,['renter','owner']);
       assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
       assert.equal(result.copyAccepted,route==='notary');
-      if(home){
+      if(run==='home3'||run==='home4'){
+        const {trial,revision}=result.management;
+        assert.equal(trial.status,'offered');
+        const choose={...act(route,view.version,'trial'),run,revision,decision:'startTrial',data:{endDate:trial.endDate}};
+        const check=async who=>(await desk(who)).privateTest.routes[route][run];
+        for(const who of ['saman','ravi']){
+          assert.equal((await check(who)).management,undefined);
+          await desk(who,choose,404);
+        }
+        await desk('other',choose,404);
+        await desk('maya',{...choose,now:0},400);
+        await desk('maya',{...choose,decision:'sendSlip'},400);
+        await desk('maya',{...choose,data:{endDate:'2000-01-01'}},409);
+        await desk('maya',{...choose,run:'home1'},400);
+        await desk('maya',{...choose,revision:'outdated'},409);
+        const renterBefore=await check('ravi');
+        const transfer={...act(route,view.version,'fee'),run,kind:'group',task:'transfer',stars:null,
+          revision:result.commissions.group.revision};
+        const sent=(await desk('maya',transfer)).privateTest;
+        const broker=(await check('saman')).commissions.group;
+        const credit={...transfer,version:sent.version,task:'credit',revision:broker.revision};
+        choose.version=sent.version;
+        await desk('saman',{...credit,revision:'stale'},409);
+        await desk('saman',{...credit,revision:sent.routes[route][run].commissions.group.revision},409);
+        await desk('ravi',credit,404);
+        const {moment}=await one('SELECT SYSUTCDATETIME() AS moment');
+        if (run==='home3') {
+          await screens('trial-'+route);
+          assert.deepEqual((await check('saman')).commissions.group,broker);
+          await desk('saman',credit);
+        } else {
+          await desk('saman',credit);
+          assert.deepEqual((await check('maya')).management,result.management);
+          await desk('maya',choose);
+        }
+        view=(await desk('maya')).privateTest;
+        await desk('saman',credit,409);
+        await desk('saman',{...credit,version:view.version},409);
+        await desk('maya',transfer,409);
+        await desk('maya',choose,409);
+        await desk('maya',{...choose,version:view.version},409);
+        const active=await check('maya');
+        assert.equal(active.management.trial.status,'active');
+        assert.ok(active.management.trial.start>=moment.getTime());
+        assert.equal(active.management.trial.end-active.management.trial.start,45*86400000);
+        assert.deepEqual(active.account,result.account);
+        assert.deepEqual(active.commissions.group.history.map(event=>event.task),['transfer','credit']);
+        assert.ok(active.commissions.group.receipt);
+        assert.equal((await check('saman')).commissions.group.receipt,active.commissions.group.receipt);
+        assert.deepEqual(await check('ravi'),renterBefore);
+        console.log('PRIVATE_CONCURRENT_TASKS_SQL=PASS',route,run==='home3'?'trial_first':'credit_first','one_credit one_trial');
+        for (const who of ['saman','ravi']) {assert.equal((await check(who)).management,undefined);}
+        const homes=(await desk('maya')).privateTest.routes[route];
+        for(const old of ['home1','home2']) {assert.deepEqual(homes[old],prior[old]);}
+        console.log('PRIVATE_TRIAL_SQL=PASS',route,run,'persisted owner_only duplicate_denied');
+      } else if(home){
         const {account}=result;
         assert.equal(account.outstanding,required?0:48000);
         assert.equal(account.credited,required?48000:0);
@@ -353,4 +411,43 @@ export async function commissionScreens(open,wait,click,errors) {
   await wait(owner,'Fee settled');
   assert.deepEqual(errors,[]);
   console.log('PRIVATE_FEE_BROWSER=PASS mobile desktop role_isolation example_group_route_switches both_fee_paths');
+}
+
+// Use the authenticated owner screen and the same HTTP service as the readback.
+export async function trialScreens(route,open,errors) {
+  const si=route==='notary';
+  const owner=await open('maya',si?360:1180);
+  const root='[data-private-practice]';
+  const select=async(selector,value)=>{
+    const field=root+' '+selector;
+    await owner.waitForSelector(field+':enabled');
+    await owner.select(field,value);
+    await owner.waitForFunction((el,choice)=>document.querySelector(el)?.value===choice,{},field,value);
+  };
+  if (si) {
+    await select('select:not([data-practice-run])',route);
+    await owner.waitForFunction(()=>location.hash.includes('group-notary'));
+    await owner.click(root+' .lk-language');
+    await owner.waitForSelector(root+'[lang=si]');
+  }
+  await select('select[data-practice-run]','home3');
+  const choice=root+' [data-private-trial=offered]';
+  const start=choice+' [data-trial-start]:enabled';
+  await owner.waitForSelector(start,{visible:true});
+  const label=await owner.$eval(choice,node=>node.innerText);
+  assert.ok(label.includes(si?'මායා':'Maya')&&label.includes('45'));
+  assert.equal(await owner.$(choice+' a'),null);
+  assert.ok(await owner.evaluate(()=>{
+    const color=selector=>getComputedStyle(document.querySelector(selector)).color;
+    const trial=color('[data-private-trial] .lk-role');
+    return trial===color('[data-private-practice] .lk-identity')&&trial!==color('[data-fee-stage] .lk-role');
+  }));
+  await owner.focus(start);
+  await owner.keyboard.press('Enter');
+  await owner.waitForSelector(root+' [data-private-trial=active]');
+  await owner.waitForFunction(()=>document.activeElement.matches('[data-private-trial=active] [data-trial-result]'));
+  assert.equal(await owner.$('[data-trial-start],[data-make-draft]'),null);
+  assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.deepEqual(errors,[]);
+  console.log('PRIVATE_TRIAL_HTTP_BROWSER=PASS',route,si?'si':'en','owner_keyboard');
 }

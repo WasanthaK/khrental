@@ -68,7 +68,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const {BILLING_ACCOUNT:account,BILLING_PRICE:price}=await import('../src/api/managementBilling/contract.js');
   const pending=()=>q(`INSERT management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
     VALUES(@tenantId,@account,@price,'LK','[]')`,{tenantId,account,price});
-  for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true]]) {
+  const activated=new Set();
+  for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true],[6,true,true]]) {
     const direct=index===4,replaced=index===5,lead=replaced?'relief':'broker';
     const name='Ordinary house '+index;
     await api('free','platform/query',{table:'properties',action:'insert',payload:{name,address:'Example street',
@@ -228,8 +229,17 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.deepEqual((await Promise.all([post(),post()])).sort(),[200,409]);
     }
     let initial=await read('visitor');
-    assert.equal(initial.step,'done');
-    assert.doesNotMatch(JSON.stringify(initial),/fee|trial|broker|score|reference|receipt/i);
+    // A valid hex revision can contain the letters "fee". Check its format
+    // separately and reject any extra field or unexpected visible value.
+    const {revision:renterRevision,handed,title,...visible}=initial;
+    assert.match(renterRevision,/^[0-9a-f]{64}$/);
+    assert.ok(Number.isSafeInteger(handed)&&handed>0);
+    assert.equal(typeof title,'string');
+    assert.doesNotMatch(title,/fee|trial|broker|score|reference|receipt/i);
+    assert.deepEqual(visible,{
+      role:'renter',phase:'keys',step:'done',actions:[],turn:null,
+      firstRentBeforeKeys:required,deposit:100000,rent:48000,paper,...(paper?{pages:4}:{})
+    });
     if (replaced) {
       const owner=await read('free'),replacement=await read(lead);
       assert.equal(owner.fee,undefined);
@@ -286,6 +296,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     if (index!==3) {
       const {trial}=await read('free');
       assert.equal(trial.status,'active');assert.equal(trial.end-trial.start,45*day);
+      await checkHomeTrial(q,tenantId,agreement);
+      const {trial_at:storedStart}=await one('SELECT trial_at FROM dbo.lk_home_handovers WHERE agreement_id=@agreement',{agreement});
+      assert.equal(storedStart.getTime(),trial.start);
+      activated.add((paper?'paper':'simple')+'-'+(required?'paid':'deferred'));
       await bill(1);await bill(1);await bill(2);
       const {statement}=await read('free');
       assert.equal(statement.length,2);
@@ -322,7 +336,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     if(index===1) {
       const appointment=pick(await kit('free'));
       await kit('free',{action:'stopHome',id:assigned,revision:appointment.revision});
-      assert.ok((await api('broker','/broker-desk')).items.some(item=>item.id===id));
+      assert.ok((await api('broker','/broker-desk')).items.some(entry=>entry.id===id));
       await act('broker','reportUnpaid');
       assert.ok((await read('free')).fee.unpaid);
       assert.equal((await read('free')).fee.receipt,undefined);
@@ -395,6 +409,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     }
     console.log('LK_ORDINARY_HOME=PASS',paper?'manual':'provider_boundary',required?'required':'deferred',index===3?'declined':'trial');
   }
+  return [...activated].sort();
 }
 
 export async function ordinaryScreens(open,errors) {

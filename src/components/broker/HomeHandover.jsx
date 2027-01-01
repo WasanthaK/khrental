@@ -1,3 +1,4 @@
+import {TrialOffer} from './TrialOffer.jsx';
 import {useRef,useState} from 'react';
 import {translate} from './lettingText.js';
 import {rupees,sriTime,roles} from './coordinationText.js';
@@ -88,14 +89,7 @@ function Trial({v,send,refresh}) {
   };
   if (!trial) {return null;}
   return <section className="mt-5 border-t pt-4" data-trial={trial.status}>
-    {trial.status==='offered'?<>
-      <h3>{t('Try rent management free for 45 days|දින 45ක් නොමිලේ කුලී කළමනාකරණය අත්හදා බලන්න')}</h3>
-      <p>{t('Prepare invoices and track rent for this home. No card or automatic charge.|මෙම නිවසට ඉන්වොයිසි සකසා කුලී ගෙවීම් බලන්න. කාඩ්පතක් හෝ ස්වයංක්‍රීය අය කිරීමක් නැහැ.')}</p>
-      <p>{t('Accept before|පිළිගත හැකි අවසන් වේලාව')} <strong>{date(trial.until)}</strong> · {t('Sri Lanka time|ශ්‍රී ලංකා වේලාව')}</p>
-      <p>{t('If you start now, your 45 days end on|දැන් ඇරඹුවොත් දින 45 අවසන් වන දිනය')} <strong className="whitespace-nowrap">{si()?trial.endDate:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Colombo'}).format(new Date(trial.endDate))}</strong></p>
-      <button data-trial-start className="lk-primary" onClick={()=>send('startTrial',{endDate:trial.endDate})}>{t('Start my free trial|නොමිලේ අරඹන්න')}</button>
-      <button data-trial-decline className="my-2" onClick={()=>send('declineTrial',{})}>{t('Decline trial|අත්හදා බැලීම ප්‍රතික්ෂේප කරන්න')}</button>
-    </>:trial.status==='active'?<>
+    {trial.status==='offered'?<TrialOffer trial={trial} send={send} si={si()}/>:trial.status==='active'?<>
       <div className="lk-role">{t('Trial active until|නොමිලේ භාවිතය අවසන් වන්නේ')} {date(trial.end)}</div>
       <p>{t('Sri Lanka time. No automatic charge.|ශ්‍රී ලංකා වේලාව. ඉබේ අය කිරීමක් නැහැ.')}</p>
       <h3>{t('Rent for this home|මෙම නිවසේ කුලිය')}</h3>

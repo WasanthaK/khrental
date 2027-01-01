@@ -71,14 +71,18 @@ export async function privateDesk(q,actorId,profile,body) {
   }
   const role=roles.find(r=>sameId(group[r+'Id'],actorId));
   guard(role);
+  // Sample time after acquiring the group lock, never from a request field.
+  const [clock]=await q('SELECT SYSUTCDATETIME() AS moment');
+  const now=clock.moment.getTime();
+  guard(Number.isSafeInteger(now)&&now<test.expires_at.getTime(),409);
   const progress=JSON.parse(test.progress);
   if (body) {
-    advancePractice(progress,body,role,test.version);
+    advancePractice(progress,body,role,test.version,now);
     const [saved]=await q(`UPDATE dbo.lk_private_broker_tests SET progress=@progress,version=version+1
       OUTPUT inserted.version WHERE broker_id=@id AND version=@version AND stopped_at IS NULL AND expires_at>SYSUTCDATETIME()`,
     {id:group.brokerId,version:test.version,progress:JSON.stringify(progress)});
     guard(saved,409);
     test.version=saved.version;
   }
-  return {role,version:test.version,expiresAt:test.expires_at,routes:practiceView(progress,role)};
+  return {role,version:test.version,serverNow:now,expiresAt:test.expires_at,routes:practiceView(progress,role,now)};
 }
