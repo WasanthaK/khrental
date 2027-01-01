@@ -28,7 +28,8 @@ const bundle=await build({configFile:false,publicDir:false,envFile:false,logLeve
 const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const issues=[];
 // Keep the simulated group and its decisions on one clock on every run.
-const now=Date.UTC(2027,0,1,4);
+// Colombo has crossed into March while UTC is still on leap day.
+const now=Date.UTC(2028,1,29,18,35);
 const expiresAt=new Date(now+2*86400000).toISOString();
 async function verify(route,required,lang,trial=false) {
  const si=lang==='si'
@@ -68,6 +69,18 @@ async function verify(route,required,lang,trial=false) {
      if(f.type==='chunk'){await page.addScriptTag({content:f.code});}
    }
  }
+ // Independently format the known Colombo wall time. Preserve the browser's
+ // month names, separators and day period, including the numeric fallback.
+ const expected=await page.evaluate(si=>{
+   if(si&&!Intl.DateTimeFormat.supportedLocalesOf('si-LK').length){
+     return {date:'2028-03-01',midnight:'2028-03-01 00:05',noon:'2028-03-01 12:05'};
+   }
+   const locale=si?'si-LK':'en-GB';
+   const opts={timeZone:'UTC',dateStyle:'medium'};
+   const format=new Intl.DateTimeFormat(locale,{...opts,timeStyle:'short'});
+   const stamp=hour=>format.format(Date.UTC(2028,2,1,hour,5)).replace(/\s+/gu,' ');
+   return {date:new Intl.DateTimeFormat(locale,opts).format(Date.UTC(2028,2,1)),midnight:stamp(0),noon:stamp(12)};
+ },si);
  const label=route+' '+lang+' '+(required?'require':'defer')
  const root='[data-private-practice] '
  const checkbox='input[name="firstRentBeforeKeys"]'
@@ -107,9 +120,14 @@ async function verify(route,required,lang,trial=false) {
      for(const who of ['owner','renter']){
        assert.equal(await byRole[who].$(root+'[data-rent-rule]'),null);
        const account=await byRole[who].$eval('[data-private-account]',el=>el.innerText);
-       assert.ok(account.includes('48,000')&&account.includes('2027-02'),account);
+       assert.ok(account.includes('48,000')&&account.includes('2028-04'),account);
        assert.equal(await byRole[who].$eval('[data-private-credit] strong',el=>el.innerText.replace(/[^0-9]/g,'')),required?'48000':'0');
        assert.equal(account.includes('TEST-'+run.toUpperCase()+'-'+route.toUpperCase()),required);
+       assert.equal(account.includes(expected.date),required,account);
+       const summary=await byRole[who].$eval('[data-rent-summary]',el=>el.innerText);
+       assert.ok(summary.includes(names.renter),summary);
+       assert.ok(summary.includes(si?(required?'2028 අප්‍රේල් මාසයේ':'2028 අප්‍රේල් 1 වැනිදා'):
+         (required?'April 2028 rent in full':'by 1 April 2028')),summary);
      }
      assert.deepEqual(flow.receipts,required?['checkDeposit','checkRent']:['checkDeposit'])
      assert.equal(flow.copyAccepted,route==='notary')
@@ -197,6 +215,17 @@ async function verify(route,required,lang,trial=false) {
          assert.equal(await page.$(panel+'button'),null);
        }
      }
+     if(trial){
+       const mismatch=structuredClone(p);
+       mismatch.runs[run].reviews[route].renter='unknown';
+       page=byRole.owner;
+       await page.evaluate(v=>window.showTest(v),{role:'owner',version:++tick,expiresAt,serverNow:now,
+         routes:practiceView(mismatch,'owner',now)});
+       await page.waitForSelector('[data-approval-mismatch]');
+       assert.match(await text('[data-approval-mismatch]'),si?/සංවිධානය/:/test organiser/);
+       assert.equal(await page.$('[data-private-account],[data-private-trial],[data-fee-stage],.lk-contract,[data-handover-receipts]'),null);
+       assert.ok(await page.$(root+'ol'));
+     }
      console.log('WAITING ROLES, DRAFT VISIBILITY, RECEIPTS, FEES, RATINGS PASS',label,steps.length,'actions',flow.receipts.join('+'),'summary',status.includes('48,000')===required?'OK':'MISMATCH')
      return
    }
@@ -267,9 +296,20 @@ async function verify(route,required,lang,trial=false) {
      assert.equal(role,action==='shareDraft'?'owner':'renter')
      const clauses=await text('.lk-contract')
      assert.ok(clauses.includes('100,000')&&clauses.includes('48,000'))
+     assert.ok(clauses.includes(si?'2028 අප්‍රේල් 1 සිට 2029 මාර්තු 31':'1 April 2028 to 31 March 2029'))
      assert.ok(clauses.includes(si?(required?'වෙන වෙනම':'තැන්පතුව ලැබුණු'):(required?'separately confirms':'she confirms the deposit')),clauses.slice(-225))
      assert.equal(await page.$eval(root+'button.lk-primary',e=>e.disabled),true)
      await page.click(root+'input[type="checkbox"]')
+   }
+   if(action==='scheduleSigning'||action==='sign'){
+     const plan=await text('[data-signing-plan]');
+     if(action==='scheduleSigning'){
+       assert.match(plan,si?/සමන් තහවුරු කළ විට ඇරඹේ/:/Starts when Saman confirms/);
+     } else {
+       const shown=plan.split(' · ')[1].replace(/\s+/gu,' ');
+       assert.equal(shown,expected.midnight,plan);
+       assert.notEqual(shown,expected.noon,plan);
+     }
    }
    if(action==='provideSlips'){
      const label=await text('button.lk-primary')

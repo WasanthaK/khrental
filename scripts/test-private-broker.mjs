@@ -143,6 +143,14 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
       const required=run==='run3'||run==='home1'||run==='home3';
       if(run==='home1'){prior=(await desk('maya')).privateTest.routes[route];}
       if(run==='home3'){prior=(await desk('maya')).privateTest.routes[route];}
+      // Recreate the old writer's approval in the disposable database. It
+      // used the February 2027 term and left the later timestamp in place.
+      const mixed=run==='home1'||run==='home2';
+      const prepared=at=>q(`UPDATE dbo.lk_private_broker_tests
+        SET progress=JSON_MODIFY(progress,@path,CAST(@instant AS bigint))
+        WHERE broker_id=@id`,{path:'$.runs.'+run+'.dates.'+route+'.prepareDraft',
+        instant:String(at),id:users.saman.id});
+      let arranged,paid,approved;
       for(let i=0;view.routes[route][run].next&&i<40;i++) {
         const {actor,action}=view.routes[route][run].next;
         const who=people[actor];
@@ -154,18 +162,32 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
           await desk(who==='maya'?'saman':'maya',command,404);
         }
         if(action==='issue') {command.firstRentBeforeKeys=required;}
+        if(mixed&&action==='shareDraft'){await prepared(Date.UTC(2027,0,1));}
         if(action==='shareDraft'||action==='approveDraft') {
           const {draft}=(await desk(who)).privateTest.routes[route][run];
+          if(action==='shareDraft'){approved=draft.id;}
+          else{assert.equal(draft.id,approved);}
           Object.assign(command,{mode:'review',choice:'approve',read:true,draftId:draft.id});
         }
         view=(await desk(who,command)).privateTest;
+        if(mixed&&action==='shareDraft'){await prepared(Date.UTC(2028,1,29));}
         if(home&&action==='acceptOffer'){assert.equal(view.routes[route][run].advertOpen,false);}
+        if(action==='scheduleSigning'){
+          arranged=view.serverNow;
+          assert.equal(view.routes[route][run].signingAt,arranged);
+        }
+        if(action==='checkRent'){paid=view.serverNow;}
       }
       const result=view.routes[route][run];
       assert.equal(result.next,null);
       assert.deepEqual(result.confirmed,['renter','owner']);
       assert.deepEqual(result.receipts,required?['checkDeposit','checkRent']:['checkDeposit']);
       assert.equal(result.copyAccepted,route==='notary');
+      assert.equal(result.history.find(e=>e.action==='scheduleSigning').signingAt,arranged);
+      if(home&&required){
+        assert.ok(paid>=arranged);
+        assert.equal(result.account.receipts[0].issued_at,new Date(paid+19800000).toISOString().slice(0,10));
+      }
       if(run==='home3'||run==='home4'){
         const {trial,revision}=result.management;
         assert.equal(trial.status,'offered');
@@ -223,6 +245,11 @@ export async function privateChecks({origin,users,person,q,one,screens}) {
         console.log('PRIVATE_TRIAL_SQL=PASS',route,run,'persisted owner_only duplicate_denied');
       } else if(home){
         const {account}=result;
+        assert.equal(result.draft.id,approved);
+        assert.equal(account.period,'2027-02');
+        assert.equal(account.dueDay,1);
+        assert.equal(account.month.en,'February 2027');
+        console.log('PRIVATE_TERM_SQL=PASS',route,run,'previous_approval renter_resume signed_period');
         assert.equal(account.outstanding,required?0:48000);
         assert.equal(account.credited,required?48000:0);
         assert.equal(account.receipts.length,Number(required));

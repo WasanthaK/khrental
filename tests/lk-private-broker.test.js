@@ -62,10 +62,10 @@ for (const route of ['simple','notary']) {
         assert.equal(group.closingFee,final&&who==='owner'?50000:undefined);
         assert.equal(group.commissions,undefined);
         if (view.next.action==='scheduleSigning') {
+          assert.equal(group.signingAt,undefined);
+        } else if (view.next.action==='sign') {
           assert.ok(Number.isSafeInteger(group.signingAt));
           signingAt??=group.signingAt;
-          assert.equal(group.signingAt,signingAt);
-        } else if (view.next.action==='sign') {
           assert.equal(group.signingAt,signingAt);
           assert.equal(group.history.find(e=>e.action==='scheduleSigning').signingAt,signingAt);
         } else {assert.equal(group.signingAt,undefined);}

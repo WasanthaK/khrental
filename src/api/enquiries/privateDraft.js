@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {guard} from './coordination.js';
+import {practiceTerm} from './privateDates.js';
 
 // Only the fictional case uses these proposals. Never accept names, free text,
 // payment details or a replacement price from a practice client.
@@ -30,8 +31,23 @@ export function draftTerms(changes) {
 
 // The two languages form a single version. Keep every clause on screen, using the
 // accepted offer and the same nine sections as the lease rehearsal.
-export function privateDraft(state,changes) {
-  const {due,notice,repairs,options}=draftTerms(changes);
+export function resolvePrivateDraft(state,review,preparedAt,terms) {
+  // The previous build retained the timestamp but used the fixed example
+  // dates. Only an exact match to every stored approval can select a draft.
+  const {owner,renter,legacyTerm}=review;
+  if (renter!=null&&owner==null) {return null;}
+  const candidates=legacyTerm||preparedAt==null?[null]:[preparedAt,null];
+  for (const at of candidates) {
+    const term=practiceTerm(at);
+    const draft=privateDraft(state,review.changes,term,terms);
+    if ((owner==null||draft.id===owner)&&(renter==null||draft.id===renter)) {
+      return {draft,term,legacyTerm:at==null&&preparedAt!=null};
+    }
+  }
+  return null;
+}
+
+function privateDraft(state,changes,term,{due,notice,repairs,options}) {
   guard(state.version===changes.length+1&&repairs===state.limit&&state.accepted?.rent===state.rent&&
     state.accepted.deposit===state.deposit,409);
   const rent=digits(state.rent),deposit=digits(state.deposit),limit=digits(state.limit);
@@ -40,7 +56,7 @@ export function privateDraft(state,changes) {
     ['People and home|පාර්ශ්ව සහ නිවස',
       'Maya of Kandy (owner) lets the two-bedroom sample home on Lake Road, Colombo, to Ravi of Colombo (renter).|මහනුවර පදිංචි හිමිකාරිය වන මායා, කොළඹ ලේක් පාරේ පිහිටි නිදන කාමර දෙකක් සහිත ආදර්ශ නිවස කොළඹ පදිංචි රවිට කුලියට දෙයි.'],
     ['Term and possession|කුලී කාලය සහ භාරදීම',
-      'The term runs from 1 February 2027 to 31 January 2028. Maya and Ravi record the condition of the home, its contents and the keys at handover.|කුලී කාලය 2027 පෙබරවාරි 1 සිට 2028 ජනවාරි 31 දක්වා වේ. භාරදීමේදී මායා සහ රවි නිවසේ හා එහි භාණ්ඩවල තත්ත්වය සහ යතුරු පිළිබඳ විස්තර සටහන් කරති.'],
+      'The term runs from '+term.en+'. Maya and Ravi record the condition of the home, its contents and the keys at handover.|කුලී කාලය '+term.si+' දක්වා වේ. භාරදීමේදී මායා සහ රවි නිවසේ හා එහි භාණ්ඩවල තත්ත්වය සහ යතුරු පිළිබඳ විස්තර සටහන් කරති.'],
     ['Rent and payment|කුලිය සහ ගෙවීම',
       state.firstRentBeforeKeys===false?
         `Ravi pays Rs. ${rent} each month by the ${day}, including the first month. He can receive the keys before paying the first month’s rent.|රවි පළමු මාසය ඇතුළුව සෑම මසකම ${due} වැනිදා වන විට රු. ${rent}ක කුලිය ගෙවයි. පළමු මාසයේ කුලිය ගෙවීමට පෙර යතුරු ලබා ගත හැකියි.`:

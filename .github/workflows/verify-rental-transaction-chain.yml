@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/verify-rental-transaction-chain.yml'
       - 'src/api/enquiries/**'
+      - 'src/components/broker/**'
+      - 'src/components/invoices/InvoiceAmounts.jsx'
+      - 'scripts/test-private-*.mjs'
+      - 'tests/lk-private*.test.js'
       - 'src/components/properties/PropertyViewing.jsx'
       - 'src/components/properties/PropertyApplication.jsx'
       - 'src/components/properties/PropertyOffer.jsx'
@@ -44,6 +48,8 @@ jobs:
         run: node scripts/test-property-enquiries-sqlserver.mjs
       - name: Activation, renter linkage and settled exit restore property availability
         run: node scripts/test-r5-onboarding-sqlserver.mjs
+      - name: Private rental journeys in English and Sinhala (16 scenarios)
+        run: node scripts/test-private-home-browser.mjs
       - name: Real enquiry, owner inbox, viewing and application components
         env:
           ENQUIRY_PROOF_DIR: transaction-browser-proof

@@ -1,5 +1,6 @@
 // A sealed example for the existing private roster. No database adapter, live
 // listing, stored contact, dispatch, signer, invoice or payment provider.
+import {practiceDate} from './privateDates.js';
 import {trialHomes} from './privateTrial.js';
 import {change,exact,guard,project} from './coordination.js';
 import {checkFirstRentCredit,firstRentPeriod} from '../platform/firstRentCredit.js';
@@ -50,29 +51,31 @@ export function decideReplacement(track,command,role) {
   track.replacement[route]=step;
 }
 
-export function privateAccount(track,route,state,role) {
+export function privateAccount(track,route,state,role,{start,month},dueDay) {
   if(!['owner','renter'].includes(role)){return {};}
   const decision=track.replacement?.[route];
   const candidate=project(facts,replacement(decision),role,at);
   const ref='TEST-'+track.home.toUpperCase()+'-'+route.toUpperCase();
-  // The signed example starts on February 1. Rebuild the account from the
-  // owner's confirmed rent exactly once. The deposit is never a rent credit.
+  // Bill the month in the approved draft even if handover crosses a month boundary.
+  const dates=track.dates?.[route];
   const rent=state.rent;
-  const period='2027-02';
-  const dueBeforeKeys=firstRentPeriod({startdate:'2027-02-01',terms:{firstRentBeforeKeys:state.firstRentBeforeKeys}},period);
+  const period=start.slice(0,7);
+  const dueBeforeKeys=firstRentPeriod({startdate:start,terms:{firstRentBeforeKeys:state.firstRentBeforeKeys}},period);
   guard(state.receipts.filter(v=>v==='checkDeposit').length===1&&state.proof.includes('DP-300'),409);
   const payments=[];
   const receipts=[];
   if(state.receipts.includes('checkRent')) {
     guard(dueBeforeKeys&&state.receipts.filter(v=>v==='checkRent').length===1&&
       state.proof.length===2&&state.proof.includes('TX-301'),409);
-    const event={id:ref,actor_user_id:'owner',createdat:'2027-01-04',metadata:{amount:rent}};
+    const createdat=dates?.checkRent==null?'2027-01-04':practiceDate(dates.checkRent);
+    const event={id:ref,actor_user_id:'owner',createdat,metadata:{amount:rent}};
     const amount=checkFirstRentCredit([event],state.accepted.rent,rent,rent);
     payments.push({status:'verified',amount});
     receipts.push({id:ref,receipt_number:ref,amount,issued_at:event.createdat});
   } else {guard(!dueBeforeKeys&&state.proof.length===1,409);}
   return {
-    account:{total:rent,period,receipts,credited:calculateVerifiedPaymentTotal(payments),
+    account:{total:rent,period,month,dueDay,receipts,legacyDate:receipts.length>0&&dates?.checkRent==null,
+      credited:calculateVerifiedPaymentTotal(payments),
       outstanding:calculateOutstandingBalance(rent,payments)},
     replacement:{decision:decision||null,choices:role==='renter'?candidate.actions:[]}
   };

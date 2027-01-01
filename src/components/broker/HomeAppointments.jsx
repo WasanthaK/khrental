@@ -60,7 +60,8 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
           <h3>{owner?row.name:row.title}{row.area?' · '+row.area:''}</h3>
           {owner&&<strong>{row.broker}</strong>}
           <p>{t('Monthly rent|මාසික කුලිය')} {money(row.rent)} · {t('Broker fee|තැරැව් ගාස්තුව')} {money(row.fee)}</p>
-          <p>{t('Until|අවසන් දිනය')} {sriTime(Date.parse(row.expires),si)}</p>
+          {practice&&!row.expires?<p>{t('30 days from appointment|පත් කළ දින සිට දින 30ක්')}</p>:
+            <p>{t('Until|අවසන් දිනය')} {sriTime(Date.parse(row.expires),si)}</p>}
           {row.status==='invited'&&(owner?<p>{row.broker} {t('must accept next. You have not yet approved advertising.|ඇරයුම පිළිගත යුතුයි. දැන්වීම පළ කිරීමට ඔබ තවම අනුමැතිය දී නැහැ.')}</p>:<>
             <p>{t('You handle new enquiries through signing. The owner approves publication, chooses the renter and pays your fee at key handover.|ගිවිසුම අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න. හිමිකරු දැන්වීම අනුමත කර කුලී නිවැසියා තෝරා යතුරු භාර දෙන විට ගාස්තුව ගෙවයි.')}</p>
             <form className="ad-actions" data-prepare-home onSubmit={event=>{
