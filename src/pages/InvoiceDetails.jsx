@@ -434,7 +434,7 @@ const InvoiceDetails = () => {
             {!isDraft && canManagePayments && outstandingBalance > 0 && !pendingPayment && (
               <button type="button" onClick={() => setShowManualPayment(true)} className="w-full px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">Record manual payment</button>
             )}
-            {!isDraft && canManageInvoices && outstandingBalance > 0 && (
+            {!isDraft && canManageInvoices && outstandingBalance > 0 && !pendingPayment && (
               <button type="button" disabled={working} onClick={handleRecordReminder} className="w-full px-3 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 disabled:bg-gray-300">{working ? 'Sending…' : 'Send payment reminder'}</button>
             )}
             {account?.issuedDocument?.available && !isDraft && (

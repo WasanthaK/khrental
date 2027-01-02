@@ -124,7 +124,7 @@ const escapeHtml = (value) => String(value ?? '')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;');
 
-export const createBillingAdjustmentsRouter = () => {
+export const createBillingAdjustmentsRouter = ({sendReminder=sendBillingReminderEmail}={}) => {
   const router = express.Router();
 
   router.use(createTenantContextMiddleware({
@@ -420,61 +420,68 @@ export const createBillingAdjustmentsRouter = () => {
     try {
       requireInvoiceManage(req);
       const pool = await getMssqlPool();
-      const invoice = await runSingle(
-        pool,
-        `SELECT TOP 1 i.id, i.propertyid, i.renteeid, i.billingperiod, i.totalamount,
-                i.duedate, i.status, i.reminderdate,
-                p.name AS property_name,
-                au.name AS rentee_name,
-                au.email AS rentee_email,
-                COALESCE((
-                  SELECT SUM(CASE WHEN pay.status = 'verified' THEN pay.amount ELSE 0 END)
-                  FROM payments pay
-                  WHERE pay.tenant_id = i.tenant_id AND pay.invoiceid = i.id
-                ), 0) AS verified_amount,
-                COALESCE((
-                  SELECT SUM(CASE WHEN pay.status = 'pending' THEN 1 ELSE 0 END)
-                  FROM payments pay
-                  WHERE pay.tenant_id = i.tenant_id AND pay.invoiceid = i.id
-                ), 0) AS pending_payment_count
-         FROM invoices i
-         LEFT JOIN properties p
-           ON p.id = i.propertyid
-          AND p.tenant_id = i.tenant_id
-         LEFT JOIN app_users au
-           ON au.id = i.renteeid
-          AND au.tenant_id = i.tenant_id
-         WHERE i.tenant_id = @tenantId AND i.id = @invoiceId`,
-        { tenantId: req.tenantId, invoiceId: req.params.invoiceId }
-      );
-
-      if (!invoice) {
-        throw createRequestError(404, 'Invoice not found.', 'INVOICE_NOT_FOUND');
-      }
-      requirePropertyScope(req, invoice.propertyid);
-      if (String(invoice.status || '').toLowerCase() === 'draft') {
-        throw createRequestError(409, 'Draft invoices must be issued before reminders are sent.', 'INVOICE_NOT_ISSUED');
-      }
-
-      const outstandingBalance = Math.max(
-        0,
-        Math.round((Number(invoice.totalamount || 0) - Number(invoice.verified_amount || 0)) * 100) / 100
-      );
-      if (String(invoice.status || '').toLowerCase() === 'paid' || outstandingBalance <= 0) {
-        throw createRequestError(409, 'A reminder is not required for a paid invoice.', 'INVOICE_ALREADY_PAID');
-      }
-      if (Number(invoice.pending_payment_count || 0) > 0) {
-        throw createRequestError(
-          409,
-          'A payment proof is already awaiting verification. Review it before sending a reminder.',
-          'PAYMENT_VERIFICATION_PENDING'
+      // A renter who applied online can have a global account. Resolve the named
+      // recipient, outstanding amount and proof status with the authorized attempt.
+      const {invoice,outstandingBalance}=await withManagementWrite({tenantId: req.tenantId, action: async transaction => {
+        const invoice = await runSingle(
+          transaction,
+          `SELECT TOP 1 i.id, i.propertyid, i.renteeid, i.billingperiod, i.totalamount,
+                  i.duedate, i.status, i.reminderdate,
+                  p.name AS property_name,
+                  au.name AS rentee_name,
+                  au.email AS rentee_email,
+                  COALESCE((
+                    SELECT SUM(CASE WHEN pay.status = 'verified' THEN pay.amount ELSE 0 END)
+                    FROM payments pay
+                    WHERE pay.tenant_id = i.tenant_id AND pay.invoiceid = i.id
+                  ), 0) AS verified_amount,
+                  COALESCE((
+                    SELECT SUM(CASE WHEN pay.status = 'pending' THEN 1 ELSE 0 END)
+                    FROM payments pay
+                    WHERE pay.tenant_id = i.tenant_id AND pay.invoiceid = i.id
+                  ), 0) AS pending_payment_count
+           FROM invoices i WITH (UPDLOCK, HOLDLOCK)
+           LEFT JOIN properties p
+             ON p.id = i.propertyid
+            AND p.tenant_id = i.tenant_id
+           LEFT JOIN app_users au
+             ON au.id = i.renteeid
+            AND COALESCE(au.status,'active')='active'
+           AND (au.tenant_id = i.tenant_id OR EXISTS (
+             SELECT 1 FROM dbo.tenant_memberships m
+             WHERE m.tenant_id=i.tenant_id AND m.app_user_id=i.renteeid
+               AND m.status='active' AND m.role IN ('tenant','rentee')
+           ))
+           WHERE i.tenant_id = @tenantId AND i.id = @invoiceId`,
+          { tenantId: req.tenantId, invoiceId: req.params.invoiceId }
         );
-      }
-      if (!invoice.rentee_email) {
-        throw createRequestError(409, 'The tenant does not have an email address for payment reminders.', 'RENTEE_EMAIL_REQUIRED');
-      }
 
-      await withManagementWrite({tenantId: req.tenantId, action: async transaction => {
+        if (!invoice) {
+          throw createRequestError(404, 'Invoice not found.', 'INVOICE_NOT_FOUND');
+        }
+        requirePropertyScope(req, invoice.propertyid);
+        if (String(invoice.status || '').toLowerCase() === 'draft') {
+          throw createRequestError(409, 'Draft invoices must be issued before reminders are sent.', 'INVOICE_NOT_ISSUED');
+        }
+
+        const outstandingBalance = Math.max(
+          0,
+          Math.round((Number(invoice.totalamount || 0) - Number(invoice.verified_amount || 0)) * 100) / 100
+        );
+        if (String(invoice.status || '').toLowerCase() === 'paid' || outstandingBalance <= 0) {
+          throw createRequestError(409, 'A reminder is not required for a paid invoice.', 'INVOICE_ALREADY_PAID');
+        }
+        if (Number(invoice.pending_payment_count || 0) > 0) {
+          throw createRequestError(
+            409,
+            'A payment proof is already awaiting verification. Review it before sending a reminder.',
+            'PAYMENT_VERIFICATION_PENDING'
+          );
+        }
+        if (!invoice.rentee_email) {
+          throw createRequestError(409, 'The tenant does not have an email address for payment reminders.', 'RENTEE_EMAIL_REQUIRED');
+        }
+
         await insertLifecycleEvent(transaction, {
           tenantId: req.tenantId,
           invoiceId: invoice.id,
@@ -485,6 +492,7 @@ export const createBillingAdjustmentsRouter = () => {
             outstandingBalance
           }
         });
+        return {invoice,outstandingBalance};
       }});
 
       const portalUrl = getBillingReminderPortalUrl();
@@ -516,7 +524,7 @@ export const createBillingAdjustmentsRouter = () => {
       const html = `<p>Dear ${safeTenantName},</p><p>This is a payment reminder for your Quixo.Homes invoice for <strong>${safePropertyName}</strong>.</p><p><strong>Billing period:</strong> ${safeBillingPeriod}<br><strong>Outstanding balance:</strong> ${safeAmountDue}<br><strong>Due date:</strong> ${safeDueDate}</p>${safePortalUrl ? `<p><a href="${safePortalUrl}">View your invoices</a></p>` : '<p>Please open the Quixo.Homes tenant portal to review your invoice.</p>'}<p>If you have already paid, please submit your payment proof in the tenant portal.</p><p>Quixo.Homes</p>`;
 
       try {
-        const delivery = await sendBillingReminderEmail({
+        const delivery = await sendReminder({
           to: invoice.rentee_email,
           subject,
           text,

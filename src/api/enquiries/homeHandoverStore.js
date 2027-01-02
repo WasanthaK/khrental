@@ -90,10 +90,17 @@ const openingFunds=(q,key,rent)=>one(q,`SELECT
   WHERE h.tenant_id=@tenant AND h.property_id=@home AND h.agreement_id=@agreement
     AND h.principal=@principal AND h.renter=@renter AND h.handed_at IS NOT NULL AND s.matched=1`,{...key,rent});
 
-const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamount AS total,i.duedate AS due,
-    ISNULL((SELECT SUM(p.amount) FROM dbo.payments p WHERE p.invoiceid=i.id AND p.tenant_id=i.tenant_id AND p.status='verified'),0) AS paid,
+const statement=(q,key)=>q(`SELECT i.id,i.billingperiod AS period,i.status,i.totalamount AS total,i.duedate AS due,
+    i.reminderdate AS reminded, ISNULL(pay.paid,0) AS paid,ISNULL(pay.awaiting,0) AS awaiting,
+    CASE WHEN lastPayment.status='rejected' AND i.totalamount>ISNULL(pay.paid,0) THEN 1 ELSE 0 END AS correction,
     (SELECT COUNT(*) FROM dbo.payment_receipts r WHERE r.invoice_id=i.id AND r.tenant_id=i.tenant_id) AS receipts
-    FROM dbo.invoices i WHERE i.tenant_id=@tenant AND i.propertyid=@home AND i.agreementid=@agreement AND i.renteeid=@renter
+    FROM dbo.invoices i
+    OUTER APPLY (SELECT SUM(CASE WHEN p.status='verified' THEN p.amount ELSE 0 END) AS paid,
+      COUNT(CASE WHEN p.status='pending' THEN 1 END) AS awaiting
+      FROM dbo.payments p WHERE p.invoiceid=i.id AND p.tenant_id=i.tenant_id) pay
+    OUTER APPLY (SELECT TOP (1) p.status FROM dbo.payments p
+      WHERE p.invoiceid=i.id AND p.tenant_id=i.tenant_id ORDER BY p.createdat DESC,p.id DESC) lastPayment
+    WHERE i.tenant_id=@tenant AND i.propertyid=@home AND i.agreementid=@agreement AND i.renteeid=@renter
     ORDER BY i.billingperiod DESC,i.id`,key);
 
 // The caller holds the handover lock. Keep the audit trail out of the customer projection.
@@ -123,6 +130,15 @@ export async function savePrivatePhoto(q,agreement,state,body){
 }
 
 async function persist(q,key,prev,state,role,actor,body) {
+  if (body.action==='expressInterest'||body.action==='keepRecords') {
+    guard(role==='owner'&&sameId(actor,key.principal));
+    guard(await one(q,`UPDATE dbo.lk_home_handovers
+      SET details=JSON_MODIFY(details,'$.trialChoice',JSON_QUERY(@choice))
+      OUTPUT inserted.revision WHERE tenant_id=@tenant AND agreement_id=@agreement AND principal=@principal
+        AND revision=@revision AND trial_at<=SYSUTCDATETIME() AND DATEADD(day,45,trial_at)>SYSUTCDATETIME()`,
+    {...key,revision:prev.version,choice:JSON.stringify(state.trialChoice)}),409);
+    return;
+  }
   await savePrivatePhoto(q,key.agreement,state,body);
   const {handed,started,fee,...details}=state;
   const bind={...key,revision:state.version,previous:prev.version||0,details:JSON.stringify(details),
@@ -229,6 +245,13 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
   // Use the same authoritative timestamps as the invoice writer.
   let state=saved?{...JSON.parse(saved.details),handed:saved.handed_at?.getTime(),
     started:saved.trial_at?.getTime(),fee:saved.fee}:{};
+  // Only the verified principal gets invoice references. Recheck unresolved
+  // proof in the same transaction as the decision, including stale browser tabs.
+  const rows=role==='owner'&&!closed&&!plan.covered&&state.started?await statement(q,key):null;
+  const today=new Date(now+19800000).toISOString().slice(0,10);
+  facts.paymentReview=rows?.some(r=>r.awaiting>0||r.correction||r.paid>r.total||
+    ['verification_pending','rejected'].includes(r.status)||
+    (r.status!=='draft'&&r.paid<r.total&&r.due&&new Date(r.due).toISOString().slice(0,10)<today));
   if (!closed&&!state.handed&&lease.ready&&role!=='broker') {
     facts.credits=await moveCredits(q,key,lease,facts.required);
   }
@@ -273,8 +296,12 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
     view.opening=await openingFunds(q,key,facts.rent);
   }
   if (view.trial?.status==='active') {
-    view.statement=await statement(q,key);
+    view.statement=rows??await statement(q,key);
     view.firstPeriod=new Date(lease.startdate).toISOString().slice(0,7);
+    view.today=today;
+  } else if (view.trial?.status==='ended') {
+    // Keep issued records available without enabling a new draft or extension.
+    view.records=rows.filter(row=>row.status!=='draft');
   }
   return {view};
 }

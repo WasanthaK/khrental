@@ -1,3 +1,5 @@
+import {nextDraftMonth} from './rentStatement.js';
+import {OwnerStatement,TrialChoice} from './OwnerStatement.jsx';
 import BankSlip from './BankSlip.jsx';
 import {CustomerCase,Receipts} from './FeeCases.jsx';
 import {TrialOffer} from './TrialOffer.jsx';
@@ -41,7 +43,7 @@ function KeySteps({v,send}) {
       </dl>
       <p>{t(v.opening.firstRent>0?
         'First rent received. Do not collect it again.|පළමු කුලිය ලැබුණා. එය නැවත අය කරන්න එපා.':
-        'The renter pays the first rent on the agreed date.|කුලී නිවැසියා එකඟ වූ දිනයේ පළමු කුලිය ගෙවයි.')}</p>
+        'First rent was deferred to the agreed date.|පළමු කුලිය එකඟ වූ දිනයේ ගෙවීමට කල් තැබුණා.')}</p>
     </section>:<dl><dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.deposit)}</dd>
       <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.step==='blocked'?'Check payment details|ගෙවීම් විස්තර බලන්න':v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>}
     {v.actions.includes('sendCopy')&&<form className="lk-form" key="copy" onSubmit={e=>{
@@ -86,7 +88,7 @@ const trialMessages={
 };
 
 function Trial({v,send,refresh}) {
-  const {trial,statement}=v;
+  const {trial}=v;
   const [message,show]=useState(''),[working,setWorking]=useState(false);
   const draft=async e=>{
     e.preventDefault();setWorking(true);
@@ -99,26 +101,22 @@ function Trial({v,send,refresh}) {
     setWorking(false);await refresh();
   };
   if (!trial) {return null;}
+  const next=trial.status==='active'&&nextDraftMonth(v.firstPeriod,v.statement);
+  const form=next&&<form className="lk-form" key={next} onSubmit={draft}>
+    <label>{t('Billing month|බිල් මාසය')}<input type="month" required name="period" defaultValue={next} min={v.firstPeriod}/></label>
+    <button data-make-draft className="lk-primary" disabled={working}>{t('Prepare rent invoice draft|කුලී ඉන්වොයිසි කෙටුම්පත සකසන්න')}</button>
+  </form>;
   return <section className="mt-5 border-t pt-4" data-trial={trial.status}>
     {trial.status==='offered'?<TrialOffer trial={trial} send={send} si={si()}/>:trial.status==='active'?<>
-      <div className="lk-role">{t('Trial active until|නොමිලේ භාවිතය අවසන් වන්නේ')} {date(trial.end)}</div>
+      <div className="lk-role">{t('Trial active until|නොමිලේ භාවිතය අවසන් වන්නේ')} <span className="whitespace-nowrap">{date(trial.end)}</span></div>
       <p>{t('Sri Lanka time. No automatic charge.|ශ්‍රී ලංකා වේලාව. ඉබේ අය කිරීමක් නැහැ.')}</p>
-      <h3>{t('Rent for this home|මෙම නිවසේ කුලිය')}</h3>
-      {!statement.length&&<p>{t('No invoices yet. Start with a draft. Nothing is sent.|තවම ඉන්වොයිසි නැහැ. කෙටුම්පතක් සකසන්න. කිසිවක් යවන්නේ නැහැ.')}</p>}
-      {statement.some(row=>row.status==='draft')&&<p>{t('Owner, check the draft in Invoices before sending it.|හිමිකරු, යැවීමට පෙර ඉන්වොයිසි යටතේ කෙටුම්පත බලන්න.')}</p>}
-      {statement.map(row=><div className="my-3 border-b pb-3" data-rent-period={row.period} key={row.period}>
-        <strong>{row.period} · {row.status==='draft'?t('Draft|කෙටුම්පත'):t('Invoice|ඉන්වොයිසිය')}</strong>
-        <p>{t('Total|මුළු මුදල')} {rupees(row.total)} · {t('Paid|ගෙවූ මුදල')} {rupees(row.paid)}</p>
-        <p>{t('Balance|ශේෂය')} {rupees(Math.round((row.total-row.paid)*100)/100)} · {t('Receipts|රිසිට්පත්')} {row.receipts}</p>
-        {row.due&&row.total>row.paid&&<p>{t(row.status==='draft'?'Draft due date|කෙටුම්පතේ ගෙවිය යුතු දිනය':'Due date|ගෙවිය යුතු දිනය')} · <time dateTime={row.due.slice(0,10)}>{row.due.slice(0,10)}</time></p>}
-      </div>)}
-      <form className="lk-form" onSubmit={draft}>
-        <label>{t('Billing month|බිල් මාසය')}<input type="month" required name="period" defaultValue={v.firstPeriod} min={v.firstPeriod}/></label>
-        <button data-make-draft className="lk-primary" disabled={working}>{t('Prepare rent invoice draft|කුලී ඉන්වොයිසි කෙටුම්පත සකසන්න')}</button>
-      </form>
+      <OwnerStatement v={v} si={si()}/>
+      {v.statement.length?<details><summary>{t('Prepare another month|වෙනත් මාසයක් සඳහා සකසන්න')}</summary>{form}</details>:form}
       {message&&<p role="status">{t(message)}</p>}
+      <TrialChoice v={v} send={send} si={si()}/>
     </>:<p>{t(trialMessages[trial.status])} {trial.status!=='existing'&&t('No automatic charge. Keep access to your records.|ඉබේ අය කිරීමක් නැහැ. ඔබේ වාර්තා තවමත් බලන්න පුළුවන්.')}</p>}
-    <a className="underline" href={'/dashboard/agreements/'+v.agreement}>{t('Agreement|ගිවිසුම')}</a> · <a className="underline" href="/dashboard/invoices">{t('Invoices and receipts|ඉන්වොයිසි සහ රිසිට්පත්')}</a>
+    {trial.status==='ended'&&v.records?.length>0&&<OwnerStatement v={v} si={si()}/>}
+    <a className="underline inline-block py-3" href={'/dashboard/agreements/'+v.agreement}>{t('Agreement|ගිවිසුම')}</a> · <a className="underline" href="/dashboard/invoices">{t('Invoices and receipts|ඉන්වොයිසි සහ රිසිට්පත්')}</a>
   </section>;
 }
 

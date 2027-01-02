@@ -7,7 +7,7 @@ import BrokerPractice from '../components/broker/BrokerPractice.jsx';
 import PropertyOffer from '../components/properties/PropertyOffer';
 import PropertyApplication from '../components/properties/PropertyApplication';
 import PropertyViewing from '../components/properties/PropertyViewing';
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {Link,useLocation} from 'react-router-dom';
 import {useAuth} from '../hooks/useAuth';
 import {requestMssqlApi} from '../services/mssqlApiClient';
@@ -17,6 +17,33 @@ const viewingCall=async({path,method='GET',body})=>{
   // The shared transport preserves an envelope when its data is null.
   return result?.data===null?null:result;
 };
+const nextStep={
+  first:['Owner prepares the first draft','හිමිකරු පළමු කෙටුම්පත සකසන්න'],
+  review:['Owner checks payment proof','හිමිකරු ගෙවීමේ සාක්ෂිය බලන්න'],
+  check:['Owner checks the balance','හිමිකරු ශේෂය බලන්න'],
+  correct:['Renter corrects the proof','කුලී නිවැසියා සාක්ෂිය නිවැරදි කරන්න'],
+  draft:['Owner reviews the draft','හිමිකරු කෙටුම්පත බලන්න'],
+  overdue:['Owner can send a reminder','හිමිකරුට සිහිකැඳවීමක් යැවිය හැකියි'],
+  due:['Waiting for the renter','කුලී නිවැසියා ගෙවන තුරු ඉන්න'],
+  settled:['Paid in full','සම්පූර්ණයෙන් ගෙවා ඇත']
+};
+
+function HomesOnPage({items,summary,si}){
+  const homes=items.filter(item=>summary[item.id]);
+  if(homes.length<2){return null;}
+  return <section data-trial-homes className="rounded-xl bg-white border p-4">
+    <h2 className="text-xl font-semibold">{si?'මෙම පිටුවේ නිවාසවල කුලී තත්ත්වය':'Rent for trial homes on this page'}</h2>
+    {homes.map(item=>{
+      const {task,open,check}=summary[item.id];
+      return <Link className="block py-3 border-b" key={item.id} to={'/dashboard/enquiries?handover='+item.id}>
+        <strong className="underline break-words">{item.title}</strong>
+        {!check&&<> · {si?'ගෙවීමට ඉතිරි':'Outstanding'} Rs. {open.toLocaleString('en-LK')}</>}
+        <span className="block text-emerald-800">{nextStep[task][si?1:0]}</span>
+      </Link>;
+    })}
+  </section>;
+}
+
 const OwnerEnquiries=()=>{
   const {activeTenantId,user}=useAuth();
   const search=useLocation().search;
@@ -27,6 +54,15 @@ const OwnerEnquiries=()=>{
   const [snapshot,setSnapshot]=useState(null),[error,setError]=useState('');
   const [drafts,setDrafts]=useState({}),[busy,setBusy]=useState(false),[offset,setOffset]=useState(0);
   const [notice,setNotice]=useState('');
+  // Reuse the authorized handover reads already on this page. Keep no money in browser storage.
+  const scope=JSON.stringify([user?.id,activeTenantId,offset]);
+  const [overview,update]=useState(null);
+  const onTrial=useCallback((id,row)=>update(previous=>{
+    if(!row&&previous?.scope!==scope){return previous;}
+    const homes=previous?.scope===scope?{...previous.homes}:{};
+    if(row){homes[id]=row;}else{delete homes[id];}
+    return {scope,homes};
+  }),[scope]);
   useEffect(()=>{setOffset(0);setDrafts({});setNotice('');},[activeTenantId]);
   useEffect(()=>{
     if (focused||find) {return undefined;}
@@ -69,6 +105,7 @@ const OwnerEnquiries=()=>{
     {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}
     <h1 className="text-3xl font-semibold">{si?'නිවාස පිළිබඳ විමසීම්':'Property enquiries'}</h1>
     <p>{si?'මෙහි එක් එක් විමසීම බලා මීළඟට කටයුතු කළ යුත්තේ කවුදැයි දැනගන්න.':'Follow each enquiry here and see who acts next.'}</p>
+    {current&&overview?.scope===scope&&<HomesOnPage items={current.items} summary={overview.homes} si={si}/>}
     {kitsEnabled&&current&&user?.id&&<Link className="inline-block py-2 text-blue-700 underline" to={si?'/dashboard/enquiries?broker=find-si':'/dashboard/enquiries?broker=find'}>{si?'තැරැව්කරුවෙකු සොයන්න':'Find a Broker'}</Link>}
     {current&&user?.id&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&<IntroductionCases key={'intro:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {current&&user?.id&&<MediaKit key={'media:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
@@ -89,7 +126,7 @@ const OwnerEnquiries=()=>{
         <div className="flex gap-4"><button disabled={busy||!(drafts[item.id]??item.response??'').trim()} onClick={()=>save(item,'responded')} className="bg-blue-900 text-white rounded px-4 py-2 disabled:opacity-50">Save response</button>
           <button disabled={busy} onClick={()=>save(item,'closed')} className="border rounded px-4 py-2">Close enquiry</button></div>
       </>:item.response&&<p className="whitespace-pre-wrap">{item.response}</p>}
-      {user?.id&&item.country==='LK'&&<Coordination key={user.id+':'+activeTenantId+':'+item.id} id={item.id} call={viewingCall} renterName={item.seekerName}/>}
+      {user?.id&&item.country==='LK'&&<Coordination key={user.id+':'+activeTenantId+':'+item.id} id={item.id} call={viewingCall} renterName={item.seekerName} onTrial={onTrial}/>}
       <PropertyViewing key={activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyApplication key={'application:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />
       <PropertyOffer key={'offer:'+activeTenantId+':'+item.id} enquiry={item} owner call={viewingCall} />

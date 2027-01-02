@@ -69,8 +69,8 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  const summary={};
  const now=Date.parse('2026-12-31T12:00:00Z');
  const f={agreement:'lease1',title:'Lake house',ready:true,required:true,deposit:100000,rent:48000,fee:48000,authorised:true,name:'Example Broker'};
- let state={},role='renter';
- const view=()=>{let v=handoverView(f,state,role,now);if(v.trial?.status==='active'){v.statement=[];v.firstPeriod='2027-01';}return v};
+ let state={},role='renter',rentRows=[];
+ const view=()=>{let v=handoverView(f,state,role,now);if(v.trial?.status==='active'){v.statement=rentRows;v.today='2027-01-04';v.firstPeriod='2027-01';}return v};
  await page.exposeFunction('command',async body=>{state=advanceHandover(f,state,role,body,now);return view()});
  const upload=async()=>{
  await page.evaluate(data=>{
@@ -190,6 +190,31 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
    await page.evaluate(()=>window.intro());
    await page.waitForSelector('[data-introductions]');
  }
+ // Resume after a partial payment and change a non-binding preference by keyboard.
+ state={version:6,handed:now,started:now};
+ rentRows=[{id:'bill-1',period:'2027-01',total:48000,paid:18000,receipts:1,due:'2027-01-05T00:00:00.000Z',status:'pending'}];
+ const activeView={...view(),opening:{deposit:100000,firstRent:0},firstRentBeforeKeys:false};
+ await page.evaluate(v=>window.flow(v),activeView);
+ await page.waitForSelector('[data-interest]');
+ assert.match(await page.$eval('[data-statement]',el=>el.innerText),/30,000/);
+ assert.equal(await page.$eval('[data-rent-period] a',el=>el.getAttribute('href')),'/dashboard/invoices/bill-1');
+ assert.ok((await page.$eval('[data-rent-period]',el=>el.innerText)).includes(lang==='si'?'කුලී නිවැසියා':'renter pays'));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(await page.$eval('input[name=period]',el=>el.value),'2027-02');
+ const screen=process.env.OWNER_TRIAL_SCREEN_DIR;
+ if(screen){await page.screenshot({path:screen+'/'+lang+'-'+width+'.png',fullPage:true});}
+ await page.focus('[data-interest]');await page.keyboard.press('Enter');
+ await page.waitForSelector('[data-trial-choice=interest]');
+ assert.equal(state.trialChoice.value,'interest');
+ await page.focus('[data-records-only]');await page.keyboard.press('Enter');
+ await page.waitForSelector('[data-trial-choice=records]');
+ assert.equal(state.trialChoice.value,'records');
+ assert.equal(state.started,now);
+ await page.evaluate(()=>window.intro());await page.waitForSelector('[data-introductions]');
+ await page.evaluate(v=>window.flow(v),{...activeView,trial:{status:'ended'},records:rentRows,statement:undefined,actions:[]});
+ await page.waitForSelector('[data-statement=history]');
+ assert.ok(await page.$('[data-statement-csv]'));
+ assert.equal(await page.$('[data-make-draft],[data-interest],[data-records-only]'),null);
  await page.close();
 }}
 }finally{await b.close();}

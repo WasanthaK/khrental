@@ -73,6 +73,18 @@ export function handoverView(f,s,role,now) {
     if (renter&&view.step==='receive') {actions.push('receiveKeys');}
   }
   projectFee(view,f,s,now);
+  if (owner && ['active','ended'].includes(view.trial?.status)) {
+    if (s.trialChoice) {view.trialChoice=s.trialChoice;}
+    if (view.trial.status==='active') {
+      const dispute=view.fee?.dispute;
+      const reviewRequired=view.review || view.fee?.remaining>0 || f.paymentReview ||
+        (dispute && (dispute.needsDelivery || !['settled','dismissed','adjusted'].includes(dispute.stage)));
+      if (!reviewRequired && s.trialChoice?.value!=='interest') {actions.push('expressInterest');}
+      if (s.trialChoice?.value!=='records' && (!reviewRequired || s.trialChoice?.value==='interest')) {
+        actions.push('keepRecords');
+      }
+    }
+  }
   // Bind decisions to the displayed terms, local preview date and current lease.
   view.revision=digest([f.agreement,view,renter?[s.copySent,s.released]:s.version]);
   return view;
@@ -85,6 +97,12 @@ export function advanceHandover(f,previous,role,body,now) {
   guard(view.revision===revision,409);
   guard(view.actions.includes(action));
   const s={...previous,version:(previous.version||0)+1};
+  if (action==='expressInterest'||action==='keepRecords') {
+    exact(data,[]);
+    // This is a revocable preference, never authority to start or cancel a plan.
+    // Bind the owner's revision to it without invalidating the other parties' work.
+    return {...previous,trialChoice:{value:action==='expressInterest'?'interest':'records',at:now}};
+  }
   if (action==='sendMoveSlip') {
     exact(data,['reference','method','image','amount','kind']);
     guard(['transfer','deposit'].includes(data.method)&&typeof data.reference==='string'
