@@ -383,7 +383,7 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,free,origin,onboardingA
   assert.equal((await raw('renter','notices')).status,401);
   await privateChecks({origin,users,person,q,one,screens});
   // Start with separate, verified personal sessions. No profile, placement or lead is preloaded.
-  const ordinary={...users,broker:await person('Harbour Rentals'),visitor:await person('New applicant')};
+  const ordinary={...users,owner:{...users.owner,tenantId},broker:await person('Harbour Rentals'),visitor:await person('New applicant')};
   for(const side of ['broker','visitor']){
     ordinary[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:ordinary[side].id});
   }

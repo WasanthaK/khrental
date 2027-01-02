@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
 import {brokerWorkPage} from '../src/api/enquiries/coordinationStore.js';
 import {checkHomeTrial} from '../src/api/enquiries/homeHandoverStore.js';
+import {createBillingAdjustmentsRouter} from '../src/api/platform/billingAdjustmentsRouter.js';
 import {createMonthlyBillingRouter} from '../src/api/platform/monthlyBillingRouter.js';
 
 // Run the actual desk query on isolated SQL rows. The oldest assignment needs
@@ -43,6 +44,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const free=users.free,tenantId=free.tenantId;
   await verifyDeskPages(q,users.broker.id);
   app.use('/api/billing',createMonthlyBillingRouter());
+  const reminders=[];
+  app.use('/api/test-reminders',createBillingAdjustmentsRouter({sendReminder:async message=>{
+    reminders.push(message);return {provider:'local-capture'};
+  }}),(err,req,res,_next)=>res.status(err.status||500).json({code:err.code}));
   const api=async(who,path,body,expected=200,method=body?'POST':'GET')=>{
     const owner=who==='free'||who==='owner';
     const response=await fetch(origin+'/api/'+(path.startsWith('/')?(owner?'owner-enquiries':'property-enquiries'):'')+path,{
@@ -396,6 +401,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
         assert.deepEqual((await read('free')).trial,trial);
         const start=await one('SELECT DATEDIFF(day,handed_at,trial_at) AS waited FROM lk_home_handovers WHERE agreement_id=@agreement',{agreement});
         assert.equal(start.waited,6);
+        await api('free','test-billing/invoices/'+statement[1].id+'/issue',{});
         assert.deepEqual(await read('visitor'),initial);
         await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-46,handed_at),trial_at=DATEADD(day,-46,trial_at) WHERE agreement_id=@agreement",{agreement});
         // The disposable clock change also moved the renter's own key date.
@@ -406,6 +412,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
         assert.equal(ended.trial.status,'ended');
         assert.equal(ended.statement,undefined);
         assert.equal(ended.opening,undefined);
+        assert.equal(ended.actions.includes('expressInterest'),false);
+        assert.equal(ended.records.length,1);
+        assert.equal(ended.records[0].id,statement[1].id);
+        await act('free','keepRecords',{},404);
         await bill(3,409);
         assert.equal((await at('onboarding')).agreement.id,agreement);
         assert.equal((await one('SELECT COUNT(*) n FROM invoices WHERE agreementid=@agreement',{agreement})).n,2);
@@ -556,6 +566,73 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
     }
     const paid=await read('broker');
+    if(index===0){
+      const current=await read('free');
+      assert.ok(current.actions.includes('expressInterest'));
+      assert.equal(current.trialChoice,undefined);
+      await act('broker','expressInterest',{},404);
+      await act('visitor','keepRecords',{},404);
+      await act('free','expressInterest',{charge:true},400);
+      const revision=current.revision;
+      const save=action=>api('free',path,{action,revision,data:{}},null);
+      assert.deepEqual((await Promise.all([save('expressInterest'),save('keepRecords')])).sort(),[200,409]);
+      if((await read('free')).trialChoice.value==='records'){await act('free','expressInterest');}
+      const saved=await read('free');
+      assert.equal(saved.trialChoice.value,'interest');
+      assert.deepEqual(saved.trial,current.trial);
+      assert.deepEqual(await read('broker'),paid);
+      assert.deepEqual(await read('visitor'),initial);
+      const second=saved.statement[0],billPath='test-billing/invoices/'+second.id;
+      const remind='test-reminders/invoices/'+second.id+'/send-reminder';
+      await api('free',remind,{},409);
+      await api('free',billPath+'/issue',{});
+      await api('owner',remind,{},404);
+      const records=await act('free','keepRecords');
+      assert.equal(records.trialChoice.value,'records');
+      assert.deepEqual(records.trial,current.trial);
+      // Only the proof-storage boundary is simulated. Decisions and receipts
+      // run through the real billing endpoints with the owner's session.
+      const submit=async amount=>q(`INSERT dbo.payments(tenant_id,invoiceid,propertyid,renteeid,amount,status,submitted_by,submitted_at)
+         SELECT tenant_id,id,propertyid,renteeid,@amount,'pending',renteeid,SYSUTCDATETIME() FROM dbo.invoices
+         WHERE id=@invoice AND tenant_id=@tenantId;
+         UPDATE dbo.invoices SET status='verification_pending' WHERE id=@invoice AND tenant_id=@tenantId`,
+        {tenantId,invoice:second.id,amount});
+      await submit(18000);
+      await api('free',remind,{},409);
+      assert.equal(reminders.length,0);
+      const waiting=await read('free');
+      assert.equal(waiting.statement[0].awaiting,1);
+      assert.equal(waiting.statement[0].paid,0);
+      assert.equal(waiting.actions.includes('expressInterest'),false);
+      await api('free',path,{action:'expressInterest',revision:records.revision,data:{}},409);
+      await api('free',billPath+'/verify-payment',{approved:false,notes:'Please send a clearer transfer slip.'});
+      const corrected=await read('free');
+      assert.equal(corrected.statement[0].correction,1);
+      assert.equal(corrected.statement[0].receipts,0);
+      assert.equal(corrected.actions.includes('expressInterest'),false);
+      await submit(18000);
+      await api('free',billPath+'/verify-payment',{approved:true});
+      const partial=await read('free');
+      assert.equal(partial.statement[0].paid,18000);
+      assert.equal(partial.statement[0].receipts,1);
+      assert.equal(partial.statement[0].correction,0);
+      assert.equal(partial.trialChoice.value,'records');
+      const delivery=await api('free',remind,{});
+      assert.equal(delivery.outstandingBalance,30000);
+      assert.equal(reminders[0].to,users.visitor.email);
+      assert.match(reminders[0].text,/Outstanding balance: 30000[.]00/);
+      assert.ok((await read('free')).statement[0].reminded);
+      await submit(30000);
+      await api('free',billPath+'/verify-payment',{approved:true});
+      await api('free',remind,{},409);
+      const settled=await read('free');
+      assert.equal(settled.statement[0].receipts,2);
+      assert.equal(settled.statement[0].paid,48000);
+      assert.equal(settled.statement[0].status,'paid');
+      assert.equal(reminders.length,1);
+      assert.deepEqual(await freeState(),{accounts:0,commands:0});
+      console.log('LK_RENT_MANAGEMENT=PASS interest records_only no_charge corrected_proof partial two_receipts captured_reminder cross_workspace_denied');
+    }
     if (index===1) {await close();}
     assert.equal((await read('free')).fee.receipt.id,paid.fee.receipt.id);
     if(index===2){

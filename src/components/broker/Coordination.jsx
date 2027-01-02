@@ -1,3 +1,4 @@
+import {rentStatement} from './rentStatement.js';
 import IntroductionCases from './IntroductionCases.jsx';
 import HomeHandover from './HomeHandover.jsx';
 import BrokerChoice from './BrokerChoice.jsx';
@@ -103,7 +104,7 @@ function Action({action,view,busy,close,send}) {
   </form>;
 }
 
-export function Coordination({id,call,renterName,focused=false}) {
+export function Coordination({id,call,renterName,focused=false,onTrial}) {
   const [view,setView]=useState(null),[busy,setBusy]=useState(false),[action,select]=useState(null);
   const [warning,warn]=useState('');
   const seq=useRef(0),writing=useRef(false);
@@ -128,6 +129,12 @@ export function Coordination({id,call,renterName,focused=false}) {
     const timer=setInterval(resume,15000);
     return ()=>{invalidate();clearInterval(timer);document.removeEventListener('visibilitychange',resume);};
   },[refresh,invalidate]);
+  useEffect(()=>{
+    if (!onTrial||view?.role!=='owner'||view.trial?.status!=='active') {return;}
+    const {items,open,check}=rentStatement(view.statement,view.today);
+    onTrial(id,{open,check,task:items[0]?.task||'first'});
+    return ()=>onTrial(id,null);
+  },[onTrial,id,view]);
   if (!enabled || (!view&&!warning)) {return null;}
   if (!view) {return <p role="status">{warning}</p>;}
   const send=async (key,data)=>{
