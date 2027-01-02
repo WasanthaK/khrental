@@ -19,7 +19,10 @@ export default function OwnerSetup(){
   const find=entry?.find;
   const si=find&&entry.si;
   const createAnotherWorkspace=selected.get('newWorkspace')==='1';
-  const selectedCountry=(existingProperties||user?.ownerOnboarding?.country==='BN')&&selected.get('country')==='BN'?'BN':'LK';
+  // A signed-in account returning from a previously issued verification
+  // link must keep its original property country, including a local draft.
+  const continuingAccount=isAuthenticated&&!createAnotherWorkspace;
+  const selectedCountry=continuingAccount&&selected.get('country')==='BN'?'BN':'LK';
   const hydratedDraftKey=useRef(null);
   const [country,setCountry]=useState(selectedCountry);
   const [name,setName]=useState('');
@@ -40,12 +43,12 @@ export default function OwnerSetup(){
     hydratedDraftKey.current=draftKey;
     let draft=!createAnotherWorkspace?user?.ownerOnboarding:null;
     try{if(!draft){draft=identity?JSON.parse(sessionStorage.getItem(draftKey)):null;}}catch{/* Draft storage is optional. */}
-    const valid=draft&&(draft.country==='LK'||existingProperties||user?.ownerOnboarding?.country==='BN')&&typeof draft.name==='string'&&draft.name.length<=200&&['LK','BN'].includes(draft.country)&&
+    const valid=draft&&(draft.country==='LK'||continuingAccount)&&typeof draft.name==='string'&&draft.name.length<=200&&['LK','BN'].includes(draft.country)&&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft.requestId||'');
     setName(valid?draft.name:'');setCountry(valid?draft.country:selectedCountry);
     setError('');setBusy(false);setNeedsVerification(false);setVerificationMessage('');setSaveMessage('');
     setRequestId(valid?draft.requestId:crypto.randomUUID());setDraftIdentity(identity);
-  },[identity, createAnotherWorkspace, contextUnavailable, existingProperties, draftKey, user?.ownerOnboarding, selectedCountry]);
+  },[identity, continuingAccount, createAnotherWorkspace, contextUnavailable, existingProperties, draftKey, user?.ownerOnboarding, selectedCountry]);
   useEffect(()=>{
     if(!identity||draftIdentity!==identity){return;}
     try{sessionStorage.setItem(draftKey,JSON.stringify({name,country,requestId}));}catch{/* Keep the current form usable without storage. */}

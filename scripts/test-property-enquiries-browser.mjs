@@ -635,6 +635,10 @@ try {
       await tab.click('.broker-search li button');
       await tab.waitForSelector('[data-appoint]');
       assert.equal(invitation,null);
+      assert.ok(await tab.$eval('.broker-search [aria-pressed=true] strong',label=>{
+        const range=document.createRange();range.selectNodeContents(label);
+        return range.getClientRects().length===1&&label.getBoundingClientRect().right<=innerWidth;
+      }),'Keep the selected broker label on one line on a phone');
       await tab.screenshot({path:path.join(uxOutput,'terms-'+task+'.png'),fullPage:true});
       await tab.click('[data-appoint] button');
       assert.equal(invitation,null,'Selecting a broker does not accept the fee');
