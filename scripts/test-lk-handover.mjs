@@ -381,9 +381,31 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       initial=await read('visitor');
       assert.equal(initial.step,'closed');
       assert.equal(initial.fee,undefined);
-      assert.deepEqual((await read('broker')).fee,history.fee);
+      const brokerFee=(await read('broker')).fee;
+      if(index===1){
+        // The closed lease keeps a shared ledger. Only the sender retains the private photo link.
+        const shortfall=brokerFee.dispute.history.find(h=>h.kind==='shortfall');
+        assert.ok(shortfall.photo);
+        assert.equal(history.fee.dispute.history.find(h=>h.kind==='shortfall').photo,undefined);
+        await act('free','caseImage',{photo:shortfall.photo},404);
+        delete shortfall.photo;
+      }
+      assert.deepEqual(brokerFee,history.fee);
     };
-    if (index===3) {await close();}
+    if (index===3) {
+      await close();
+      const filing=await act('free','openDispute',{reason:'terms'});
+      const review=(action,revision,data={})=>api('staff','/fee-reviews',{id:filing.fee.dispute.id,action,revision,data});
+      await review('claim',(await review('inspect',0)).revision);
+      await act('broker','addEvidence',{text:'The agreed fee is 46,000.\nSee the corrected appointment.'});
+      await review('adjustFee',(await review('inspect',0)).revision,{text:'Both parties agree',newFee:46000});
+      const corrected=(await read('free')).fee;
+      assert.equal(corrected.original,48000);assert.equal(corrected.remaining,46000);
+      assert.equal(corrected.paid,0);assert.equal(corrected.receipt,undefined);
+      await act('free','acknowledgeFinding');
+      await act('broker','acknowledgeFinding');
+      console.log('LK_FEE_CORRECTION_SQL=PASS before_payment no_false_credit');
+    }
     // Reserve the last handover for a part payment, contested balance and independent decision.
     if(index===6){
       const partial={amount:20000,reference:'TX-201',method:'transfer',image:clearer};
@@ -466,8 +488,22 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     const revision=(await read('broker')).revision;
     const creditRef=(await read('broker')).fee.reference;
     if(index===6){await act('broker','matchCredit',creditProof(28000,creditRef,partBank),409);}
-    const settle=()=>api('broker','/'+id+'/fee-evidence',{action:'matchCredit',data:creditProof(index===6?28000:48000,creditRef),revision},null);
-    assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
+    if(index===0){
+      const dispute=await act('free','openDispute',{reason:'reference'});
+      const review=(action,revision,data={},expected)=>api('staff','/fee-reviews',{id:dispute.fee.dispute.id,action,revision,data},expected);
+      await review('claim',(await review('inspect',0)).revision);
+      const assigned=await review('inspect',0);
+      const record={text:'Checked a separate bank record',amount:48000,reference:creditRef,creditedOn:now.toISOString().slice(0,10)};
+      await review('verifyCredit',assigned.revision,{...record,image},409);
+      await review('verifyCredit',assigned.revision,{...record,image:bank});
+      await review('verifyCredit',assigned.revision,{...record,image:bank},409);
+      assert.equal((await read('free')).fee.receipt.confirmedBy,'reviewer');
+      console.log('LK_SILENT_BROKER_SQL=PASS independent_evidence payer_image_rejected single_receipt');
+    }else{
+      const amount=index===6?28000:index===3?46000:48000;
+      const settle=()=>api('broker','/'+id+'/fee-evidence',{action:'matchCredit',data:creditProof(amount,creditRef),revision},null);
+      assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
+    }
     const paid=await read('broker');
     if (index===1) {await close();}
     assert.equal((await read('free')).fee.receipt.id,paid.fee.receipt.id);

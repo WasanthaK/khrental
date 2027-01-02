@@ -91,12 +91,12 @@ export function CustomerCase({v,send,loadSlip,PhotoForm}){
       <summary>{t('Report unpaid balance|නොගෙවූ ශේෂය දන්වන්න')}</summary>
       <PhotoForm evidence operation="reportUnpaid" send={send}/>
     </details>}
-    {can('openDispute')&&<details><summary>{t('Problem with the payment?|ගෙවීමේ ගැටලුවක්ද?')}</summary>
+    {can('openDispute')&&<details data-open-dispute><summary>{t('Disagree with the fee or payment?|ගාස්තුව හෝ ගෙවීම ගැන එකඟ නැද්ද?')}</summary>
       <form className="lk-form" onSubmit={e=>{
         e.preventDefault();send('openDispute',{reason:e.currentTarget.elements.reason.value});
       }}>
         <label>{t('What happened?|සිදු වූයේ කුමක්ද?')}<select name="reason" defaultValue={v.fee.reference?'reference':'terms'}>
-          {['reference','terms',...(v.fee.paid?['reversal']:[])].map(k=><option key={k} value={k}>{label(k)}</option>)}
+          {[...(v.fee.reference?['reference']:[]),'terms',...(v.fee.paid?['reversal']:[])].map(k=><option key={k} value={k}>{label(k)}</option>)}
         </select></label>
         <button>{t('Open a private case|පෞද්ගලික පැමිණිල්ලක් යොමු කරන්න')}</button>
       </form></details>}

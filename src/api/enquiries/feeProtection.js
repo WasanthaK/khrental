@@ -62,6 +62,7 @@ export function caseView(s,now,audience){
   if(!c){return null;}
   const {id,stage,opened,reason,by,replyBy,notifyBy,updateBy,decideBy,appealBy,plan,history,assigned,ack}=c;
   const target=by==='owner'?'broker':'owner';
+  const deliveryTurn=audience&&!c.delivered?.[audience]?audience:!c.delivered?.owner?'owner':'broker';
   const late=stage==='waiting'?now>=(replyBy||notifyBy):stage==='plan'?now>=plan.until:
     ['review','appeal'].includes(stage)&&assigned&&now>=(c.lastUpdate?decideBy:updateBy);
   return {id,stage,opened,reason,by,replyBy,notifyBy,updateBy,decideBy,appealBy,plan,history:history.map(h=>{
@@ -69,7 +70,7 @@ export function caseView(s,now,audience){
       const summary={...h};delete summary.photo;return summary;
     }),
     needsDelivery:awaitingDelivery(c),delivered:c.delivered,assigned,ack,late:!!late,reminder:stage==='waiting'&&replyBy&&now>=replyBy-day&&now<replyBy,
-    turn:awaitingDelivery(c)?(!c.delivered?.owner?'owner':'broker'):s.pending?'broker':plan&&!plan.accepted&&now<plan.until?'broker':stage==='waiting'&&!late?target:stage==='plan'&&!late?'owner':
+    turn:awaitingDelivery(c)?deliveryTurn:s.pending?'broker':plan&&!plan.accepted&&now<plan.until?'broker':stage==='waiting'&&!late?target:stage==='plan'&&!late?'owner':
       stage==='confirmed'||stage==='paused'?'owner':active(c)?'reviewer':null};
 }
 

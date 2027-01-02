@@ -13,12 +13,21 @@ import {BrowserRouter,MemoryRouter,Routes,Route} from 'react-router-dom';
 import Owner from './src/pages/OwnerEnquiries.jsx';
 import Tenant from './src/pages/TenancyOnboarding.jsx';
 import {Coordination} from './src/components/broker/Coordination.jsx';
+import IntroductionCases from './src/components/broker/IntroductionCases.jsx';
 const h=React.createElement, root=createRoot(document.querySelector('main'));
 const call=async ({body})=>{
  if (body?.action==='addEvidence'&&window.rejectReply) throw Object.assign(new Error('retry'),{status:409});
  if (body?.action==='sendSlip'&&window.rejectSlip) throw Object.assign(new Error('retry'),{status:409});
  if (body) window.current=await window.command(body);
  return {view:window.current};
+};
+window.intro=()=>{
+ const call=async ({path,body})=>{
+   if(body){window.report={path,body};}
+   return {items:[{title:'Lake house',at:'2026-12-31T00:00:00Z',id:'sample',messages:[],
+     ...(window.report?{revision:1,caseId:'reported',actions:['reply']}:{revision:0,actions:['report']})}]};
+ };
+ root.render(h(IntroductionCases,{call}));
 };
 window.home=(enquiry,view,account)=>{
  history.replaceState({},'', '/dashboard/enquiries?handover='+enquiry);
@@ -150,6 +159,18 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  await page.evaluate(({target,selected})=>window.home(target.slice(0,-1)+'2',{...selected,title:'Lake house 52'},'owner-2'),{target,selected});
  await page.waitForFunction(()=>document.querySelector('[data-keys] h2')?.innerText.includes('Lake house 52'));
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.evaluate(()=>window.intro());
+ await page.waitForSelector('[data-introductions]');
+ await page.click('[data-introductions]');
+ await page.waitForSelector('[data-intro-action=report]');
+ await page.click('details summary');
+ await page.type('textarea','Introduction on 31 December');
+ await page.click('[data-intro-action=report]');
+ await page.waitForSelector('[data-intro-action=reply]');
+ assert.deepEqual(await page.evaluate(()=>window.report),{path:'/introductions',
+   body:{action:'report',id:'sample',revision:0,data:{text:'Introduction on 31 December'}}});
+ assert.equal(await page.$('[data-fee],[data-key],[data-service-rating]'),null);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.close();
 }}
 }finally{await b.close();}

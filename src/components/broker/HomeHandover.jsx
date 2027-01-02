@@ -138,6 +138,7 @@ function MovePayment({v,send}) {
 
 function Commission({v,send,loadSlip}) {
   const f=v.fee,broker=v.role==='broker';
+  const inReview=f.dispute?.needsDelivery||['waiting','review','appeal'].includes(f.dispute?.stage);
   return <section data-fee={f.status} className="border-t mt-5 pt-4">
     <h3>{t('Broker fee|තැරැව්කරුගේ ගාස්තුව')} · {rupees(f.amount)}</h3>
     <p>{broker?v.title:f.broker}</p>
@@ -149,7 +150,8 @@ function Commission({v,send,loadSlip}) {
     {f.verified&&<p role="status">{t(broker?'Payment complete · Receipt issued|ගෙවීම අවසන් · රිසිට්පත නිකුත් විය':'Payment complete · Your proof matched|ගෙවීම අවසන් · සාක්ෂිය ගැළපුණා')}</p>}
     {f.status==='mismatch'&&<p role="status">{t('The credit did not match. The owner should check the payment and send the correct slip.|ගිණුමට බැර වූ මුදල නොගැළපේ. හිමිකරු ගෙවීම පරීක්ෂා කර නිවැරදි පත්‍රිකාව යවන්න.')}</p>}
     {v.actions.includes('sendSlip')&&<>
-      <p className="lk-role">{t(f.status==='mismatch'?'Send corrected proof. Do not pay twice.|නිවැරදි සාක්ෂිය යවන්න. දෙවරක් ගෙවන්න එපා.':'Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
+      <p className="lk-role">{t(inReview?'Check the case below. If you already paid, send proof. Do not pay twice.|පහත පැමිණිල්ල බලන්න. දැනටමත් ගෙවා ඇත්නම් සාක්ෂි යවන්න. දෙවරක් ගෙවන්න එපා.':
+        f.status==='mismatch'?'Send corrected proof. Do not pay twice.|නිවැරදි සාක්ෂිය යවන්න. දෙවරක් ගෙවන්න එපා.':'Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
       <details data-slip-form>
         <summary>{t('Add a bank slip|බැංකු පත්‍රිකාවක් එක් කරන්න')}</summary>
         <BankSlip send={send} remaining={f.remaining}/>
