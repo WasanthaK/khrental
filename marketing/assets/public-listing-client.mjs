@@ -118,11 +118,11 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     }
     const seen=new Set();
     const more=document.createElement('button');
-    more.type='button';more.className='catalog-more';more.hidden=true;
+    more.type='button';more.className='catalog-more';
     const progress=document.createElement('p');
     progress.setAttribute('role','status');
-    if(isSearchPage)previewArea.append(progress,more);
-    const render=(items,append=false)=>{
+    if(isSearchPage)previewArea.append(progress);
+    const render=(items,append=false,hasMore=false)=>{
       let firstAdded;
       const list=previewArea.querySelector('[data-public-listing-cards]');
       if(!list)return;
@@ -135,7 +135,8 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         (maximumRent===null||(Number.isFinite(item.monthlyRent)&&item.monthlyRent>0&&item.monthlyRent<=maximumRent)));
       const filterStatus=document.querySelector('[data-rental-filter-status]');
       const updateCount=()=>{
-        if(filterStatus)filterStatus.textContent=hasMarketCopy?t('{n} matching properties').replace('{n}',seen.size):seen.size+' '+(seen.size===1?'property':'properties')+' matching your filters.';
+        if(!filterStatus)return;
+        filterStatus.textContent=hasMore?t('Showing {n} properties').replace('{n}',seen.size):hasMarketCopy?t('{n} matching properties').replace('{n}',seen.size):seen.size+' '+(seen.size===1?'property':'properties')+' matching your filters.';
       };
       if(!visible.length){
         if(append)return;
@@ -264,9 +265,10 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       if(next&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(next)
         ||next!==data.data.at(-1)?.id||seen.has(next.toLowerCase())))throw new Error('Invalid listing bookmark');
       const append=!!bookmark,previous=seen.size;
-      render(data.data,append);
+      render(data.data,append,!!next);
       bookmark=next||'';
-      more.hidden=!bookmark;
+      if(isSearchPage&&bookmark)previewArea.append(more);
+      else more.remove();
       more.textContent=t('Show more properties');
       progress.textContent=append&&previous===seen.size?t('Availability changed. Apply your filters again.'):'';
     };

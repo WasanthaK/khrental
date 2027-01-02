@@ -62,7 +62,6 @@
   .broker-entry:lang(si), .broker-entry:lang(ta) { flex-direction:column; }
 }
 .catalog-more { display:block; margin:1.5rem auto; padding:.8rem 1.4rem; max-width:100%; min-height:46px; border:1px solid #17634c; border-radius:8px; background:#fff; color:#12523f; font:inherit; font-weight:650; cursor:pointer; }
-.catalog-more[hidden] { display:none; }
 .catalog-more:hover { background:#edf7f2; }
 .catalog-more:disabled { cursor:wait; opacity:.7; }
 .catalog-more:focus-visible, .listing[tabindex="-1"]:focus-visible { outline:3px solid #12644c; outline-offset:4px; }

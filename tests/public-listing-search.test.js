@@ -52,6 +52,7 @@ test('Real search pages keep filters through retries, find an older home and app
       const search=origin+path+'?type=residential&maxRent=45000';
       await tab.goto(search+'&location=Galle&privateToken=never');
       await tab.waitForSelector('.listing h3');
+      assert.equal(await tab.$('.catalog-more'),null);
       assert.deepEqual(requests[0],{country:'LK',type:'residential',maxRent:'45000',location:'Galle'});
       assert.deepEqual(await tab.$$eval('.listing h3',els=>els.map(e=>e.textContent)),['Rental 50']);
       await tab.goto(search);
@@ -59,6 +60,9 @@ test('Real search pages keep filters through retries, find an older home and app
       const original=await tab.$eval('.catalog-more',el=>el.innerText);
       if(path!=='/lk/search/'){assert.doesNotMatch(original,/Show more/);}
       assert.equal((await tab.$$('.listing')).length,50);
+      if(path==='/lk/search/'){
+        assert.equal(await tab.$eval('[data-rental-filter-status]',e=>e.textContent),'Showing 50 properties');
+      }
       await tab.type('[name=location]','Draft');
       await tab.click('.catalog-more');
       await tab.waitForFunction(label=>document.querySelector('.catalog-more').innerText!==label,{},original);
@@ -66,7 +70,7 @@ test('Real search pages keep filters through retries, find an older home and app
       await tab.focus('.catalog-more');await tab.keyboard.press('Enter');
       await tab.waitForFunction(()=>document.querySelectorAll('.listing').length===51);
       assert.equal(await tab.$eval('[name=location]',e=>e.value),'Draft');
-      assert.equal(await tab.$eval('.catalog-more',el=>el.hidden),true);
+      assert.equal(await tab.$('.catalog-more'),null);
       assert.equal(await tab.evaluate(()=>document.activeElement.querySelector('h3')?.textContent),'Rental 50');
       assert.equal(new Set(await tab.$$eval('.listing h3',els=>els.map(el=>el.textContent))).size,51);
       assert.equal(requests.length,4);
