@@ -171,6 +171,25 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
    body:{action:'report',id:'sample',revision:0,data:{text:'Introduction on 31 December'}}});
  assert.equal(await page.$('[data-fee],[data-key],[data-service-rating]'),null);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // Check each rent option at both widths in both languages. A matched deposit
+ // never reduces rent. A later payment belongs to the invoice, not this snapshot.
+ for(const paid of [0,48000]){
+   const first={...view(),fee:null,actions:[],trial:{status:'active',end:now+45*86400000},
+     opening:{deposit:100000,firstRent:paid},firstRentBeforeKeys:paid>0,firstPeriod:'2027-01',
+     statement:[{period:'2027-01',total:48000,paid,receipts:0,due:'2027-01-05T00:00:00.000Z',status:'draft'}]};
+   await page.evaluate(v=>window.flow(v),first);
+   await page.waitForFunction(n=>document.querySelector('[data-opening-statement] dd:last-child')?.innerText===n,{},paid?'Rs. 48,000':'Rs. 0');
+   const opening=await page.$eval('[data-opening-statement]',el=>el.innerText);
+   assert.match(opening,/100,000/);
+   assert.ok(opening.includes(lang==='si'?(paid?'නැවත අය':'එකඟ වූ දිනයේ'):(paid?'Do not collect':'agreed date')));
+   const row=await page.$eval('[data-rent-period]',el=>el.innerText);
+   assert.ok(row.includes((lang==='si'?'ශේෂය':'Balance')+(paid?' Rs. 0':' Rs. 48,000')));
+   assert.equal(row.includes('2027-01-05'),!paid);
+   if(!paid){assert.ok(row.includes(lang==='si'?'කෙටුම්පතේ ගෙවිය යුතු දිනය':'Draft due date'));}
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await page.evaluate(()=>window.intro());
+   await page.waitForSelector('[data-introductions]');
+ }
  await page.close();
 }}
 }finally{await b.close();}
