@@ -1,3 +1,4 @@
+import {selectionKey,readSelection,saveSelection} from '../utils/brokerSelection.js';
 import {brokerEntry} from '../utils/brokerEntry.js';
 import {useStockDraft} from '../hooks/useStockDraft.js';
 import { LISTING_CATEGORIES, normalizeListingCategory } from '../utils/listingCategories.js';
@@ -78,7 +79,7 @@ const PropertyForm = () => {
   // Initial form data
 
   // Form state
-  const stockDraft=useStockDraft({kind:'property',userId:user?.id,tenantId:activeTenantId,enabled:!isEditMode,
+  const stockDraft=useStockDraft({kind:'property',parentId:privateEntry&&entry?.find?'broker-LK':'',userId:user?.id,tenantId:activeTenantId,enabled:!isEditMode,
     initialData:createInitialPropertyData(isEditMode?null:requestedCountry)});
   const {data:formData,setData:setFormData,coordinates:propertyCoordinates,setCoordinates:setPropertyCoordinates}=stockDraft;
   const canKeepPrivate=brokerSetup&&formData.country_code==='LK'&&['active','available','inactive'].includes(formData.status)&&
@@ -829,6 +830,11 @@ const PropertyForm = () => {
       }
 
       toast.success(`Property ${id ? 'updated' : 'created'} successfully!`);
+      if(privateHome&&entry?.find){
+        const key=selectionKey(user.id,activeTenantId);
+        const created=Array.isArray(result.data)?result.data[0]:result.data;
+        saveSelection(key,{property:created?.id,broker:readSelection(key).broker});
+      }
       navigate(privateHome?(entry?.find?entry.destination:'/dashboard/enquiries'):'/dashboard/properties');
     } catch (err) {
       console.error('Error saving property:', err);

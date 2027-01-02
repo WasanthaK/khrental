@@ -97,5 +97,17 @@ try{
   await Promise.all([page.waitForNavigation({waitUntil:'networkidle0'}),page.click('button[type="submit"]')]);
   assert.equal(new URL(page.url()).pathname,'/dashboard/properties/new');
   assert.ok((await page.$eval('body',e=>e.innerText)).includes('First property setup fixture'));
+  for(const broker of ['find','join','find-si','join-si']){
+    const url=createPublicSignupVerificationLink({token,accountChallenge:challengeId,broker,baseUrl:origin});
+    await page.goto(url,{waitUntil:'networkidle0'});
+    await page.waitForSelector('button[type="submit"]');
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(await page.$('input[type="password"]'),null);
+    assert.equal(await page.$eval('main',el=>el.lang),broker.endsWith('-si')?'si':'en');
+    await page.click('button[type="submit"]');
+    await page.waitForSelector('a.bg-blue-700[href="/login?broker='+broker+'"]');
+    assert.equal(forbiddenAuth,0);
+  }
+  console.log('BROKER_VERIFICATION_RETURN=PASS find join find-si join-si');
   console.log('ACCOUNT_EMAIL_VERIFICATION_BROWSER=PASS existing_owner_send retry draft_reload country request_identity token_scrub explicit_verification no_password no_account_switch isolated_entry desktop_mobile first_property_continuation');
 }finally{await browser?.close();await new Promise(r=>server?server.close(r):r());await vite?.close();}

@@ -1,3 +1,4 @@
+import {selectionKey,readSelection,resumeSelection,saveSelection} from '../src/utils/brokerSelection.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
@@ -74,4 +75,36 @@ test('Registration email carries only the selected task across browsers and clea
       history:{replaceState(){}}});
     assert.equal(result.token,null);
   }
+});
+
+test('English and Sinhala district searches work in both directions, including partial and combined queries',()=>{
+  const profiles=[{name:'East',district:'Colombo'},{name:'Hill',district:'මහනුවර'},
+    {name:'Tea',district:'Nuwara Eliya'},{name:'Port',district:'ත්‍රිකුණාමලය'}];
+  for(const [term,index] of [['කොළඹ',0],['EAST කොළ',0],['Kandy',1],['tea නුවරඑළිය',2],['Trincomalee',3]]){
+    assert.deepEqual(filterBrokers(profiles,term),[profiles[index]]);
+  }
+  assert.deepEqual(filterBrokers(profiles,'කොළඹ Hill'),[]);
+});
+
+test('restore choices only for the same account, workspace and currently eligible records, never payment consent',t=>{
+  const values=new Map();
+  const original=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+    getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)
+  }});
+  t.after(()=>{if(original){Object.defineProperty(globalThis,'sessionStorage',original);}else{delete globalThis.sessionStorage;}});
+  const key=selectionKey('owner','workspace');
+  const homes=[{id:'one'},{id:'two'}],brokers=[{id:'chosen'}];
+  saveSelection(key,{property:'two',broker:'chosen',agree:true,fee:100,days:7});
+  assert.deepEqual(Object.keys(JSON.parse(values.get(key))).sort(),['broker','expires','property']);
+  assert.deepEqual(resumeSelection(key,homes,brokers),{property:'two',broker:'chosen'});
+  assert.deepEqual(resumeSelection(key,[homes[0]],brokers),{property:'',broker:''});
+  assert.deepEqual(resumeSelection(key,homes,[]),{property:'two',broker:''});
+  for(const other of [selectionKey('other','workspace'),selectionKey('owner','other'),null]){
+    assert.deepEqual(readSelection(other),{});
+  }
+  values.set(key,JSON.stringify({property:'two',broker:'chosen',expires:Date.now()-1}));
+  assert.deepEqual(readSelection(key),{});assert.equal(values.has(key),false);
+  values.set(key,'corrupt');assert.deepEqual(readSelection(key),{});
+  saveSelection(key,{});assert.equal(values.size,0);
 });

@@ -21,49 +21,58 @@ export default function OwnerSetup(){
   const createAnotherWorkspace=selected.get('newWorkspace')==='1';
   // A signed-in account returning from a previously issued verification
   // link must keep its original property country, including a local draft.
-  const continuingAccount=isAuthenticated&&!createAnotherWorkspace;
+  const lkOnly=!!find||createAnotherWorkspace;
+  const continuingAccount=isAuthenticated&&!lkOnly;
   const selectedCountry=continuingAccount&&selected.get('country')==='BN'?'BN':'LK';
   const hydratedDraftKey=useRef(null);
   const [draftCountry,setCountry]=useState(selectedCountry);
   // A route transition can run before the current workspace's state is
   // cleared. Never render or submit its market for a new workspace.
-  const country=createAnotherWorkspace?'LK':draftCountry;
+  const country=lkOnly?'LK':draftCountry;
   const [name,setName]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [needsVerification,setNeedsVerification]=useState(false);
   const [verificationMessage,setVerificationMessage]=useState('');
-  const [draftIdentity,setDraftIdentity]=useState(null);
+  const [readyDraftKey,setReadyDraftKey]=useState(null);
   const [saveMessage,setSaveMessage]=useState('');
   const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
-  const draftKey='quixo.owner-setup.draft.'+identity+(createAnotherWorkspace?'.additional':'');
+  const legacyKey='quixo.owner-setup.draft.'+identity+(createAnotherWorkspace?'.additional':'');
+  const draftKey=lkOnly?legacyKey+'.LK':legacyKey;
+  // The existing progress API has one primary draft slot. Never autosave
+  // an additional workspace or a different market into that slot.
+  const tabOnly=createAnotherWorkspace||(find&&user?.ownerOnboarding?.country==='BN');
   useEffect(()=>{
     if(contextUnavailable){return;}
     if(existingProperties&&!createAnotherWorkspace){
-      hydratedDraftKey.current=null;setCountry(selectedCountry);setDraftIdentity(null);return;
+      hydratedDraftKey.current=null;setCountry(selectedCountry);setReadyDraftKey(null);return;
     }
     if(hydratedDraftKey.current===draftKey){return;}
     hydratedDraftKey.current=draftKey;
-    let draft=!createAnotherWorkspace?user?.ownerOnboarding:null;
-    try{if(!draft){draft=identity?JSON.parse(sessionStorage.getItem(draftKey)):null;}}catch{/* Draft storage is optional. */}
-    const valid=draft&&(draft.country==='LK'||continuingAccount)&&typeof draft.name==='string'&&draft.name.length<=200&&['LK','BN'].includes(draft.country)&&
+    const read=key=>{
+      try{return identity?JSON.parse(sessionStorage.getItem(key)):null;}
+      catch{return null;}
+    };
+    const valid=draft=>draft&&['LK','BN'].includes(draft.country)&&(!lkOnly||draft.country==='LK')&&
+      typeof draft.name==='string'&&draft.name.length<=200&&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft.requestId||'');
-    setName(valid?draft.name:'');setCountry(valid?draft.country:selectedCountry);
+    const draft=[lkOnly&&read(draftKey),!createAnotherWorkspace&&user?.ownerOnboarding,read(legacyKey)].find(valid);
+    setName(draft?.name||'');setCountry(draft?.country||selectedCountry);
     setError('');setBusy(false);setNeedsVerification(false);setVerificationMessage('');setSaveMessage('');
-    setRequestId(valid?draft.requestId:crypto.randomUUID());setDraftIdentity(identity);
-  },[identity, continuingAccount, createAnotherWorkspace, contextUnavailable, existingProperties, draftKey, user?.ownerOnboarding, selectedCountry]);
+    setRequestId(draft?.requestId||crypto.randomUUID());setReadyDraftKey(draftKey);
+  },[identity, legacyKey, lkOnly, createAnotherWorkspace, contextUnavailable, existingProperties, draftKey, user?.ownerOnboarding, selectedCountry]);
   useEffect(()=>{
-    if(!identity||draftIdentity!==identity){return;}
+    if(!identity||readyDraftKey!==draftKey){return;}
     try{sessionStorage.setItem(draftKey,JSON.stringify({name,country,requestId}));}catch{/* Keep the current form usable without storage. */}
-  },[identity, draftIdentity, name, country, requestId, draftKey]);
+  },[identity, readyDraftKey, name, country, requestId, draftKey]);
   useEffect(()=>{
-    if(contextUnavailable||!identity||draftIdentity!==identity||loading||busy||!isAuthenticated||(existingProperties&&!createAnotherWorkspace)){return;}
-    setSaveMessage('Saving setup…');
+    if(tabOnly||contextUnavailable||!identity||readyDraftKey!==draftKey||loading||busy||!isAuthenticated||(existingProperties&&!createAnotherWorkspace)){return;}
+    setSaveMessage(si?'සුරකිමින්…':'Saving setup…');
     let active=true;
     const timer=setTimeout(()=>{
       saveQueue.current=saveQueue.current.catch(()=>{}).then(async()=>{
       if(!active){return;}
-      setSaveMessage('Saving setup…');
+      setSaveMessage(si?'සුරකිමින්…':'Saving setup…');
       try{
         const {data,error:sessionError}=await getPlatformClient().auth.getSession();
         if(!active){return;}
@@ -72,12 +81,12 @@ export default function OwnerSetup(){
           headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},
           credentials:'omit',cache:'no-store',body:JSON.stringify({name,country,requestId})});
         if(!response.ok){throw new Error('save');}
-        if(active&&currentIdentity.current===identity){setSaveMessage('Setup saved. You can continue after signing in again.');}
+        if(active&&currentIdentity.current===identity){setSaveMessage(si?'සුරකින ලදී. නැවත පිවිසී ඉදිරියට යා හැකියි.':'Setup saved. You can continue after signing in again.');}
       }catch{if(active&&currentIdentity.current===identity){setSaveMessage('Your latest changes could not be saved. Keep this page open or continue below to retry.');}}
       });
     },400);
     return()=>{active=false;clearTimeout(timer);};
-  },[identity,draftIdentity,name,country,requestId,loading,busy,isAuthenticated,existingProperties,createAnotherWorkspace,contextUnavailable]);
+  },[identity,draftKey,si,tabOnly,readyDraftKey,name,country,requestId,loading,busy,isAuthenticated,existingProperties,createAnotherWorkspace,contextUnavailable]);
   const requestVerification=async()=>{
     if(busy){return;}const actorAtStart=identity;setBusy(true);setError('');setVerificationMessage('');
     try{
@@ -86,11 +95,11 @@ export default function OwnerSetup(){
       if(currentIdentity.current!==actorAtStart||String(data.session.user?.id)!==actorAtStart){return;}
       const response=await fetch('/api/public-signup/account-challenge',{method:'POST',
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},
-        credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({country})});
+        credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({country,...(find?{broker:entry.task}:{})})});
       const body=await response.json().catch(()=>null);
       if(currentIdentity.current!==actorAtStart){return;}
       if(!response.ok||body?.data?.accepted!==true){throw new Error(body?.error||'We couldn’t request your verification email. Please try again.');}
-      setVerificationMessage(body.data.message);
+      setVerificationMessage(si?'ඔබේ ඊමේල් පණිවිඩ පරීක්ෂා කරන්න.':body.data.message);
     }catch(err){if(currentIdentity.current===actorAtStart){setError(err.message);}}
     finally{if(currentIdentity.current===actorAtStart){setBusy(false);}}
   };
@@ -107,7 +116,7 @@ export default function OwnerSetup(){
         credentials:'omit',cache:'no-store',body:JSON.stringify({name:name.trim(),country,requestId})});
       const body=await response.json().catch(()=>null);
       if(currentIdentity.current!==actorAtStart){return;}
-      if(body?.code==='OWNER_VERIFICATION_REQUIRED'){setNeedsVerification(true);}
+      if(body?.code==='OWNER_VERIFICATION_REQUIRED'){setNeedsVerification(true);return;}
       if(!response.ok){throw new Error(body?.error||'We couldn’t create your workspace. Please try again.');}
       if(typeof body?.data?.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.data.id)){throw new Error('We couldn’t confirm your workspace. Please try again.');}
       const current=await client.auth.getSession();
@@ -149,7 +158,7 @@ export default function OwnerSetup(){
       <Link className="block rounded-lg bg-blue-700 p-3 text-center text-white" to={getOwnerContinuationPath({user,membership:existingMembership})||existingProperties}>{user?.ownerOnboarding?.step==='property'?'Continue to first property':'Open my properties'}</Link>
       {String(existingMembership?.role).toLowerCase()==='admin'&&<Link className="block underline" to={'/dashboard/properties/new?country='+country}>Add a property</Link>}
       <p className="text-sm text-slate-600">For a separately managed business, <Link className="underline" to={'/owner-start?country='+country+'&newWorkspace=1'}>set up another workspace</Link>.</p>
-    </section>:draftIdentity!==identity?<p role="status">{si?'රැඳී සිටින්න…':'Preparing your workspace…'}</p>:<form onSubmit={submit} className="space-y-4">
+    </section>:readyDraftKey!==draftKey?<p role="status">{si?'රැඳී සිටින්න…':'Preparing your workspace…'}</p>:<form onSubmit={submit} className="space-y-4">
       <p className="text-sm font-medium text-blue-700">{si?'ගිණුම ✓ → ඊමේල් තහවුරු කිරීම → දේපළ විස්තර → තැරැව්කරුවෙකු සොයන්න':<>Account ✓ → Email verification → Workspace → {find?'Find a Broker':'First property'}</>}</p>
       <h2 className="text-xl font-semibold">{si?'පියවර 3/4 · ඔබේ දේපළ කළමනාකරණ ගිණුම සකසන්න':'Step 3 of 4 · Set up your workspace'}</h2>
       <p className="text-sm text-slate-600">{si?'මේ ගිණුමෙන් ඔබේ සියලු දේපළ, ගිවිසුම් සහ බිල්පත් එක තැනක තබාගත හැකියි.':'A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.'}</p>
@@ -162,9 +171,9 @@ export default function OwnerSetup(){
       {saveMessage&&<p role="status" className="text-sm text-slate-600">{saveMessage}</p>}
       {error&&<p role="alert" className="text-rose-700">{error}</p>}
       {needsVerification&&<section aria-label="Verify your existing account" className="rounded-lg border border-blue-200 bg-blue-50 p-4 space-y-3">
-        <p>Verify your existing account’s email address to continue. We’ll keep your workspace details here.</p>
+        <p>{si?'ඉදිරියට යාමට ඊමේල් ලිපිනය තහවුරු කරන්න. ඔබේ විස්තර මෙහි රඳවා ගන්නෙමු.':'Verify your existing account’s email address to continue. We’ll keep your workspace details here.'}</p>
         <button type="button" disabled={busy} onClick={requestVerification} className="rounded-lg border border-blue-700 p-3 text-blue-800">
-          {busy?'Please wait…':verificationMessage?'Resend verification email':'Send verification email'}
+          {si?(busy?'රැඳී සිටින්න…':verificationMessage?'නැවත යවන්න':'තහවුරු කිරීමේ සබැඳිය යවන්න'):busy?'Please wait…':verificationMessage?'Resend verification email':'Send verification email'}
         </button>
         {verificationMessage&&<p role="status">{verificationMessage} {find?(si?'තහවුරු කළ පසු තැරැව්කරුවෙකු සොයන්න.':'After verifying, select Continue to Find a Broker.'):'After verifying, select Continue to first property.'}</p>}
       </section>}

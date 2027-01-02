@@ -39,10 +39,28 @@ export function brokerDestination(search, {user, membership=user?.membership}={}
   return owner ? entry.destination : entry.start;
 }
 
-export function filterBrokers(brokers, term) {
-  const words = term.trim().normalize().toLowerCase().split(/\s+/);
+// Compare district names in both scripts. Never translate people's names or
+// change what an approved broker chose to display.
+const normalize=value=>value.normalize().replace(/[\u200c\u200d]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
+const districts=[
+  ['Ampara','අම්පාර'],['Anuradhapura','අනුරාධපුරය','අනුරාධපුර'],
+  ['Badulla','බදුල්ල'],['Batticaloa','මඩකලපුව'],['Colombo','කොළඹ'],
+  ['Galle','ගාල්ල'],['Gampaha','ගම්පහ'],['Hambantota','හම්බන්තොට'],
+  ['Jaffna','යාපනය'],['Kalutara','කළුතර','කලුතර'],['Kandy','මහනුවර','නුවර'],
+  ['Kegalle','කෑගල්ල'],['Kilinochchi','කිලිනොච්චිය'],['Kurunegala','කුරුණෑගල'],
+  ['Mannar','මන්නාරම'],['Matale','මාතලේ'],['Matara','මාතර'],
+  ['Monaragala','Moneragala','මොනරාගල','මොණරාගල'],['Mullaitivu','මුලතිව්','මුලතිවු'],
+  ['Nuwara Eliya','නුවරඑළිය','නුවර එළිය'],['Polonnaruwa','පොළොන්නරුව','පොලොන්නරුව'],
+  ['Puttalam','පුත්තලම'],['Ratnapura','Rathnapura','රත්නපුර','රත්නපුරය'],
+  ['Trincomalee','ත්‍රිකුණාමලය'],['Vavuniya','වවුනියාව']
+].map(row=>row.map(normalize));
+const aliases=new Map(districts.flatMap(row=>row.map(d=>[d,row.join(' ')])));
+
+export function filterBrokers(brokers,term){
+  const words=normalize(term).split(' ');
   return brokers.filter(({name,district})=>{
-    const text = (name+' '+district).normalize().toLowerCase();
+    const area=normalize(district).replace(/\s+(?:district|දිස්ත්රික්කය|දිස්ත්රික්කයේ)$/u,'');
+    const text=normalize(name+' '+district)+' '+(aliases.get(area)||'');
     return words.every(word=>text.includes(word));
   });
 }

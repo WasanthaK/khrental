@@ -1,3 +1,4 @@
+import {selectionKey} from '../utils/brokerSelection.js';
 import {brokerEntry} from '../utils/brokerEntry.js';
 import MediaKit,{kitsEnabled} from '../components/broker/MediaKit.jsx';
 import {Coordination} from '../components/broker/Coordination.jsx';
@@ -58,7 +59,7 @@ const OwnerEnquiries=()=>{
   }
   if(find){return <section lang={entry.si?'si':'en'} className="max-w-3xl mx-auto p-4 space-y-4">
     <h1 className="text-2xl font-semibold">{entry.title}</h1>
-    {user?.id&&activeTenantId?<MediaKit owner entry={entry} key={user.id+':'+activeTenantId} call={viewingCall}/>:
+    {user?.id&&activeTenantId?<MediaKit owner entry={entry} storageKey={selectionKey(user.id,activeTenantId)} key={user.id+':'+activeTenantId} call={viewingCall}/>:
       <p role="status">{entry.si?'හිමිකරු ලෙස පිවිසෙන්න.':'Select your owner workspace to continue.'}</p>}
     <Link className="underline" to="/dashboard/enquiries">{entry.si?'සියලු විමසීම්':'All property enquiries'}</Link>
   </section>;}

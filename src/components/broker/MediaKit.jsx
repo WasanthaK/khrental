@@ -1,3 +1,4 @@
+import {saveSelection} from '../../utils/brokerSelection.js';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {choose} from './lettingText.js';
 import {sriTime} from './coordinationText.js';
@@ -99,7 +100,7 @@ function HandOver({homes,brokers,submit,busy}){
   </form>;
 }
 
-export default function MediaKit({call,owner=false,entry}){
+export default function MediaKit({call,owner=false,entry,storageKey}){
   const [data,setData]=useState(null),[notice,tell]=useState(''),[busy,setBusy]=useState(false);
   const [homeNotice,report]=useState('');
   const si=entry?.si??document.documentElement.lang.startsWith('si');
@@ -115,6 +116,7 @@ export default function MediaKit({call,owner=false,entry}){
         k.home.version===expected.home.version&&k.broker===expected.broker);
       if(!match){tell(t('The listing changed. Check the latest details and replace old posts.|දැන්වීම වෙනස් වුණා. නව විස්තර බලා පරණ දැන්වීම් වෙනස් කරන්න.'));}
       else if(body&&['appoint','acceptHome','publishHome','resumeHome','stopHome'].includes(body.action)){
+        if(finding&&body.action==='appoint'){saveSelection(storageKey,{});}
         tell('');report(body.action==='appoint'&&finding?
           choose('Invitation sent. The broker needs to accept it next.|ආරාධනාව යැව්වා. දැන් තැරැව්කරු එය පිළිගත යුතුයි.',si):body.action==='stopHome'?t('Appointment ended.|පත්වීම අවසන් කළා.'):t('Saved. Check the next step below.|සුරකින ලදී. මීළඟ පියවර පහතින් බලන්න.'));
       }
@@ -133,7 +135,7 @@ export default function MediaKit({call,owner=false,entry}){
       }
       return false;
     }finally{if(ticket===seq.current){setBusy(false);}}
-  },[call,finding,si]);
+  },[call,finding,si,storageKey]);
   useEffect(()=>{
     if(!kitsEnabled){return undefined;}
     const refresh=()=>{if(!document.hidden){load();}};
@@ -153,7 +155,7 @@ export default function MediaKit({call,owner=false,entry}){
         {kitsEnabled&&<button type="button" className="underline" onClick={()=>load()}>{local('Try again|නැවත උත්සාහ කරන්න')}</button>}</div>;
     }
     if(!data){return <p role="status">{local('Loading approved brokers…|අනුමත තැරැව්කරුවන් සොයමින්…')}</p>;}
-    return <HomeAppointments owner entry={entry} si={entry.si} placements={data.placements} brokers={data.brokers}
+    return <HomeAppointments owner entry={entry} storageKey={storageKey} si={entry.si} placements={data.placements} brokers={data.brokers}
       submit={load} busy={busy} notice={homeNotice} refresh={()=>load()}/>;
   }
   if(!kitsEnabled||(!notice&&!data)){return null;}

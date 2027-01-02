@@ -245,10 +245,11 @@ function usePracticeClock(test,load) {
   },[test,load]);
 }
 
-export function BrokerDesk({call,onPracticeRole,entry}) {
+export function BrokerDesk({call,onPracticeRole,entry,accountRecovery}) {
   const [si,setSi]=useState(()=>entry?.si??document.documentElement.lang.startsWith('si'));
   const copy=text=>translate(text,si);
   const joining=!!entry;
+  const [accountError,setAccountError]=useState(null);
   const practice=useRef(false),request=useRef(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async (body,offset=0)=>{
@@ -265,8 +266,12 @@ export function BrokerDesk({call,onPracticeRole,entry}) {
         return;
       }
       if (next.privateTest?.role) {practice.current=true;}
-      setDesk(next);warn('');
+      setDesk(next);setAccountError(null);warn('');
     } catch (e) {
+      if(joining&&!practice.current&&[401,403].includes(e.status)){
+        setDesk(null);setAccountError(e.status);warn('');return;
+      }
+      setAccountError(null);
       if(!joining||!body||practice.current){setDesk(null);}
       if (practice.current) {
         warn(e.status===409?
@@ -288,6 +293,7 @@ export function BrokerDesk({call,onPracticeRole,entry}) {
     return ()=>onPracticeRole?.(undefined);
   },[onPracticeRole,role]);
   if(entry&&!enabled){return <p role="status">{copy('Broker registration is currently unavailable.|තැරැව්කරුවන් ලියාපදිංචිය දැනට ලබා ගත නොහැක.')}</p>;}
+  if(entry&&accountError&&accountRecovery){return accountRecovery(accountError);}
   if(entry&&!desk&&!warning){return <p role="status">{copy('Checking your profile…|ඔබේ විස්තර පරීක්ෂා කරමින්…')}</p>;}
   if (!enabled||(!desk&&!warning)) {return null;}
   if (practice.current&&!desk&&warning) {return <section className="lk-flow" lang={si?'si':'en'} data-practice-recovery><div className="lk-body">

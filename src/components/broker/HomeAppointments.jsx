@@ -1,12 +1,17 @@
+import {resumeSelection,saveSelection} from '../../utils/brokerSelection.js';
 import {filterBrokers} from '../../utils/brokerEntry.js';
 import {useState} from 'react';
 import {sriTime} from './coordinationText.js';
 import {choose} from './lettingText.js';
 
-function AppointmentForm({homes,brokers,submit,busy,t,practice,entry}){
-  const [selected,pick]=useState(homes.length===1?homes[0].id:'');
+function AppointmentForm({homes,brokers,submit,busy,t,practice,entry,storageKey,assigned=false}){
+  const [saved]=useState(()=>resumeSelection(storageKey,homes,brokers));
+  const [selected,pick]=useState(saved.property);
   const [term,search]=useState('');
-  const [agent,select]=useState('');
+  const [agent,select]=useState(saved.broker);
+  const selectBroker=value=>{
+    select(value);saveSelection(storageKey,{property:selected,broker:value});
+  };
   const matches=entry?filterBrokers(brokers,term):[];
   const chosen=matches.find(b=>b.id===agent);
   const home=homes.find(h=>h.id===selected);
@@ -15,19 +20,20 @@ function AppointmentForm({homes,brokers,submit,busy,t,practice,entry}){
     {entry&&<div className="broker-search">
       <label>{t('Search by name or district|නම හෝ දිස්ත්‍රික්කය අනුව සොයන්න')}
         <input type="search" maxLength={140} value={term} disabled={busy}
-          onChange={event=>{search(event.target.value);select('');}}/>
+          onChange={event=>{search(event.target.value);selectBroker('');}}/>
       </label>
       <p role="status">{matches.length?t('Approved brokers|අනුමත තැරැව්කරුවන්')+' · '+matches.length:
         t('No matches. Try a different name or district.|ගැළපෙන අය නැහැ. වෙනත් නමක් හෝ දිස්ත්‍රික්කයක් උත්සාහ කරන්න.')}</p>
       {!matches.length&&<button type="button" onClick={()=>search('')}>{t('Show all brokers|සියල්ල පෙන්වන්න')}</button>}
       {matches.length>0&&<ul>
         {matches.map(b=><li key={b.id}>
-          {homes.length?<button type="button" disabled={busy} aria-pressed={agent===b.id} onClick={()=>select(b.id)}>
+          {!assigned?<button type="button" disabled={busy} aria-pressed={agent===b.id} onClick={()=>selectBroker(b.id)}>
             <span>{b.name} · {b.district}</span><strong>{agent===b.id?t('Selected|තෝරා ඇත'):t('Choose|තෝරන්න')}</strong>
           </button>:<span>{b.name} · {b.district}</span>}
         </li>)}
       </ul>}
-      {!homes.length&&<p>{t('To invite a broker, add a home that is not already assigned. You approve the advert later.|ආරාධනා කිරීමට තවම පවරා නැති නිවසක් එක් කරන්න. දැන්වීම පසුව අනුමත කරන්න.')}</p>}
+      {!homes.length&&assigned&&<p>{t('Your current appointments are below. You can search here without changing them.|දැනට ඇති පත්වීම් පහත බලන්න. ඒවා වෙනස් නොකර මෙහි සෙවිය හැකියි.')}</p>}
+      {!homes.length&&!assigned&&<p>{t('To invite a broker, add a home that is not already assigned. You approve the advert later.|ආරාධනා කිරීමට තවම පවරා නැති නිවසක් එක් කරන්න. දැන්වීම පසුව අනුමත කරන්න.')}</p>}
     </div>}
     {homes.length>0&&(!entry||chosen)&&<form key={chosen?.id} className="ad-actions" data-appoint onChange={event=>{
       if(['fee','period','agent'].includes(event.target.name)){event.currentTarget.elements.agree.checked=false;}
@@ -37,7 +43,9 @@ function AppointmentForm({homes,brokers,submit,busy,t,practice,entry}){
       submit({action:'appoint',property:selected,broker:form.get('agent'),days:Number(form.get('period')),fee:Number(form.get('fee')),agree:form.has('agree')});
     }}>
       <label>{t('Which home?|කුමන නිවසද?')}
-        <select name="property" required value={selected} onChange={event=>pick(event.target.value)}>
+        <select name="property" required value={selected} onChange={event=>{
+          pick(event.target.value);saveSelection(storageKey,{property:event.target.value,broker:agent});
+        }}>
           <option value="">{t('Choose a home|නිවසක් තෝරන්න')}</option>
           {homes.map(h=><option key={h.id} value={h.id}>{h.name} · {h.private?t('Private|පෞද්ගලික'):t('Listed|පළ කර ඇත')}</option>)}
         </select>
@@ -61,11 +69,11 @@ function AppointmentForm({homes,brokers,submit,busy,t,practice,entry}){
         {practice?t('I accept the sample fee. No money will move.|මම ආදර්ශ ගාස්තුව පිළිගනිමි. මුදල් හුවමාරු නොවේ.'):t('I agree to pay this fee by bank transfer or deposit at key handover.|යතුරු භාර දෙන විට බැංකු මාරුවකින් හෝ තැන්පතුවකින් මෙම ගාස්තුව ගෙවීමට එකඟ වෙමි.')}</label>
       <button className="lk-primary" disabled={busy||!home?.rent}>{t('Invite broker|තැරැව්කරුට ඇරයුම් කරන්න')}</button>
     </form>}
-    {!practice&&<a className="ad-preview" href={entry?.addHome||'/dashboard/properties/new?country=LK&private=1'}>{t('Add a private home|පෞද්ගලික නිවසක් එක් කරන්න')}</a>}
+    {!practice&&!assigned&&<a className="ad-preview" href={entry?.addHome||'/dashboard/properties/new?country=LK&private=1'}>{t('Add a private home|පෞද්ගලික නිවසක් එක් කරන්න')}</a>}
   </>;
 }
 
-export default function HomeAppointments({owner,placements,brokers,submit,busy,notice,refresh,entry,practice=false,si=document.documentElement.lang.startsWith('si')}){
+export default function HomeAppointments({owner,placements,brokers,submit,busy,notice,refresh,entry,storageKey,practice=false,si=document.documentElement.lang.startsWith('si')}){
   const t=pair=>choose(pair,si);
   const money=n=>t('Rs. |රු. ')+Number(n).toLocaleString('en-LK');
   if(!placements||(!owner&&!placements.items.length&&!notice)){return null;}
@@ -74,7 +82,7 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
     <summary>{entry?t('Choose a broker for your home|ඔබේ නිවස සඳහා තැරැව්කරුවෙකු තෝරන්න'):owner?t('Appoint a broker|තැරැව්කරුවෙකු පත් කරන්න'):t('Homes to manage|ඔබට භාර දුන් නිවාස')}</summary>
     <div className="lk-body">
       {notice&&<p role="status">{notice}</p>}
-      {entry&&(!items.length||homes.length>0)&&<AppointmentForm key={items.length} {...{homes,brokers,busy,submit,t,practice,entry}}/>}
+      {entry&&<AppointmentForm assigned={items.length>0&&!homes.length} key={items.length} {...{homes,brokers,busy,submit,t,practice,entry,storageKey}}/>}
       {items.map(row=>{
         const act=(action,fields={})=>submit({action,id:row.id,revision:row.revision,...fields});
         if(row.status==='orphaned'){return <article className="home-task" key={row.id} data-home-status="orphaned">
