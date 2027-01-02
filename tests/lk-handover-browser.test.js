@@ -1,4 +1,5 @@
 import {build} from 'vite';
+import {ownerPlanRates,previewTerms} from '../src/api/enquiries/ownerPlanPreview.js';
 import puppeteer from 'puppeteer';
 import sharp from 'sharp';
 import assert from 'node:assert/strict';
@@ -192,6 +193,8 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  }
  // Resume after a partial payment and change a non-binding preference by keyboard.
  state={version:6,handed:now,started:now};
+ const rates=ownerPlanRates({NODE_ENV:'test',LK_OWNER_PLAN_REVIEW_ENABLED:'true'});
+ f.planPreview=previewTerms(rates,width===360?0:1,now+45*86400000);
  rentRows=[{id:'bill-1',period:'2027-01',total:48000,paid:18000,receipts:1,due:'2027-01-05T00:00:00.000Z',status:'pending'}];
  const activeView={...view(),opening:{deposit:100000,firstRent:0},firstRentBeforeKeys:false};
  await page.evaluate(v=>window.flow(v),activeView);
@@ -206,9 +209,27 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  await page.focus('[data-interest]');await page.keyboard.press('Enter');
  await page.waitForSelector('[data-trial-choice=interest]');
  assert.equal(state.trialChoice.value,'interest');
+ const preview='[data-owner-preview=review]';
+ await page.waitForSelector(preview);
+ const copy=await page.$eval(preview,el=>el.innerText);
+ assert.ok(copy.includes('Lake house')&&copy.includes(lang==='si'?'මුදල් අය වන්නේ නැහැ':'won’t start a subscription'));
+ assert.ok(copy.includes(lang==='si'?'අවලංගු':'Cancel before'));
+ assert.deepEqual(await page.$$eval(preview+' dd',els=>els.map(e=>e.innerText)),width===360?['1','Rs. 0','Rs. 750']:['2','Rs. 0','Rs. 900']);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ if(screen){await (await page.$('[data-trial-choice]')).screenshot({path:screen+'/plan-'+lang+'-'+width+'.png'});}
+ assert.ok(await page.$('[data-confirm-preview]:disabled'));
+ await page.focus(preview+' input');await page.keyboard.press('Space');
+ await page.waitForSelector('[data-confirm-preview]:enabled');
+ await page.focus('[data-confirm-preview]');await page.keyboard.press('Enter');
+ await page.waitForSelector('[data-owner-preview=saved]');
+ assert.equal(state.trialChoice.selection.monthly,f.planPreview.monthly);
+ assert.ok((await page.$eval('[data-owner-preview=saved]',el=>el.innerText)).includes(lang==='si'?'ගෙවීම වෙනම':'confirm payment separately'));
+ assert.equal(await page.$('[data-confirm-preview]'),null);
  await page.focus('[data-records-only]');await page.keyboard.press('Enter');
  await page.waitForSelector('[data-trial-choice=records]');
  assert.equal(state.trialChoice.value,'records');
+ assert.equal(state.trialChoice.selection,undefined);
+ assert.equal(await page.$('[data-owner-preview]'),null);
  assert.equal(state.started,now);
  await page.evaluate(()=>window.intro());await page.waitForSelector('[data-introductions]');
  await page.evaluate(v=>window.flow(v),{...activeView,trial:{status:'ended'},records:rentRows,statement:undefined,actions:[]});

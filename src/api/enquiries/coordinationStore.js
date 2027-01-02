@@ -216,7 +216,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
   }
   const {f,viewing}=await facts(q,e,row,env);
   if (['active','closed'].includes(f.agreement)) {
-    const result=await ordinaryHandover(q,{e,row,f,role,who,body,checkWrite});
+    const result=await ordinaryHandover(q,{e,row,f,role,who,body,checkWrite,env});
     if (result) {return result;}
     if (f.agreement==='closed') {guard(body===undefined&&role!=='broker');return {view:null};}
   }
