@@ -91,6 +91,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const pending=()=>q(`INSERT management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
     VALUES(@tenantId,@account,@price,'LK','[]')`,{tenantId,account,price});
   const activated=new Set();
+  let firstHome;
   for (const [index,paper,required] of [[0,false,true],[1,true,false],[2,false,false],[3,true,true],[4,false,false],[5,false,true],[6,true,true]]) {
     const direct=index===4,replaced=index===5,lead=replaced?'relief':'broker';
     const name='Ordinary house '+index;
@@ -582,6 +583,40 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.deepEqual(saved.trial,current.trial);
       assert.deepEqual(await read('broker'),paid);
       assert.deepEqual(await read('visitor'),initial);
+      assert.equal(saved.planPreview,undefined);
+      const flag=process.env.LK_OWNER_PLAN_REVIEW_ENABLED;
+      process.env.LK_OWNER_PLAN_REVIEW_ENABLED='true';
+      try {
+        const quote=await read('free');
+        assert.equal(quote.planPreview.monthly,750);
+        assert.equal(quote.planPreview.trialEnd,saved.trial.end);
+        assert.equal(quote.planPreview.selected,false);
+        const action='saveOwnerPlan',data={acknowledged:true};
+        await act('broker',action,data,404);
+        await act('visitor',action,data,404);
+        await act('free',action,{...data,charge:true},400);
+        await act('free',action,{acknowledged:false},400);
+        const confirm={action,revision:quote.revision,data};
+        const order=await one(`INSERT dbo.management_live_orders(id,tenant_id,actor_id,merchant_id,product_id,price_id,quantity,inventory_hash)
+          OUTPUT inserted.id VALUES(NEWID(),@tenantId,@actor,'sample','sample','sample',1,REPLICATE('1',64))`,{tenantId,actor:free.id});
+        try {
+          assert.equal((await read('free')).planPreview,undefined);
+          await api('free',path,confirm,409);
+        } finally {
+          await q('DELETE dbo.management_live_orders WHERE tenant_id=@tenantId AND id=@orderId',{tenantId,orderId:order.id});
+        }
+        const accept=()=>api('free',path,confirm,null);
+        assert.deepEqual((await Promise.all([accept(),accept()])).sort(),[200,409]);
+        const selectedPlan=await read('free');
+        assert.equal(selectedPlan.planPreview.selected,true);
+        assert.deepEqual(selectedPlan.trial,current.trial);
+        assert.deepEqual(await read('broker'),paid);
+        assert.deepEqual(await read('visitor'),initial);
+        assert.deepEqual(await freeState(),{accounts:0,commands:0});
+      } finally {
+        if(flag===undefined){delete process.env.LK_OWNER_PLAN_REVIEW_ENABLED;}else{process.env.LK_OWNER_PLAN_REVIEW_ENABLED=flag;}
+      }
+      assert.deepEqual(await read('free'),saved);
       const second=saved.statement[0],billPath='test-billing/invoices/'+second.id;
       const remind='test-reminders/invoices/'+second.id+'/send-reminder';
       await api('free',remind,{},409);
@@ -589,6 +624,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       await api('owner',remind,{},404);
       const records=await act('free','keepRecords');
       assert.equal(records.trialChoice.value,'records');
+      assert.equal((await one("SELECT JSON_QUERY(details,'$.trialChoice.selection') AS preview FROM dbo.lk_home_handovers WHERE agreement_id=@agreement",{agreement})).preview,null);
+      console.log('LK_OWNER_PLAN_REVIEW_ENABLED=PASS owner_only duplicate_denied pending_checkout_blocked records_only no_billing');
       assert.deepEqual(records.trial,current.trial);
       // Only the proof-storage boundary is simulated. Decisions and receipts
       // run through the real billing endpoints with the owner's session.
@@ -631,9 +668,34 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       assert.equal(settled.statement[0].status,'paid');
       assert.equal(reminders.length,1);
       assert.deepEqual(await freeState(),{accounts:0,commands:0});
+      firstHome={act,read};
       console.log('LK_RENT_MANAGEMENT=PASS interest records_only no_charge corrected_proof partial two_receipts captured_reminder cross_workspace_denied');
     }
-    if (index===1) {await close();}
+    if (index===1) {
+      const flag=process.env.LK_OWNER_PLAN_REVIEW_ENABLED;
+      process.env.LK_OWNER_PLAN_REVIEW_ENABLED='true';
+      try {
+        // Real concurrent trials. An interest click alone must not increase the quote.
+        const first=await firstHome.act('free','expressInterest');
+        const second=await act('free','expressInterest');
+        assert.equal(first.planPreview.monthly,750);
+        assert.equal(second.planPreview.monthly,750);
+        const action='saveOwnerPlan',data={acknowledged:true};
+        await firstHome.act('free',action,data);
+        await api('free',path,{action,revision:second.revision,data},409);
+        const selected=await act('free',action,data);
+        assert.equal(selected.planPreview.homes,2);
+        assert.equal(selected.planPreview.monthly,900);
+        assert.equal((await firstHome.read('free')).planPreview.monthly,900);
+        await close();
+        assert.equal((await firstHome.read('free')).planPreview.monthly,750);
+        await firstHome.act('free','keepRecords');
+        assert.deepEqual(await freeState(),{accounts:0,commands:0});
+        console.log('LK_OWNER_PLAN_PORTFOLIO=PASS two_homes stale_price_blocked closed_home_excluded no_billing');
+      } finally {
+        if(flag===undefined){delete process.env.LK_OWNER_PLAN_REVIEW_ENABLED;}else{process.env.LK_OWNER_PLAN_REVIEW_ENABLED=flag;}
+      }
+    }
     assert.equal((await read('free')).fee.receipt.id,paid.fee.receipt.id);
     if(index===2){
       await act('free','rateService',{score:4},404);

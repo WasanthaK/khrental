@@ -74,11 +74,20 @@ export function handoverView(f,s,role,now) {
   }
   projectFee(view,f,s,now);
   if (owner && ['active','ended'].includes(view.trial?.status)) {
-    if (s.trialChoice) {view.trialChoice=s.trialChoice;}
+    if (s.trialChoice) {
+      const {value,at}=s.trialChoice;
+      view.trialChoice={value,at};
+    }
     if (view.trial.status==='active') {
       const dispute=view.fee?.dispute;
       const reviewRequired=view.review || view.fee?.remaining>0 || f.paymentReview ||
         (dispute && (dispute.needsDelivery || !['settled','dismissed','adjusted'].includes(dispute.stage)));
+      if (!reviewRequired&&s.trialChoice?.value==='interest'&&f.planPreview&&
+          f.planPreview.trialEnd===view.trial.end) {
+        const selected=s.trialChoice.selection?.version===f.planPreview.version;
+        view.planPreview={...f.planPreview,selected};
+        if (!selected) {actions.push('saveOwnerPlan');}
+      }
       if (!reviewRequired && s.trialChoice?.value!=='interest') {actions.push('expressInterest');}
       if (s.trialChoice?.value!=='records' && (!reviewRequired || s.trialChoice?.value==='interest')) {
         actions.push('keepRecords');
@@ -97,6 +106,13 @@ export function advanceHandover(f,previous,role,body,now) {
   guard(view.revision===revision,409);
   guard(view.actions.includes(action));
   const s={...previous,version:(previous.version||0)+1};
+  if (action==='saveOwnerPlan') {
+    exact(data,['acknowledged']);
+    guard(data.acknowledged===true,400);
+    // The owner-only revision already binds the current terms, home and end date.
+    // Keep the saved quote inside the reversible preference. Never extend a trial.
+    return {...previous,trialChoice:{...previous.trialChoice,selection:{...f.planPreview,at:now}}};
+  }
   if (action==='expressInterest'||action==='keepRecords') {
     exact(data,[]);
     // This is a revocable preference, never authority to start or cancel a plan.

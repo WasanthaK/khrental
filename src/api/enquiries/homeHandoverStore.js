@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import {exact,guard,sameId} from './coordination.js';
-import {advanceHandover,handoverView} from './homeHandover.js';
+import {ownerPlanPreview} from './ownerPlanPreview.js';
+import {advanceHandover,handoverView,trialView} from './homeHandover.js';
 import {rehearsalExists} from '../leaseRehearsal.js';
 
 const one=async(q,sql,params)=>(await q(sql,params))[0];
@@ -130,7 +131,7 @@ export async function savePrivatePhoto(q,agreement,state,body){
 }
 
 async function persist(q,key,prev,state,role,actor,body) {
-  if (body.action==='expressInterest'||body.action==='keepRecords') {
+  if (['expressInterest','keepRecords','saveOwnerPlan'].includes(body.action)) {
     guard(role==='owner'&&sameId(actor,key.principal));
     guard(await one(q,`UPDATE dbo.lk_home_handovers
       SET details=JSON_MODIFY(details,'$.trialChoice',JSON_QUERY(@choice))
@@ -183,7 +184,7 @@ async function persist(q,key,prev,state,role,actor,body) {
 }
 
 // Called only inside the enquiry store's verified serializable transaction.
-export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
+export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite,env}) {
   const tables=await schema(q);
   if (!tables.ready||typeof f.firstRentBeforeKeys!=='boolean') {return null;}
   const key={tenant:e.tenant_id,home:e.property_id,id:e.id,agreement:f.agreementId,renter:e.seeker_id};
@@ -252,6 +253,12 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
   facts.paymentReview=rows?.some(r=>r.awaiting>0||r.correction||r.paid>r.total||
     ['verification_pending','rejected'].includes(r.status)||
     (r.status!=='draft'&&r.paid<r.total&&r.due&&new Date(r.due).toISOString().slice(0,10)<today));
+  if (rows&&lease.ready&&!facts.paymentReview) {
+    const trial=trialView(state,now);
+    if (trial?.status==='active'&&(state.trialChoice?.value==='interest'||body?.action==='expressInterest')) {
+      facts.planPreview=await ownerPlanPreview(q,key,env,trial.end);
+    }
+  }
   if (!closed&&!state.handed&&lease.ready&&role!=='broker') {
     facts.credits=await moveCredits(q,key,lease,facts.required);
   }

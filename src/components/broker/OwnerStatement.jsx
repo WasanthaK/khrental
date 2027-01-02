@@ -1,3 +1,4 @@
+import {OwnerPlanPreview} from './OwnerPlanPreview.jsx';
 import {useState} from 'react';
 import {rupees} from './coordinationText.js';
 import {translate} from './lettingText.js';
@@ -59,12 +60,13 @@ export function TrialChoice({v,send,si}){
   const choice=v.trialChoice?.value;
   return <section className="mt-4 border-t" data-trial-choice={choice||'none'}>
     <h3>{t('After the trial|අත්හදා බැලීමෙන් පසු')}</h3>
-    <p>{t('New rent drafts stop. You can still open the agreement, issued invoices and receipts.|නව කුලී කෙටුම්පත් සැකසීම නවතී. ගිවිසුම, නිකුත් කළ ඉන්වොයිසි සහ රිසිට්පත් තවමත් බලන්න පුළුවන්.')}</p>
-    {choice&&<p role="status" className="lk-role">{t(choice==='interest'?
+    <p>{t('Without a plan, you can still view the agreement, issued invoices and receipts. You won’t be able to create new rent invoices.|සැලසුමක් නැතත් ගිවිසුම, නිකුත් කළ ඉන්වොයිසි සහ රිසිට්පත් බලන්න පුළුවන්. අලුත් කුලී ඉන්වොයිසි හදන්න බැහැ.')}</p>
+    {choice&&!v.planPreview&&<p role="status" className="lk-role">{t(choice==='interest'?
       'Interest saved. You have not subscribed.|ඔබේ කැමැත්ත සුරැකුණා. ගෙවන සැලසුමක් ආරම්භ වී නැහැ.':
       'Records only selected. Your trial runs to the end date.|වාර්තා පමණක් තෝරා ඇත. අත්හදා බැලීම අවසන් දිනය දක්වා පවතී.')}</p>}
+    {v.planPreview&&<OwnerPlanPreview key={v.revision} v={v} si={si} send={send}/>}
     {(interest||records)&&<div className="lk-buttons">
-      <span>{t('Optional. No subscription or charge.|තේරීම අනිවාර්ය නැහැ. සැලසුමක් ඇරඹෙන්නේ හෝ මුදල් අය වන්නේ නැහැ.')}</span>
+      {!v.planPreview&&<span>{t('Optional. No subscription or charge.|තේරීම අනිවාර්ය නැහැ. සැලසුමක් ඇරඹෙන්නේ හෝ මුදල් අය වන්නේ නැහැ.')}</span>}
       {interest&&<button type="button" data-interest onClick={()=>send('expressInterest',{})}>{t('I’m interested in continuing|දිගටම භාවිත කිරීමට කැමතියි')}</button>}
       {records&&<button type="button" data-records-only onClick={()=>send('keepRecords',{})}>{t('Keep records only|වාර්තා පමණක් තබාගන්න')}</button>}
     </div>}
