@@ -215,6 +215,7 @@ function Commission({v,send,loadSlip}) {
     <p>{t('Confirmed|තහවුරු කළ මුදල')} · {rupees(f.paid)}<br/>
       <strong>{t('Still due|ගෙවීමට ඉතිරි මුදල')} · {rupees(f.remaining)}</strong></p>
     <Receipts entries={f.credits}/>
+    {f.unpaid&&!f.dispute&&<p role="status">{t('The broker reported an unpaid balance. Check with each other before paying again.|ගෙවීමට ඉතිරි මුදලක් ඇති බව තැරැව්කරු දන්වා ඇත. නැවත ගෙවීමට පෙර අනෙක් පාර්ශ්වයෙන් විමසන්න.')}</p>}
     {f.verified&&<p role="status">{t(broker?'Payment complete · Receipt issued|ගෙවීම අවසන් · රිසිට්පත නිකුත් විය':'Payment complete · Your proof matched|ගෙවීම අවසන් · සාක්ෂිය ගැළපුණා')}</p>}
     {f.status==='mismatch'&&<p role="status">{t('The credit did not match. The owner should check the payment and send the correct slip.|ගිණුමට බැර වූ මුදල නොගැළපේ. හිමිකරු ගෙවීම පරීක්ෂා කර නිවැරදි පත්‍රිකාව යවන්න.')}</p>}
     {v.actions.includes('sendSlip')&&<>
@@ -238,7 +239,7 @@ function Commission({v,send,loadSlip}) {
         <button data-mismatch onClick={()=>send('reportMismatch',{})}>{t('The credit does not match|බැර වූ මුදල නොගැළපේ')}</button>
       </>}
     </>}
-    <CustomerCase v={v} send={send} loadSlip={loadSlip} PhotoForm={BankSlip}/>
+    <CustomerCase key={v.fee.dispute?.history.length} v={v} send={send} loadSlip={loadSlip} PhotoForm={BankSlip}/>
   </section>;
 }
 
@@ -269,7 +270,8 @@ export default function HomeHandover({view:v,busy,warning,send,refresh,loadSlip}
         v.role!=='broker'&&<KeySteps v={v} send={send}/>}
       {v.review&&<p className="lk-warning">{t('Quixo support needs to review this broker fee. Wait before paying.|මෙම තැරැව් ගාස්තුව ක්වික්සෝ සහාය අංශය පරීක්ෂා කළ යුතුයි. ගෙවීමට පෙර රැඳී සිටින්න.')}
         {v.caseId&&<> <a className="underline" href={'mailto:support@quixo.online?subject=Broker%20fee%20'+v.caseId}>{t('Contact support about case|සහාය අංශයට දන්වන්න')} · {v.caseId}</a></>}</p>}
-      {v.fee&&<Commission key={v.revision} v={v} send={send} loadSlip={loadSlip}/>}
+      {/* Keep a redacted draft through trial and rating changes. Reset it when the payment changes. */}
+      {v.fee&&<Commission key={`${v.fee.pending??'new'}:${v.fee.remaining}:${v.fee.status}`} v={v} send={send} loadSlip={loadSlip}/>}
       {v.rating&&(v.rating.submitted||v.fee?.scores||v.actions.includes('rateService'))&&<ServiceRating v={v} send={send}/>}
       {v.trial&&<Trial v={v} send={send} refresh={refresh}/>}
       <button type="button" className="mt-4" data-refresh onClick={refresh}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>

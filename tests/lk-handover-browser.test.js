@@ -98,11 +98,14 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  state={version:3,fee:f.fee,handed:now};
  await page.evaluate(v=>window.flow(v),view());await page.waitForSelector('[data-slip-form] summary');
  await page.click('[data-slip-form] summary');await page.type('input[name=reference]','DEPOSIT1234');
+ await page.$eval('[data-slip-form] input[name=amount]',el=>{el.value='20000';});
  await upload();
- const inputs=()=>page.evaluate(()=>({fileCount:document.querySelector('input[type=file]').files.length,reference:document.querySelector('input[name=reference]').value,redacted:document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[3]===255&&document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[0]<5}));
- const before=await inputs();assert.deepEqual(before,{fileCount:1,reference:'DEPOSIT1234',redacted:true});
+ const inputs=()=>page.evaluate(()=>({amount:document.querySelector('[data-slip-form] input[name=amount]').valueAsNumber,
+   fileCount:document.querySelector('input[type=file]').files.length,reference:document.querySelector('input[name=reference]').value,redacted:document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[3]===255&&document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[0]<5}));
+ const before=await inputs();assert.deepEqual(before,{amount:20000,fileCount:1,reference:'DEPOSIT1234',redacted:true});
  await page.click(width===360?'[data-trial-start]':'[data-trial-decline]');
  await page.waitForSelector(width===360?'[data-trial=active]':'[data-trial=declined]');
+ assert.deepEqual(await inputs(),before);
  await page.evaluate(()=>{window.rejectSlip=true;});
  await page.click('[data-send-slip]');await page.waitForSelector('[role=alert]');
  assert.deepEqual(await inputs(),before);
@@ -110,7 +113,7 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  await page.click('[data-refresh]');await page.waitForSelector('[data-fee] [role=status]');
  summary.afterTrial=await inputs();assert.deepEqual(summary.afterTrial,before);
  await page.click('[data-slip-form] button[type=reset]');
- assert.deepEqual(await inputs(),{fileCount:0,reference:'',redacted:false});
+ assert.deepEqual(await inputs(),{amount:f.fee,fileCount:0,reference:'',redacted:false});
  const tenant=status=>({handoverEnquiry:'abcf1234-abcd-abcd-abcd-000000000051',agreement:{id:'lease1',propertyid:'lake',rentamount:48000,terms:{currency:'LKR'},status,signature_status:'completed'},property:{name:'Lake house'},rentee:{name:'Example Renter',auth_id:'yes'},canSetBillingSchedule:true,canConfirmFirstRent:true,firstRentBeforeKeys:true,readiness:{checks:{firstRentSatisfied:status==='active',agreementSigned:true,moveInChecklistComplete:true},requiredDeposit:100000,canActivate:false},checklist:{items:[{id:'1',status:'completed',label:'Entry'}]}});
  await page.evaluate(x=>window.tenant(x),tenant('signed'));await page.waitForSelector('[name=received]');
  summary.deposit=await page.evaluate(()=>({scrollWidth:document.documentElement.scrollWidth,activation:document.querySelector('aside button').innerText,rent:document.querySelector('[name=received]').closest('form').querySelector('button').innerText,rule:document.querySelector('[data-rent-rule]').innerText}));
