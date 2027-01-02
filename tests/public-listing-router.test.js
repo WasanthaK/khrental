@@ -336,3 +336,30 @@ test('private pilot preview rejects absent tenant property before eligibility lo
   assert.equal((await makeCall(router,'GET','/'+property+'/pilot-preview',undefined,actor)).status,404);
   assert.equal(reads,0);
 });
+
+test('Catalog search forwards public filters and returns only the last visible public ID for continuation',async()=>{
+  const calls=[];
+  const homes=Array.from({length:51},(_,i)=>({...row,public_id:'44444444-4444-4444-8444-'+String(i+1).padStart(12,'0')}));
+  const router=createPublicListingsRouter({
+    env:{PUBLIC_LISTING_READ_ENABLED:'true',PUBLIC_LISTING_SHARED_RATE_LIMIT_READY:'true'},
+    rateLimit:async()=>true,list:async(country,filters)=>{
+      calls.push({country,filters});return filters.after?homes.slice(50):homes;
+    }
+  });
+  const url='/?country=LK&location=%20Colombo%20&type=residential&maxRent=200000&pilotId=ignored';
+  const first=await makeCall(router,'GET',url);
+  assert.equal(first.status,200);
+  assert.deepEqual(calls[0],{country:'LK',filters:{location:'Colombo',type:'residential',maxRent:'200000',after:'',pilotId:''}});
+  assert.equal(first.body.data.length,50);
+  assert.equal(first.body.next,homes[49].public_id);
+  assert.doesNotMatch(JSON.stringify(first.body),/private_source_id|redacted_by_contract/);
+  const second=await makeCall(router,'GET',url+'&after='+first.body.next);
+  assert.equal(calls[1].filters.after,first.body.next);
+  assert.equal(second.body.next,undefined);
+  assert.equal(new Set([...first.body.data,...second.body.data].map(r=>r.id)).size,51);
+  for(const invalid of ['location=a&location=b','location=%00','location='+'a'.repeat(101),'maxRent=1.1','maxRent=0',
+    'maxRent=9999999999999','type=invalid','after=unknown','after='+publicId+'&after='+publicId]){
+    assert.equal((await makeCall(router,'GET','/?country=LK&'+invalid)).status,400);
+  }
+  assert.equal(calls.length,2);
+});

@@ -3,7 +3,7 @@ import express from 'express';
 import {createTenantContextMiddleware} from '../tenant/context.js';
 import {hasActiveTenantMembership,isAdminRole} from '../platform/permissionEngine.js';
 import {PUBLIC_LISTING_ENABLED,parseCountry} from './eligibility.js';
-import {isId,parsePreferenceInput,toPublicDTO} from './contract.js';
+import {isId,parseListingSearch,parsePreferenceInput,toPublicDTO} from './contract.js';
 import * as store from './store.js';
 import {consumeReadBudget} from './rateLimit.js';
 import * as media from './media.js';
@@ -59,10 +59,14 @@ export const createPublicListingsRouter=({
     const country=parseCountry(req.query?.country);
     if(!country){return res.status(400).json({code:'PUBLIC_COUNTRY_REQUIRED',error:'Choose LK or BN.'});}
     if(!await rateLimit(country)){return res.status(429).json({code:'PUBLIC_RATE_LIMIT',error:'Please try again later.'});}
-    const rows=await list(country);
+    const filters=parseListingSearch(req.query);
+    if(!filters){return res.status(400).json({code:'INVALID_LISTING_SEARCH',error:'Check your search filters.'});}
+    const rows=await list(country,{...filters,pilotId:pilotConfigured?pilotId:''});
     // Defense in depth: a storage/query regression must never mix markets.
     const data=rows.map(toPublicDTO).filter(item=>item&&item.country===country&&allowedInPilot(item.id));
-    return res.json({country,data:await attachPublicImages(data)});
+    const page=data.slice(0,store.LISTING_PAGE_SIZE);
+    const next=data.length>page.length?page.at(-1).id:null;
+    return res.json({country,data:await attachPublicImages(page),...(next?{next}:{})});
   }));
   router.get('/ad/:code',asyncRoute(advertHandler({env,rateLimit})));
   router.get('/:publicId/media/:mediaId',asyncRoute(async(req,res)=>{

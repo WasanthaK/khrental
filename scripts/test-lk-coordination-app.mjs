@@ -272,6 +272,9 @@ async function placements({request,ok,q,tenantId,terms,users}){
   const [offer]=broker.placements.items;
   const proposal={...action(offer,'acceptHome'),headline:'Lake house near town',locationLabel:'Colombo'};
   assert.equal((await request('broker',{...proposal,headline:'<img>'},kit)).status,400);
+  for(const fields of [{headline:'Home for rent'},{locationLabel:''},{locationLabel:'Sri Lanka'}]){
+    assert.equal((await request('broker',{...proposal,...fields},kit)).status,400);
+  }
   const accepted=await ok(request('broker',proposal,kit));
   assert.equal(accepted.placements.items[0].status,'accepted');
   assert.deepEqual(await target(),{});

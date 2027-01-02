@@ -10,9 +10,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import sql from 'mssql';
-import {PRIVATE_LISTING_PREVIEW_SQL,PUBLIC_LISTING_SELECT_SQL,PUBLIC_LISTING_ELIGIBILITY_SQL} from '../src/api/publicListings/store.js';
+import {listEligible,LISTING_PAGE_SIZE,PRIVATE_LISTING_PREVIEW_SQL,PUBLIC_LISTING_SELECT_SQL,PUBLIC_LISTING_ELIGIBILITY_SQL} from '../src/api/publicListings/store.js';
 import {toPublicDTO} from '../src/api/publicListings/contract.js';
-import {PUBLIC_MEDIA_ELIGIBILITY_SQL,PUBLIC_MEDIA_DETAIL_SQL} from '../src/api/publicListings/media.js';
+import {listReadyPublicMedia,PUBLIC_MEDIA_ELIGIBILITY_SQL,PUBLIC_MEDIA_DETAIL_SQL} from '../src/api/publicListings/media.js';
 import {PROPERTY_COUNTRIES} from '../src/utils/constants.js';
 import {REVIEW_SOURCE_SQL,REVIEW_LOCKED_SQL} from '../src/api/publicListings/review.js';
 import {ADMIN_PHOTOS_SQL} from '../src/api/publicListings/adminPhotos.js';
@@ -371,6 +371,66 @@ try{
   await assert.rejects(query(deleteSql,{pid:protectedMedia.property_id,tenant:protectedMedia.tenant_id}),/REFERENCE constraint/);
   assert.equal((await query('SELECT COUNT(*) n FROM dbo.public_listing_preferences WHERE property_id=@pid',{pid:protectedMedia.property_id})).recordset[0].n,1);
   console.log('PROPERTY_DELETE_SQL=PASS unused_listing atomic_cleanup cross_tenant_denial repeated_delete history_rollback media_retention');
+  // A 51st, older home must remain searchable. Run the production query, including
+  // the server-only pilot scope, against the same disposable database.
+  const execute=async(sql,params)=>(await query(sql,params)).recordset;
+  const search=filters=>listEligible('LK',filters,execute);
+  await query(`
+    DECLARE @n INT=0;
+    WHILE @n<56 BEGIN
+      INSERT dbo.properties(id,tenant_id,status,propertytype,rentalvalues,createdat,country_code,bank_account_number)
+      VALUES(NEWID(),@tenant,N'available',N'house',N'{"rent":45000}','2025-01-01T00:00:00+00:00',N'LK',N'SECRET BANK');
+      SET @n+=1;
+    END;
+    UPDATE pref SET public_headline=N'Garden apartment', location_label=N'Fixture town'
+    FROM dbo.public_listing_preferences pref JOIN dbo.properties p ON p.id=pref.property_id
+    WHERE p.tenant_id=@tenant AND p.createdat='2025-01-01T00:00:00+00:00';
+    INSERT dbo.properties(id,tenant_id,status,propertytype,rentalvalues,createdat,country_code)
+      VALUES(@target,@tenant,N'available',N'apartment',N'{"monthlyRent":45000}','2024-01-01T00:00:00+00:00',N'LK');
+    UPDATE dbo.public_listing_preferences SET public_headline=N'Balcony 50%_A',location_label=N'Galle ගාල්ල' WHERE property_id=@target;
+  `,{tenant:A,target:id(700)});
+  const filter={type:'residential',location:'gAlLe',maxRent:'45000'};
+  const found=await search(filter);
+  assert.equal(found.length,1);
+  const target=found[0].public_id;
+  assert.equal(toPublicDTO(found[0]).monthlyRent,45000);
+  for(const location of ['ගාල්ල','50%_A','BALCONY']){
+    assert.deepEqual((await search({...filter,location})).map(h=>h.public_id),[target]);
+  }
+  for(const other of [{maxRent:'44999'},{location:'%_B'},{location:'SECRET BANK'},{type:'commercial'},{pilotId:publicOf(8)}]){
+    assert.equal((await search({...filter,...other})).length,0);
+  }
+  assert.deepEqual((await search({pilotId:target})).map(h=>h.public_id),[target]);
+  const area={location:'Fixture town'};
+  const first=await search(area);
+  assert.equal(first.length,LISTING_PAGE_SIZE+1);
+  const page=first.slice(0,LISTING_PAGE_SIZE);
+  const after=page.at(-1).public_id;
+  await property(702,A);
+  await query("UPDATE dbo.public_listing_preferences SET location_label=N'Fixture town' WHERE property_id=@home",{home:id(702)});
+  const rest=await search({...area,after});
+  assert.equal(rest.length,6);
+  assert.equal(rest[0].public_id,first.at(-1).public_id);
+  assert.equal(new Set([...page,...rest].map(r=>r.public_id)).size,56);
+  assert.equal((await search({...area,after:target})).length,0);
+  await query("UPDATE dbo.public_listing_preferences SET opted_out=1 WHERE public_id=@after",{after});
+  assert.equal((await search({...area,after})).length,0);
+  await query(`UPDATE dbo.properties SET rentalvalues=N'{"listingCategory":"retail","rent":78000}' WHERE id=@target`,{target:id(700)});
+  for(const type of ['retail','commercial']){
+    assert.deepEqual((await search({location:filter.location,type})).map(h=>h.public_id),[target]);
+  }
+  assert.equal((await search({...filter,maxRent:''})).length,0);
+  // Even after 150 photos, each property keeps its own approved cover.
+  const sample=page.slice(0,30).map(r=>r.public_id);
+  await query(`INSERT dbo.public_listing_media(listing_public_id,display_order,alt_text,source_sha256,
+    derivative_sha256,processor_version,image_bytes,media_status,rights_confirmed,privacy_reviewed)
+    SELECT TRY_CONVERT(uniqueidentifier,j.value),slot.n,N'Test photo',@hash,@hash,N'test',128,N'ready',1,1
+    FROM OPENJSON(@list) j CROSS JOIN (VALUES(0),(1),(2),(3),(4),(5),(6)) slot(n)`,
+  {list:JSON.stringify(sample),hash:'e'.repeat(64)});
+  const gallery=await listReadyPublicMedia(sample,execute);
+  assert.equal(gallery.length,180);
+  assert.equal(new Set(gallery.map(r=>r.listingPublicId)).size,30);
+  console.log('LK_SEARCH_SQL=PASS older_match rent_boundary unicode commercial literal_filters stable_pages pilot_scope 30_covers');
   console.log('PUBLIC_LISTING_DISPOSABLE_SQL=PASS schema=double-applied; tenants=2; properties=9; legacy-backfill; media-withdrawal; media-review-audit; membership-revocation; optout; lease; vacancy; country; redaction');
 }finally{
   if(pool){await pool.close().catch(()=>{});}

@@ -111,10 +111,22 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     const validDetailId=typeof detailId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(detailId);
     const endpoint=new URL('/api/public-listings'+(detailPage&&validDetailId?'/'+encodeURIComponent(detailId):''),apiOrigin);
     endpoint.searchParams.set('country',market);
-    const render=items=>{
+    if(isSearchPage){
+      if(kinds.includes(selectedKind))endpoint.searchParams.set('type',selectedKind);
+      if(requestedLocation)endpoint.searchParams.set('location',requestedLocation);
+      if(maximumRent!==null)endpoint.searchParams.set('maxRent',String(maximumRent));
+    }
+    const seen=new Set();
+    const more=document.createElement('button');
+    more.type='button';more.className='catalog-more';more.hidden=true;
+    const progress=document.createElement('p');
+    progress.setAttribute('role','status');
+    if(isSearchPage)previewArea.append(progress,more);
+    const render=(items,append=false)=>{
+      let firstAdded;
       const list=previewArea.querySelector('[data-public-listing-cards]');
       if(!list)return;
-      list.replaceChildren();
+      if(!append){list.replaceChildren();seen.clear();}
       const heading=previewArea.querySelector('[data-public-listing-heading]');
       if(heading)heading.textContent=t(detailPage?'Property details':selectedKind&&kindLabels[selectedKind]?'Available '+kindLabels[selectedKind]:'Available registered rentals');
       const categoryMatches=item=>!kinds.includes(selectedKind)||(selectedKind==='commercial'?['commercial','retail','office'].includes(item.category):item.category===selectedKind);
@@ -122,10 +134,14 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       const visible=inCategory.filter(item=>(!locationQuery||[item.title,item.location].some(value=>typeof value==='string'&&value.toLocaleLowerCase().includes(locationQuery)))&&
         (maximumRent===null||(Number.isFinite(item.monthlyRent)&&item.monthlyRent>0&&item.monthlyRent<=maximumRent)));
       const filterStatus=document.querySelector('[data-rental-filter-status]');
-      if(filterStatus)filterStatus.textContent=hasMarketCopy?t('{n} matching properties').replace('{n}',visible.length):visible.length+' '+(visible.length===1?'property':'properties')+' matching your filters.';
+      const updateCount=()=>{
+        if(filterStatus)filterStatus.textContent=hasMarketCopy?t('{n} matching properties').replace('{n}',seen.size):seen.size+' '+(seen.size===1?'property':'properties')+' matching your filters.';
+      };
       if(!visible.length){
+        if(append)return;
+        updateCount();
         const msg=document.createElement('p');
-        msg.textContent=isSearchPage&&(requestedLocation||maximumRent!==null)&&inCategory.length
+        msg.textContent=isSearchPage&&(requestedLocation||maximumRent!==null||kinds.includes(selectedKind))
           ?t('No properties match these filters. Adjust or clear them to see more rentals.')
           :t('No available registered rental properties are currently listed.');
         list.append(msg);
@@ -134,6 +150,9 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       }
       for(const item of visible.slice(0,Math.min(50,Math.max(1,Number(previewArea.dataset.publicListingLimit)||50)))){
         if(item.country!==market||typeof item.title!=='string'||typeof item.id!=='string')continue;
+        const key=item.id.toLowerCase();
+        if(seen.has(key))continue;
+        seen.add(key);
         const article=document.createElement('article');
         article.className='listing';
         const imageEntry=Array.isArray(item.images)?item.images[0]:null;
@@ -144,6 +163,10 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
           photo.className='preview-photo';
           photo.alt=typeof imageEntry.alt==='string'&&imageEntry.alt.trim()
             ?imageEntry.alt.slice(0,180):t('Rental property photograph');
+          photo.addEventListener('error',()=>{
+            const unavailable=document.createElement('div');unavailable.className='media-placeholder';
+            unavailable.textContent=t('Photograph not available yet');photo.replaceWith(unavailable);
+          },{once:true});
           photo.src=imageURL;
           article.append(photo);
         }
@@ -190,6 +213,12 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         }
         article.append(panel);
         list.append(article);
+        if(!firstAdded)firstAdded=article;
+      }
+      updateCount();
+      if(append&&firstAdded){
+        firstAdded.tabIndex=-1;
+        firstAdded.focus();
       }
       previewArea.hidden=false;
       const examples=document.querySelector('.results .cards:not([data-public-listing-cards])');
@@ -198,7 +227,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     previewArea.hidden=false;
     const loading=previewArea.querySelector('[data-public-listing-cards]');
     if(loading){loading.textContent=t('Loading available properties…');loading.setAttribute('aria-live','polite');}
-    const loadFeed=async()=>{
+    const loadFeed=async(url=endpoint,append=false)=>{
       // Fast failures can arrive while the service is still starting. Space
       // retries across a bounded window, only while this page needs the feed.
       const deadline=performance.now()+90000;
@@ -207,7 +236,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         const controller=new AbortController();
         const timeout=setTimeout(()=>controller.abort(),Math.min(18000,deadline-performance.now()));
         try{
-          const response=await fetch(endpoint.toString(),{
+          const response=await fetch(url.toString(),{
             method:'GET',mode:'cors',credentials:'omit',cache:'no-store',
             headers:{Accept:'application/json'},signal:controller.signal
           });
@@ -218,7 +247,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         }
         finally{clearTimeout(timeout);}
         if(performance.now()+retryDelay>=deadline){break;}
-        if(loading&&retryDelay===3000){
+        if(!append&&loading&&retryDelay===3000){
           loading.textContent=t('Listings are taking longer to load. We’ll keep trying automatically.');
         }
         await new Promise(resolve=>setTimeout(resolve,retryDelay));
@@ -226,14 +255,39 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
       }
       throw new Error('Listing feed unavailable');
     };
+    // Only the public ID of the last returned card can continue this search.
+    // Keep the original URL and visible cards through a slow or failed request.
+    let bookmark='';
+    const page=data=>{
+      if(!data||data.country!==market||!Array.isArray(data.data))throw new Error('Unexpected listing feed');
+      const next=data.next;
+      if(next&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(next)
+        ||next!==data.data.at(-1)?.id||seen.has(next.toLowerCase())))throw new Error('Invalid listing bookmark');
+      const append=!!bookmark,previous=seen.size;
+      render(data.data,append);
+      bookmark=next||'';
+      more.hidden=!bookmark;
+      more.textContent=t('Show more properties');
+      progress.textContent=append&&previous===seen.size?t('Availability changed. Apply your filters again.'):'';
+    };
+    more.addEventListener('click',async()=>{
+      if(more.disabled||!bookmark)return;
+      const url=new URL(endpoint);url.searchParams.set('after',bookmark);
+      more.disabled=true;
+      progress.textContent=t('Loading available properties…');
+      try{page(await loadFeed(url,true));}
+      catch{
+        progress.textContent=t('Rental listings are temporarily unavailable. Please try again.');
+        more.textContent=t('Try again');
+      }finally{more.disabled=false;}
+    });
     const feed=detailPage&&!validDetailId?Promise.reject(new Error('Choose a property from search')):loadFeed();
     feed.then(data=>{
       if(detailPage){
         if(!data?.data||data.data.country!==market||data.data.id?.toLowerCase()!==detailId.toLowerCase())throw new Error('Property unavailable');
         render([data.data]);
       }else{
-        if(!data||data.country!==market||!Array.isArray(data.data))throw new Error('Unexpected listing feed');
-        render(data.data);
+        page(data);
       }
     }).catch(()=>{
       // Fail closed; never substitute illustrative cards or private storage.

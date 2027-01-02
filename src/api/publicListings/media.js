@@ -71,14 +71,15 @@ export const PUBLIC_MEDIA_DETAIL_SQL=`
 export const findReadyPublicMedia=({listingId,mediaId,country})=>
   runSingleQuery(PUBLIC_MEDIA_DETAIL_SQL,{listingId,mediaId,country});
 
-export const listReadyPublicMedia=async(publicIds=[])=>{
+export const listReadyPublicMedia=async(publicIds=[],read=runQuery)=>{
   const ids=[...new Set(publicIds.map(String))].filter(isId).slice(0,50);
   if(!ids.length){return [];}
   // JSON array is a single bound parameter. Recheck exact property eligibility.
-  return runQuery(`
-    SELECT TOP(150)
-      m.media_id AS mediaId,m.listing_public_id AS listingPublicId,
-      m.alt_text AS alt
+  // Rank per home so a large album cannot crowd another home's cover out of the page.
+  return read(`
+    WITH photos AS (
+    SELECT m.media_id AS mediaId,m.listing_public_id AS listingPublicId,
+      m.alt_text AS alt,ROW_NUMBER() OVER(PARTITION BY m.listing_public_id ORDER BY m.display_order,m.media_id) AS photo_rank
     ${PUBLIC_MEDIA_ELIGIBILITY_SQL}
       AND EXISTS(
         SELECT 1 FROM OPENJSON(@ids) AS requested
@@ -86,7 +87,10 @@ export const listReadyPublicMedia=async(publicIds=[])=>{
       )
       AND m.media_status=N'ready'
       AND m.rights_confirmed=1 AND m.privacy_reviewed=1
-    ORDER BY m.listing_public_id,m.display_order`,
+      AND m.withdrawn_at IS NULL
+    )
+    SELECT mediaId,listingPublicId,alt FROM photos WHERE photo_rank<=6
+    ORDER BY listingPublicId,photo_rank`,
     {ids:JSON.stringify(ids)});
 };
 

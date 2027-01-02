@@ -114,7 +114,7 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
       guard(!owner&&row.eligible&&!row.accepted,409);
       // Keep the broker's wording private until the owner has seen it and approved publication.
       const {headline,locationLabel}=parsePreferenceInput({headline:body.headline,locationLabel:body.locationLabel});
-      guard(headline&&(!row.location_label||locationLabel),400);
+      guard(headline&&locationLabel&&!/^home for rent$/i.test(headline)&&!/^(sri lanka|lk)$/i.test(locationLabel),400);
       await q(`UPDATE dbo.lk_broker_placements SET accepted=SYSUTCDATETIME(),
         proposed_headline=@headline,proposed_area=@locationLabel WHERE id=@id AND accepted IS NULL`,{id,headline,locationLabel});
     } else {

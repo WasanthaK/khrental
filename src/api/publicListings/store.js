@@ -70,11 +70,50 @@ export const PUBLIC_LISTING_SELECT_SQL=`
     THEN COALESCE(JSON_VALUE(p.rentalvalues,'$.rent'),JSON_VALUE(p.rentalvalues,'$.monthlyRent'))
     ELSE NULL END) AS monthly_rent`;
 
-export const listEligible=country=>runQuery(`
- SELECT TOP(50) ${PUBLIC_LISTING_SELECT_SQL}
- ${PUBLIC_LISTING_ELIGIBILITY_SQL}
-   AND pref.country_code=@country
- ORDER BY p.createdat DESC,p.id DESC`,{country});
+// Resolve a public bookmark in the same eligible result set on every read.
+// New arrivals cannot push an existing card onto the next page.
+export const LISTING_PAGE_SIZE=50;
+export const listEligible=(country,{type='',location='',maxRent='',after='',pilotId=''}={},read=runQuery)=>{
+  const params={country};
+  if(pilotId){params.pilotId=pilotId;}
+  if(type){params.category=type;}
+  if(location){params.term=location;}
+  // Keep big rent caps out of the driver's signed INT inference.
+  if(maxRent){params.rentCap=maxRent;}
+  if(after){params.anchor=after;}
+  return read(`
+  WITH candidates AS (
+    SELECT ${PUBLIC_LISTING_SELECT_SQL},p.createdat AS published,p.id AS tie
+    ${PUBLIC_LISTING_ELIGIBILITY_SQL}
+      AND pref.country_code=@country
+      ${pilotId?'AND pref.public_id=@pilotId':''}
+  ), filteredHomes AS (
+    SELECT c.* FROM candidates c
+    CROSS APPLY (VALUES (
+      CASE WHEN c.listing_category IS NULL OR DATALENGTH(c.listing_category)=0 THEN
+        CASE WHEN LOWER(c.propertytype) IN (N'house',N'apartment',N'condo') THEN N'residential'
+          WHEN LOWER(c.propertytype) IN (N'commercial',N'land') THEN LOWER(c.propertytype) ELSE N'other' END
+        WHEN LOWER(TRIM(c.listing_category)) IN (N'residential',N'retail',N'office') THEN LOWER(TRIM(c.listing_category))
+        ELSE N'other' END
+    )) k(kind)
+    WHERE 1=1
+      ${type?`AND (k.kind=@category OR (@category=N'commercial' AND k.kind IN (N'retail',N'office')))`:''}
+      ${maxRent?'AND c.monthly_rent>0 AND c.monthly_rent<=CONVERT(decimal(18,2),@rentCap)':''}
+      ${location?`AND (
+        CHARINDEX(@term,COALESCE(NULLIF(c.location_label,N''),CASE WHEN c.country_code=N'LK' THEN N'Sri Lanka' ELSE N'Brunei Darussalam' END)
+          COLLATE Latin1_General_100_CI_AS)>0
+        OR CHARINDEX(@term,COALESCE(NULLIF(c.public_headline,N''),CASE k.kind
+          WHEN N'retail' THEN N'Shop or retail space for rent' WHEN N'office' THEN N'Office or workspace for rent'
+          WHEN N'commercial' THEN N'Commercial space for rent' WHEN N'land' THEN N'Land for rent' ELSE N'Home for rent' END)
+          COLLATE Latin1_General_100_CI_AS)>0)`:''}
+  )
+  SELECT TOP(${LISTING_PAGE_SIZE+1}) m.public_id,m.country_code,m.opted_out,m.public_headline,
+    m.location_label,m.propertytype,m.listing_category,m.monthly_rent
+  FROM filteredHomes m
+  ${after?`JOIN filteredHomes bookmark ON bookmark.public_id=@anchor
+    AND (m.published<bookmark.published OR (m.published=bookmark.published AND m.tie<bookmark.tie))`:''}
+  ORDER BY m.published DESC,m.tie DESC`,params);
+};
 
 export const findEligible=publicId=>runSingleQuery(`
  SELECT TOP(1) ${PUBLIC_LISTING_SELECT_SQL}

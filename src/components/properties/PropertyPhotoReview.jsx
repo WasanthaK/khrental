@@ -5,7 +5,7 @@ import {buildPilotConfiguration} from '../../utils/publicListingPilotConfigurati
 // Mounted only inside the active administrator's property settings. The parent
 // keys this component by tenant/property so previews and attestations never carry
 // over when context changes. Nothing is prepared or approved on mount.
-export default function PropertyPhotoReview({propertyId,publicPreview=null,request=requestMssqlApi}){
+export default function PropertyPhotoReview({propertyId,publicPreview=null,request=requestMssqlApi,onPhotoStatus}){
   const base='/api/public-listing-preferences/'+encodeURIComponent(propertyId)+'/media';
   const [model,setModel]=useState(null);
   const [selection,setSelection]=useState('');
@@ -35,6 +35,11 @@ export default function PropertyPhotoReview({propertyId,publicPreview=null,reque
     reload().catch(e=>{if(alive.current&&e.status!==404){setError(e.message||'Unable to load photo reviews.');}});
     return()=>{alive.current=false;if(objectUrl.current){URL.revokeObjectURL(objectUrl.current);}};
   },[base, reload]);
+  useEffect(()=>{
+    if(!onPhotoStatus||!model){return;}
+    onPhotoStatus(model.prepared.some(photo=>photo.status==='ready')?'approved':
+      model.prepared.length?'review':model.photos.length?'prepare':'missing');
+  },[model,onPhotoStatus]);
   const act=async action=>{
     setBusy(true);setError('');setMessage('');
     try{await action();}

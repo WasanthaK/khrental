@@ -34,6 +34,15 @@ export const parsePreferenceInput=(input={})=>{
   return result;
 };
 
+// Only public filters are accepted. Pilot scope and page size are server settings.
+export const parseListingSearch=({type='',location='',maxRent='',after=''}={})=>{
+  if(!['','residential','commercial','retail','office'].includes(type) ||
+    typeof location!=='string'||location.length>100||/\p{Cc}/u.test(location)||
+    typeof maxRent!=='string'||(maxRent!==''&&(!/^\d{1,12}$/.test(maxRent)||Number(maxRent)<1))||
+    typeof after!=='string'||(after!==''&&(!isId(after)||after!==after.trim()))){return null;}
+  return {type,location:location.trim(),maxRent,after};
+};
+
 export const PUBLIC_FIELDS=Object.freeze(['id','country','category','title','location','monthlyRent','currency','images']);
 // Strict output schema - no source ID, tenant ID, raw address, owner, agreements, bank accounts or source images.
 export const toPublicDTO=row=>{

@@ -150,6 +150,8 @@ export async function placementScreens(open,errors){
   await owner.waitForSelector('[data-home-status=invited]',{visible:true});
   const broker=await open('broker',360);
   await broker.waitForSelector('[data-prepare-home] input[name=area]',{visible:true});
+  await broker.$eval('[data-prepare-home] input[name=headline]',el=>el.select());
+  await broker.keyboard.type('Two-bedroom flat with parking');
   await broker.type('[data-prepare-home] input[name=area]','Colombo');
   await click(broker,'[data-accept-home]');
   await broker.waitForSelector('[data-home-status=accepted]',{visible:true});
