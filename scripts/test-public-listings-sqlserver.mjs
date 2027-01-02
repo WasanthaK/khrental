@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import sql from 'mssql';
 import {listEligible,LISTING_PAGE_SIZE,PRIVATE_LISTING_PREVIEW_SQL,PUBLIC_LISTING_SELECT_SQL,PUBLIC_LISTING_ELIGIBILITY_SQL} from '../src/api/publicListings/store.js';
+import {consumeReadBudget,PHOTO_LIMIT,DETAIL_LIMIT} from '../src/api/publicListings/rateLimit.js';
 import {toPublicDTO} from '../src/api/publicListings/contract.js';
 import {listReadyPublicMedia,PUBLIC_MEDIA_ELIGIBILITY_SQL,PUBLIC_MEDIA_DETAIL_SQL} from '../src/api/publicListings/media.js';
 import {PROPERTY_COUNTRIES} from '../src/utils/constants.js';
@@ -127,6 +128,24 @@ try{
   `);
   const m=schema.recordset[0];
   for(const [k,v] of Object.entries(m)){assert.equal(v,1,'SQL migration component '+k);}
+  // A burst of photos cannot take the last detail or enquiry reads. Re-seed
+  // if the SQL Server minute ticks over between the seed and the first check.
+  const consume=limit=>consumeReadBudget('DETAIL',limit,async()=>pool);
+  const seed=hits=>query(`DELETE FROM dbo.public_listing_read_buckets WHERE bucket='DETAIL';
+    INSERT dbo.public_listing_read_buckets(bucket,window_start,hits) VALUES
+      ('DETAIL',DATEADD(MINUTE,DATEDIFF(MINUTE,0,SYSUTCDATETIME()),0),@count)`,{count:hits});
+  const limited=async limit=>{
+    await seed(limit);
+    if(await consume(limit)){await seed(limit);assert.equal(await consume(limit),false);}
+  };
+  assert.equal(DETAIL_LIMIT-PHOTO_LIMIT,30);
+  await limited(PHOTO_LIMIT);
+  assert.equal(await consume(undefined),true);
+  assert.equal(await consume(undefined),true);
+  await limited(DETAIL_LIMIT);
+  await query("UPDATE dbo.public_listing_read_buckets SET window_start=DATEADD(MINUTE,-1,window_start) WHERE bucket='DETAIL'");
+  assert.equal(await consume(PHOTO_LIMIT),true);
+  console.log('Photo limit, reserved detail and enquiry reads, and minute recovery passed');
   // Rows registered after migration must get the default preference automatically.
   await query('INSERT INTO dbo.tenants(id,status) VALUES (@b,N\'active\')',{b:B});
   const property=async(n,tenant,status='available',type='house')=>query(`

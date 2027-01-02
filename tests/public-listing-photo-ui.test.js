@@ -92,3 +92,79 @@ test('photo UI prepares privately, requires preview and both attestations, then 
     assert.ok(await page.evaluate(()=>window.revoked.length)>revoked,'context change revokes private preview');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('owner guidance matches available actions and saved fields, broker proposals require real details in English and Sinhala',async()=>{
+  const bundle=await build({write:false,bundle:true,format:'iife',jsx:'automatic',
+    define:{'process.env.NODE_ENV':'"production"','import.meta':'{}'},
+    plugins:[{name:'fixture',setup(builder){
+      builder.onResolve({filter:/\/(accessModel|mssqlApiClient|useAuth)(\.js)?$/},args=>({path:args.path,namespace:'fixture'}));
+      builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
+        export const useAuth=()=>({user:{id:'user'},membership:{status:'active',tenant_id:'tenant'}});
+        export const isAdministrator=()=>true;
+        let stored={countryCode:'LK',optedOut:false,headline:'Home for rent',locationLabel:'Sri Lanka'};
+        export async function requestMssqlApi(url,options={}){
+          if(url.endsWith('/media'))return window.photos;
+          if(url.endsWith('/pilot-preview'))return {eligible:true,publicPreview:{country:'LK',title:stored.headline,
+            location:stored.locationLabel,monthlyRent:45000,currency:'LKR'}};
+          if(options.method==='PATCH'){
+            if(window.rejectSave)throw Error('Save failed');
+            stored=options.body;
+          }
+          return stored;
+        }`}));}}],
+    stdin:{loader:'jsx',resolveDir:path.resolve('.'),contents:`
+      import {createRoot} from 'react-dom/client';
+      import Visibility from './src/components/properties/PropertyPublicVisibility.jsx';
+      import Broker from './src/components/broker/HomeAppointments.jsx';
+      const root=createRoot(document.querySelector('main'));
+      const items=[{id:'test',revision:'rev',expires:'2027-03-01T12:00:00Z',status:'invited',title:'Home for rent',area:'Sri Lanka',fee:45000,rent:45000}];
+      window.showBroker=()=>root.render(<Broker owner={false} placements={{items}} submit={data=>{window.sent=data}}/>);
+      let counter=0;
+      window.owner=(canPrepare,canReview,status)=>{
+        window.photos={photos:[{imageIndex:0}],canPrepare,canReview,prepared:status?
+          [{status,imageIndex:0,mediaId:'photo',altText:'Garden'}]:[]};
+        root.render(<Visibility key={++counter} propertyId="fixture" monthlyRent={45000}/>);
+      };
+    `}});
+  const browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});
+  try{
+    for(const lang of ['en','si']){
+      const tab=await browser.newPage(),si=lang==='si';
+      tab.setDefaultTimeout(10000);
+      await tab.setContent('<html lang="'+lang+'"><main></main></html>');
+      await tab.addScriptTag({content:bundle.outputFiles[0].text});
+      const waitHelp=text=>tab.waitForFunction(s=>document.querySelector('[data-listing-help]')?.textContent.includes(s),{},text);
+      const input=async(selector,value)=>{
+        await tab.$eval(selector,el=>el.select());await tab.keyboard.press('Backspace');await tab.keyboard.type(value);
+      };
+      const off=si?'පසුව නැවත උත්සාහ':'Try again later';
+      await tab.evaluate(()=>window.owner(false,false));await waitHelp(off);
+      assert.equal((await tab.$$('div[aria-labelledby="photo-review-title"] button')).length,0);
+      assert.equal(await tab.$('[data-listing-help] a[href="#photo-review-title"]'),null);
+      await tab.evaluate(()=>window.owner(true,false));await tab.waitForSelector('[data-listing-help] a[href="#photo-selection"]');
+      await tab.evaluate(()=>window.owner(true,false,'withheld'));await waitHelp(off);
+      await tab.evaluate(()=>window.owner(false,true,'withheld'));await tab.waitForSelector('[data-listing-help] a[href="#photo-review-title"]');
+      await tab.evaluate(()=>{window.rejectSave=true;window.owner(true,true,'ready');});
+      await tab.waitForFunction(()=>document.querySelector('div[aria-labelledby="photo-review-title"]')?.textContent.includes('Approved'));
+      const title=si?'කාමර දෙකක නිවසක්':'Two-bedroom flat',area=si?'ගාල්ල':'Galle';
+      await input('#public-title',title);await input('#public-location',area);
+      const done=si?'අනුමත ඡායාරූපයක් ඇත':'approved photo are included';
+      await waitHelp(si?'තවම සුරැකී නැත':'unsaved changes');
+      await tab.click('section > button');await waitHelp(si?'නැවත සුරකින්න':'Try saving again');
+      assert.equal(await tab.$eval('[data-listing-help]',(e,d)=>e.innerText.includes(d),done),false);
+      assert.equal(await tab.$eval('#public-location',el=>el.value),area);
+      await tab.evaluate(()=>{window.rejectSave=false;});await tab.click('section > button');await waitHelp(done);
+      await tab.evaluate(()=>window.showBroker());await tab.waitForSelector('[data-accept-home]');
+      for(const [headline,location] of [['Home  for rent',area],['කුලියට නිවසක්',area],[title,'Sri  Lanka'],
+        [title,'ශ්‍රී ලංකාව'],[title,'-'],[title,'contact@example.invalid']]){
+        await input('[name=headline]',headline);await input('[name=area]',location);await tab.click('[data-accept-home]');
+        assert.equal(await tab.evaluate(()=>window.sent),undefined);
+      }
+      await input('[name=headline]',title);await input('[name=area]',area);await tab.click('[data-accept-home]');
+      assert.deepEqual(await tab.evaluate(()=>window.sent),{action:'acceptHome',id:'test',revision:'rev',headline:title,locationLabel:area});
+      await tab.evaluate(()=>window.owner(true,true,'ready'));await waitHelp(done);
+      assert.equal(await tab.$eval('#public-title',el=>el.value),title);
+      await tab.close();
+    }
+  }finally{await browser.close();}
+});

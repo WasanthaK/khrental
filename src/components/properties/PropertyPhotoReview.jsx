@@ -37,13 +37,15 @@ export default function PropertyPhotoReview({propertyId,publicPreview=null,reque
   },[base, reload]);
   useEffect(()=>{
     if(!onPhotoStatus||!model){return;}
-    onPhotoStatus(model.prepared.some(photo=>photo.status==='ready')?'approved':
-      model.prepared.length?'review':model.photos.length?'prepare':'missing');
+    if(model.prepared.some(photo=>photo.status==='ready')){onPhotoStatus('approved');}
+    else if(model.prepared.length){onPhotoStatus(model.canReview?'review':'unavailable');}
+    else if(!model.photos.length){onPhotoStatus('missing');}
+    else{onPhotoStatus(model.canPrepare?'prepare':'unavailable');}
   },[model,onPhotoStatus]);
   const act=async action=>{
     setBusy(true);setError('');setMessage('');
     try{await action();}
-    catch(e){if(alive.current){clearPreview();setError(e.message||'Photo action failed. Reload before retrying.');}}
+    catch(e){if(alive.current){onPhotoStatus?.('unknown');clearPreview();setError(e.message||'Photo action failed. Reload before retrying.');}}
     finally{if(alive.current){setBusy(false);}}
   };
   const prepare=()=>act(async()=>{

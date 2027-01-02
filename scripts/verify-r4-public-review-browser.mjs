@@ -54,7 +54,7 @@ try{
             images:[{url:fixtureImage.replace('country=LK','country='+liveMarket),alt:'Synthetic exterior'}]}]})});
       }
       if(liveMarket&&r.url()===apiOrigin+fixtureImage.replace('country=LK','country='+liveMarket))
-        {return void r.respond({status:200,contentType:'image/webp',body:fs.readFileSync(path.join(base,'assets/hero-house.webp'))});}
+        {return void r.respond({status:200,headers:{'Access-Control-Allow-Origin':origin},contentType:'image/webp',body:fs.readFileSync(path.join(base,'assets/hero-house.webp'))});}
       remote.push(r.url());return void r.abort();
     });
     page.on('response',r=>{if(r.url().startsWith(origin+'/')&&r.status()>=400){failedResources.push(r.url()+' '+r.status())}});
@@ -338,11 +338,15 @@ try{
         assert.match(await tab.$eval('[data-public-listing-cards]',n=>n.textContent),/Rental listings are temporarily unavailable/);
         assert.ok(feedCalls<=8,'A persistent outage has a bounded request count');
         failuresBeforeRecovery=0;
+        await tab.type('[name=location]','Galle');
         await tab.focus('[data-catalog-retry]');
-        await Promise.all([tab.waitForNavigation(),tab.keyboard.press('Enter')]);
+        await tab.keyboard.press('Enter');
       }
       await tab.waitForSelector('[data-public-listing-cards] h3',{timeout:30000});
       assert.equal(await tab.$eval('[data-public-listing-cards] h3',n=>n.textContent),'Available office');
+      if(sustained){
+        assert.equal(await tab.$eval('[name=location]',el=>el.value),'Galle','Retry preserves an unsent location');
+      }
       if(!sustained){assert.equal(feedCalls,4,'Recover after three fast failures without manual retry');}
       assert.equal(new URL(tab.url()).searchParams.get('type'),'commercial','Recovery preserves the category');
     }

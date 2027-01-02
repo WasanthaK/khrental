@@ -121,3 +121,28 @@ test('public read limiter blocks image bytes before accessing manifest or bucket
   const result=await http(r,'/api/public-listings/'+listingId+'/media/'+mediaId+'?country=LK');
   assert.equal(result.status,429);assert.equal(reads,0);
 });
+
+test('photo traffic leaves room for another visitor to read details and check enquiries',async()=>{
+  let used=89;
+  const router=createPublicListingsRouter({env:on,
+    rateLimit:async(bucket,limit=120)=>{
+      assert.equal(bucket,'DETAIL');
+      if(used>=limit){return false;}
+      used++;return true;
+    },
+    find:async()=>row,listMedia:async()=>[],findMedia:async()=>meta,readDerivative:async()=>({body:bytes})
+  });
+  const base='/api/public-listings/'+listingId;
+  const image=base+'/media/'+mediaId+'?country=LK';
+  assert.equal((await http(router,image)).status,200);
+  const blocked=await http(router,image);
+  assert.equal(blocked.status,429);
+  assert.equal(blocked.headers.get('Retry-After'),'60');
+  assert.equal((await http(router,base+'?country=LK')).status,200);
+  assert.equal((await http(router,base+'/enquiry-status?country=LK')).status,200);
+  assert.equal(used,92);
+  used=120;
+  for(const path of [image,base+'?country=LK',base+'/enquiry-status?country=LK']){
+    assert.equal((await http(router,path)).status,429);
+  }
+});

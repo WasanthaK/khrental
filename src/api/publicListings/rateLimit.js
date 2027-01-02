@@ -1,9 +1,12 @@
 import {getMssqlPool,sql} from '../mssql/pool.js';
 // One durable per-market/detail minute bucket across all app replicas; no client identity stored.
-// Defaults to restrictive, safe when app scales to two ACA instances.
-export const consumeReadBudget=async(bucket,maxHits=120)=>{
+// Leave the final 30 reads in this shared minute for details, adverts and enquiries.
+// SQL checks the threshold under the same lock, even across multiple replicas.
+export const DETAIL_LIMIT=120;
+export const PHOTO_LIMIT=DETAIL_LIMIT-30;
+export const consumeReadBudget=async(bucket,maxHits=DETAIL_LIMIT,getPool=getMssqlPool)=>{
   if(!['LK','BN','DETAIL'].includes(bucket)){throw new Error('Unsupported budget.');}
-  const pool=await getMssqlPool(),tx=new sql.Transaction(pool);
+  const pool=await getPool(),tx=new sql.Transaction(pool);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
     const req=new sql.Request(tx);

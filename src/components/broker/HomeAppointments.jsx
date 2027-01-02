@@ -1,3 +1,4 @@
+import {cleanListingText,hasListingArea,hasListingTitle} from '../../utils/listingCopy.js';
 import {resumeSelection,saveSelection} from '../../utils/brokerSelection.js';
 import {filterBrokers} from '../../utils/brokerEntry.js';
 import {useState} from 'react';
@@ -110,21 +111,21 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
               const form=new FormData(event.currentTarget);
               const {headline,area}=event.currentTarget.elements;
               if(!practice){
-                if(!headline.value.trim()||/^home for rent$/i.test(headline.value.trim())){
+                if(!hasListingTitle(headline.value)){
                   headline.setCustomValidity(t('Describe the home in the title.|මාතෘකාවෙන් නිවස විස්තර කරන්න.'));
                   headline.reportValidity();return;
                 }
-                if(!area.value.trim()||/^(sri lanka|lk)$/i.test(area.value.trim())){
+                if(!hasListingArea(area.value)){
                   area.setCustomValidity(t('Enter a town or neighbourhood.|නගරය හෝ ප්‍රදේශය ඇතුළත් කරන්න.'));
                   area.reportValidity();return;
                 }
               }
-              act('acceptHome',{headline:form.get('headline'),locationLabel:form.get('area')});
+              act('acceptHome',{headline:cleanListingText(form.get('headline')),locationLabel:cleanListingText(form.get('area'))});
             }}>
               <label>{t('Advert title|දැන්වීමේ මාතෘකාව')}<input name="headline" readOnly={practice} required maxLength="150" placeholder={t('Two-bedroom flat with parking|වාහන නැවතුම් සහිත නිදන කාමර දෙකක මහල් නිවසක්')}
-                defaultValue={!practice&&/^home for rent$/i.test(row.title?.trim())?'':row.title}/></label>
+                defaultValue={!practice&&!hasListingTitle(row.title)?'':row.title}/></label>
               <label>{t('Town or area|නගරය හෝ ප්‍රදේශය')}<input name="area" readOnly={practice} required={!practice||!!row.area} maxLength="120" placeholder={t('Town or neighbourhood|නගරය හෝ ප්‍රදේශය')}
-                defaultValue={!practice&&/^(sri lanka|lk)$/i.test(row.area?.trim())?'':row.area}/></label>
+                defaultValue={!practice&&!hasListingArea(row.area)?'':row.area}/></label>
               <p>{t('Keep the exact address and personal details private.|නිශ්චිත ලිපිනය හා පෞද්ගලික විස්තර ඇතුළත් නොකරන්න.')}</p>
               <button disabled={busy} className="lk-primary" data-accept-home>{t('Accept and send advert for review|පිළිගෙන දැන්වීම අනුමැතියට යවන්න')}</button>
             </form>

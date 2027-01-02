@@ -15,19 +15,33 @@ const searchParameters=new URLSearchParams(location.search);
 const requestedLocation=isSearchPage?(searchParameters.get('location')||'').trim().slice(0,100):'';
 const locationQuery=requestedLocation.toLocaleLowerCase();
 const requestedRent=isSearchPage?searchParameters.get('maxRent'):null;
-const maximumRent=requestedRent&&/^\d{1,12}$/.test(requestedRent)&&Number(requestedRent)>0?Number(requestedRent):null;
+const rentLimit=value=>{
+  const amount=Number(value);
+  return /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)&&Number.isSafeInteger(amount)&&amount>0&&amount<=999999999999
+    ?amount:null;
+};
+const maximumRent=rentLimit(requestedRent);
+const invalidLimit=!!requestedRent&&maximumRent===null;
+const rentError=t('Enter a whole rupee amount from 1 to 999999999999.');
 const filterForm=isSearchPage?document.querySelector('[data-rental-filters]'):null;
 if(filterForm){
   filterForm.elements.location.value=requestedLocation;
-  filterForm.elements.maxRent.value=maximumRent===null?'':String(maximumRent);
+  const rent=filterForm.elements.maxRent;
+  rent.value=maximumRent===null?(requestedRent||''):String(maximumRent);
+  rent.addEventListener('input',()=>rent.setCustomValidity(''));
+  if(invalidLimit){rent.setCustomValidity(rentError);}
+
   filterForm.addEventListener('submit',event=>{
     event.preventDefault();
     const next=new URLSearchParams();
     if(kinds.includes(selectedKind))next.set('type',selectedKind);
     const locationValue=String(filterForm.elements.location.value||'').trim().slice(0,100);
-    const rentValue=String(filterForm.elements.maxRent.value||'').trim();
+    const amount=rentLimit(rent.value);
+    if(rent.value&&amount===null){
+      rent.setCustomValidity(rentError);rent.reportValidity();return;
+    }
     if(locationValue)next.set('location',locationValue);
-    if(/^\d{1,12}$/.test(rentValue)&&Number(rentValue)>0)next.set('maxRent',String(Number(rentValue)));
+    if(amount!==null)next.set('maxRent',String(amount));
     location.assign(location.pathname+(next.size?'?'+next.toString():''));
   });
   const clear=filterForm.querySelector('[data-clear-rental-filters]');
@@ -85,7 +99,8 @@ if(isSearchPage){
     else link.removeAttribute('aria-current');
     const destination=new URL(link.href);
     if(requestedLocation)destination.searchParams.set('location',requestedLocation);
-    if(maximumRent!==null)destination.searchParams.set('maxRent',String(maximumRent));
+    if(invalidLimit)destination.searchParams.set('maxRent',requestedRent);
+    else if(maximumRent!==null)destination.searchParams.set('maxRent',String(maximumRent));
     link.href=destination.pathname+destination.search;
   }
 }
@@ -101,6 +116,48 @@ const safePublicMediaURL=(entry,listingId,market)=>{
   return url.href;
 };
 
+// Fetch only approved derivatives close to the viewport. An image error alone
+// cannot distinguish a missing cover from throttling or a service outage.
+const showCover=(article,item,market)=>{
+  const slot=document.createElement('div');slot.className='media-placeholder';article.append(slot);
+  const choices=(Array.isArray(item.images)?item.images:[]).slice(0,6)
+    .map(photo=>({url:safePublicMediaURL(photo,item.id,market),alt:photo?.alt})).filter(photo=>photo.url);
+  const missing=()=>{slot.textContent=t('Photograph not available yet');};
+  if(!choices.length){missing();return;}
+  const load=async()=>{
+    for(const {url,alt} of choices){
+      if(!slot.isConnected)return;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),12000);
+      let objectURL;
+      try{
+        const result=await fetch(url,{credentials:'omit',cache:'no-store',redirect:'error',
+          referrerPolicy:'no-referrer',signal:controller.signal});
+        if(result.status===404)continue;
+        if(result.status===429){slot.textContent=t('Please try again in a minute.');return;}
+        if(!result.ok)break;
+        const blob=await result.blob();
+        if(blob.type!=='image/webp')continue;
+        const photo=document.createElement('img');photo.className='preview-photo';
+        photo.alt=typeof alt==='string'&&alt.trim()?alt.slice(0,180):t('Rental property photograph');
+        objectURL=URL.createObjectURL(blob);photo.src=objectURL;
+        try{await photo.decode();}catch{continue;}
+        slot.replaceWith(photo);return;
+      }catch{break;}
+      finally{clearTimeout(timer);if(objectURL)URL.revokeObjectURL(objectURL);}
+    }
+    missing();
+  };
+  if(!window.IntersectionObserver){queueMicrotask(load);return;}
+  const observer=new IntersectionObserver(entries=>{
+    if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}
+  },{rootMargin:'600px'});
+  observer.observe(slot);
+};
+const waitToRetry=button=>{
+  button.disabled=true;
+  setTimeout(()=>{button.disabled=false;},60000);
+};
 if(previewArea?.dataset.publicListingEnabled==='true'){
   const market=previewArea.dataset.publicListingMarket;
   if(market==='LK'){
@@ -156,25 +213,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         seen.add(key);
         const article=document.createElement('article');
         article.className='listing';
-        const imageEntry=Array.isArray(item.images)?item.images[0]:null;
-        const imageURL=safePublicMediaURL(imageEntry,item.id,market);
-        if(imageURL){
-          const photo=document.createElement('img');
-          photo.loading='lazy';
-          photo.className='preview-photo';
-          photo.alt=typeof imageEntry.alt==='string'&&imageEntry.alt.trim()
-            ?imageEntry.alt.slice(0,180):t('Rental property photograph');
-          photo.addEventListener('error',()=>{
-            const unavailable=document.createElement('div');unavailable.className='media-placeholder';
-            unavailable.textContent=t('Photograph not available yet');photo.replaceWith(unavailable);
-          },{once:true});
-          photo.src=imageURL;
-          article.append(photo);
-        }
-        if(!imageURL){
-          const placeholder=document.createElement('div');placeholder.className='media-placeholder';
-          placeholder.textContent=t('Photograph not available yet');article.append(placeholder);
-        }
+        showCover(article,item,market);
         const panel=document.createElement('div');
         panel.className='listing-copy';
         const type=document.createElement('small');
@@ -198,26 +237,47 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
           const note=document.createElement('p');
           note.textContent=t('You can browse without an account. Check enquiry availability for further steps.');
           panel.append(note);
-          const controller=new AbortController();
-          const timeout=setTimeout(()=>controller.abort(),10000);
           const status=new URL('/api/public-listings/'+encodeURIComponent(item.id)+'/enquiry-status',apiOrigin);
           status.searchParams.set('country',market);
-          fetch(status,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal})
-            .then(async response=>response.ok?response.json():null)
-            .then(result=>{
-              if(result?.data?.enquiriesOpen!==true||!panel.isConnected){return;}
+          const retry=document.createElement('button');
+          retry.type='button';retry.textContent=t('Try again');retry.dataset.enquiryRetry='true';
+          const check=async()=>{
+            retry.disabled=true;
+            const controller=new AbortController();
+            const timeout=setTimeout(()=>controller.abort(),10000);
+            let limited=false;
+            try{
+              const response=await fetch(status,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
+                redirect:'error',signal:controller.signal});
+              if(!panel.isConnected)return;
+              if(response.status===404){
+                note.textContent=t('This property is unavailable or no longer publicly listed. Return to search for available properties.');
+                retry.remove();return;
+              }
+              limited=response.status===429;
+              if(!response.ok)throw new Error('Enquiry status unavailable');
+              const result=await response.json();
+              if(typeof result?.data?.enquiriesOpen!=='boolean')throw new Error('Unknown enquiry status');
+              retry.remove();
+              if(!result.data.enquiriesOpen){note.textContent=t('Enquiries are currently closed.');return;}
               const enquire=document.createElement('a');
               enquire.href=apiOrigin+'/enquire?listingId='+encodeURIComponent(item.id)+'&country='+market;
               enquire.textContent=t('Express your interest');panel.insertBefore(enquire,note);
               note.textContent=t('Sign in or create a free account to contact the owner. We’ll bring you back to this property. An enquiry does not reserve this property or confirm a viewing.');
-            }).catch(()=>{}).finally(()=>clearTimeout(timeout));
+            }catch{
+              note.textContent=limited?t('Please try again in a minute.'):t('We could not check enquiries. Please try again.');
+              retry.disabled=false;panel.append(retry);
+              if(limited)waitToRetry(retry);
+            }finally{clearTimeout(timeout);}
+          };
+          retry.addEventListener('click',check);check();
         }
         article.append(panel);
         list.append(article);
         if(!firstAdded)firstAdded=article;
       }
       updateCount();
-      if(append&&firstAdded){
+      if(append&&firstAdded&&followResults){
         firstAdded.tabIndex=-1;
         firstAdded.focus();
       }
@@ -242,9 +302,9 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
             headers:{Accept:'application/json'},signal:controller.signal
           });
           if(response.ok){return await response.json();}
-          if(response.status<500){break;}
+          if(response.status<500){throw Object.assign(new Error('Listing request failed'),{status:response.status});}
         }catch(error){
-          if(error instanceof SyntaxError){throw error;}
+          if(error.status||error instanceof SyntaxError){throw error;}
         }
         finally{clearTimeout(timeout);}
         if(performance.now()+retryDelay>=deadline){break;}
@@ -258,7 +318,9 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     };
     // Only the public ID of the last returned card can continue this search.
     // Keep the original URL and visible cards through a slow or failed request.
-    let bookmark='';
+    let bookmark='',followResults=false;
+    // A disabled button may leave focus on the body. Remember any later move.
+    document.addEventListener('focusin',event=>{if(event.target!==more)followResults=false;});
     const page=data=>{
       if(!data||data.country!==market||!Array.isArray(data.data))throw new Error('Unexpected listing feed');
       const next=data.next;
@@ -275,6 +337,7 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
     more.addEventListener('click',async()=>{
       if(more.disabled||!bookmark)return;
       const url=new URL(endpoint);url.searchParams.set('after',bookmark);
+      followResults=document.activeElement===more||document.activeElement===document.body;
       more.disabled=true;
       progress.textContent=t('Loading available properties…');
       try{page(await loadFeed(url,true));}
@@ -283,28 +346,31 @@ if(previewArea?.dataset.publicListingEnabled==='true'){
         more.textContent=t('Try again');
       }finally{more.disabled=false;}
     });
-    const feed=detailPage&&!validDetailId?Promise.reject(new Error('Choose a property from search')):loadFeed();
-    feed.then(data=>{
-      if(detailPage){
-        if(!data?.data||data.data.country!==market||data.data.id?.toLowerCase()!==detailId.toLowerCase())throw new Error('Property unavailable');
-        render([data.data]);
-      }else{
-        page(data);
-      }
-    }).catch(()=>{
-      // Fail closed; never substitute illustrative cards or private storage.
-      const list=previewArea.querySelector('[data-public-listing-cards]');
-      if(list){
-        list.replaceChildren();
+    const start=async()=>{
+      if(invalidLimit){loading.textContent=rentError;return;}
+      try{
+        if(detailPage&&!validDetailId)throw Object.assign(new Error('Choose a property from search'),{status:404});
+        const data=await loadFeed();
+        if(detailPage){
+          if(!data?.data||data.data.country!==market||data.data.id?.toLowerCase()!==detailId.toLowerCase())throw new Error('Property unavailable');
+          render([data.data]);
+        }else{page(data);}
+      }catch(error){
+        // A busy server gives no evidence that this property was withdrawn.
+        if(!loading)return;
         const msg=document.createElement('p');
-        msg.textContent=detailPage?t('This property is unavailable or no longer publicly listed. Return to search for available properties.'):t('Rental listings are temporarily unavailable. Please try again.');
-        list.append(msg);
+        msg.textContent=detailPage&&error.status===404
+          ?t('This property is unavailable or no longer publicly listed. Return to search for available properties.')
+          :error.status===429?t('Please try again in a minute.'):t('Rental listings are temporarily unavailable. Please try again.');
         const retry=document.createElement('button');
         retry.type='button';retry.textContent=t('Try again');retry.dataset.catalogRetry='true';
-        retry.addEventListener('click',()=>location.reload());
-        list.append(retry);
+        if(detailPage&&error.status===429)waitToRetry(retry);
+        retry.addEventListener('click',()=>{
+          loading.textContent=t('Loading available properties…');start();
+        });
+        loading.replaceChildren(msg,retry);previewArea.hidden=false;
       }
-      previewArea.hidden=false;
-    });
+    };
+    start();
   }
 }

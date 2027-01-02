@@ -1,3 +1,4 @@
+import {cleanListingText,hasListingArea,hasListingTitle} from '../../utils/listingCopy.js';
 import {checkMarketing,ownerRating} from './feeAccess.js';
 import {createHash} from 'node:crypto';
 import {isUuid} from './contract.js';
@@ -114,9 +115,9 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
       guard(!owner&&row.eligible&&!row.accepted,409);
       // Keep the broker's wording private until the owner has seen it and approved publication.
       const {headline,locationLabel}=parsePreferenceInput({headline:body.headline,locationLabel:body.locationLabel});
-      guard(headline&&locationLabel&&!/^home for rent$/i.test(headline)&&!/^(sri lanka|lk)$/i.test(locationLabel),400);
+      guard(hasListingTitle(headline)&&hasListingArea(locationLabel),400);
       await q(`UPDATE dbo.lk_broker_placements SET accepted=SYSUTCDATETIME(),
-        proposed_headline=@headline,proposed_area=@locationLabel WHERE id=@id AND accepted IS NULL`,{id,headline,locationLabel});
+        proposed_headline=@headline,proposed_area=@locationLabel WHERE id=@id AND accepted IS NULL`,{id,headline:cleanListingText(headline),locationLabel:cleanListingText(locationLabel)});
     } else {
       guard(owner&&row.eligible&&row.accepted&&!row.published&&row.rent>0,409);
       await checkWrite(args.tenant);
