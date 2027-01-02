@@ -72,21 +72,28 @@ const AppWithErrorHandling = import.meta.env.DEV ?
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 if (window.location.pathname === '/verify-email') {
-  // Capture and scrub once, before React renders or owner auth hydration can
-  // replace the tenant-scoped tree. Keep credentials in this page's memory
-  // only. Explicit redemption decides safe session continuation; normal
-  // auth/tenant initialization must not run on this isolated entry.
-  const initialContext = consumeSeekerVerificationContext({
-    location: window.location,
-    history: window.history
+  // A second email link in the same tab can change just the fragment.
+  // Scrub it before rendering and give each link a fresh confirmation form.
+  // Never put a credential in a React key or mount the normal auth provider.
+  let revision=0;
+  const openVerification=()=>{
+    const initialContext = consumeSeekerVerificationContext({
+      location: window.location,
+      history: window.history
+    });
+    revision++;
+    root.render(
+      <React.StrictMode>
+        <ErrorBoundary key={revision}>
+          <DatabaseReadiness><BrowserRouter>{initialContext.accountChallenge?<VerifyAccountEmail initialContext={initialContext} />:<VerifySeekerEmail initialContext={initialContext} />}</BrowserRouter></DatabaseReadiness>
+        </ErrorBoundary>
+      </React.StrictMode>
+    );
+  };
+  openVerification();
+  window.addEventListener('hashchange',()=>{
+    if(window.location.pathname==='/verify-email'&&window.location.hash.startsWith('#token=')){openVerification();}
   });
-  root.render(
-    <React.StrictMode>
-      <ErrorBoundary>
-        <DatabaseReadiness><BrowserRouter>{initialContext.accountChallenge?<VerifyAccountEmail initialContext={initialContext} />:<VerifySeekerEmail initialContext={initialContext} />}</BrowserRouter></DatabaseReadiness>
-      </ErrorBoundary>
-    </React.StrictMode>
-  );
 } else {
   root.render(<DatabaseReadiness>{AppWithErrorHandling}</DatabaseReadiness>);
 }

@@ -1297,6 +1297,9 @@ const PropertyForm = () => {
 
 const ScopedPropertyForm=()=>{
   const {user,activeTenantId}=useAuth();const {id}=useParams();
-  return <PropertyForm key={`${user?.id}:${activeTenantId}:${id||'new'}`} />;
+  // Switching between ordinary and broker setup must start from the right saved draft.
+  const options=new URLSearchParams(useLocation().search);
+  const privateSearch=options.get('country')==='LK'&&options.get('private')==='1'&&brokerEntry(options)?.find;
+  return <PropertyForm key={`${user?.id}:${activeTenantId}:${id||(privateSearch?'broker-LK':'new')}`} />;
 };
 export default ScopedPropertyForm;
