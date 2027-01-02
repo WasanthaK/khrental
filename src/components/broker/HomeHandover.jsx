@@ -1,5 +1,7 @@
+import BankSlip from './BankSlip.jsx';
+import {CustomerCase,Receipts} from './FeeCases.jsx';
 import {TrialOffer} from './TrialOffer.jsx';
-import {useRef,useState} from 'react';
+import {useState} from 'react';
 import {translate} from './lettingText.js';
 import {rupees,sriTime,roles} from './coordinationText.js';
 import {requestMssqlApi} from '../../services/mssqlApiClient';
@@ -109,65 +111,8 @@ function Trial({v,send,refresh}) {
   </section>;
 }
 
-function BankSlip({send,payment}) {
-  const canvas=useRef(),anchor=useRef(),serial=useRef(0);
-  const [ready,setReady]=useState(false),[problem,setProblem]=useState(false);
-  const select=async e=>{
-    const file=e.target.files?.[0],ticket=++serial.current;
-    setReady(false);setProblem(false);
-    try {
-      if (!file||file.size>10000000||!['image/jpeg','image/png'].includes(file.type)) {throw Error();}
-      const photo=await createImageBitmap(file);
-      if (ticket!==serial.current||!canvas.current) {photo.close();return;}
-      const scale=Math.min(1,1150/Math.max(photo.width,photo.height));
-      const c=canvas.current;
-      c.width=Math.round(photo.width*scale);c.height=Math.round(photo.height*scale);
-      const ctx=c.getContext('2d');
-      ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(photo,0,0,c.width,c.height);photo.close();
-      if (c.width<120||c.height<80) {throw Error();}
-      setReady(true);
-    } catch {if(ticket===serial.current){setProblem(true);}}
-  };
-  const point=e=>{
-    const c=canvas.current,r=c.getBoundingClientRect();
-    return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];
-  };
-  const submit=e=>{
-    e.preventDefault();
-    const data=new FormData(e.currentTarget);
-    let image=canvas.current.toDataURL('image/jpeg',0.76).split(',')[1];
-    if (image.length>220000) {image=canvas.current.toDataURL('image/jpeg',0.54).split(',')[1];}
-    if (image.length>220000) {setProblem(true);return;}
-    send(payment?'sendMoveSlip':'sendSlip',{...(payment?{amount:payment.amount,kind:payment.kind}:{}),method:data.get('method'),reference:data.get('reference').trim(),image});
-  };
-  return <form className="lk-form" onSubmit={submit}>
-    <label>{t('How did you pay?|ගෙවූ ආකාරය')}<select name="method">
-      <option value="transfer">{t('Bank transfer|බැංකු හුවමාරුව')}</option>
-      <option value="deposit">{t('Bank deposit|බැංකු තැන්පතුව')}</option>
-    </select></label>
-    <label>{t('Bank reference|බැංකු යොමුව')}<input name="reference" required minLength={payment?1:4} maxLength={payment?255:64} pattern={payment?undefined:"[a-zA-Z0-9][a-zA-Z0-9._\\/\\-]{3,63}"}/></label>
-    <label>{t('Transfer or deposit slip (JPG or PNG)|බැංකු ගෙවීම් පත්‍රිකාව (JPG හෝ PNG)')}
-      <input type="file" accept="image/jpeg,image/png" onChange={select} required/></label>
-    <p>{t(payment?'Hide private details by dragging over them or use an edited photo. Leave the amount, date and reference visible. Only the owner receives this copy.|රහස් තොරතුරු මත ඇඟිල්ල ඇද වසන්න හෝ සංස්කරණය කළ ඡායාරූපයක් තෝරන්න. මුදල, දිනය හා යොමුව පෙනෙන්න තබන්න. පිටපත ලැබෙන්නේ හිමිකරුට පමණයි.':'Hide private details before sending. Drag over them on the photo or choose an edited photo. Only your broker receives this copy.|යැවීමට පෙර රහස් තොරතුරු වසන්න. ඡායාරූපයේ ඒ මත ඇඟිල්ල ඇදගෙන යන්න හෝ සංස්කරණය කළ ඡායාරූපයක් තෝරන්න. මෙම පිටපත ලැබෙන්නේ ඔබේ තැරැව්කරුට පමණයි.')}</p>
-    <canvas aria-label={t('Slip preview|පත්‍රිකාව බලන්න')} ref={canvas} hidden={!ready} className="max-w-full touch-none"
-      onPointerDown={e=>{anchor.current=point(e);e.currentTarget.setPointerCapture(e.pointerId);}}
-      onPointerCancel={()=>{anchor.current=null;}}
-      onPointerUp={e=>{
-        if (!anchor.current) {return;}
-        const [x,y]=anchor.current,[a,b]=point(e),ctx=canvas.current.getContext('2d');
-        ctx.fillStyle='black';ctx.fillRect(x,y,a-x,b-y);anchor.current=null;
-      }}/>
-    {problem&&<p role="alert">{t('Choose a clear, smaller JPG or PNG.|කුඩා පැහැදිලි JPG හෝ PNG ගොනුවක් තෝරන්න.')}</p>}
-    <button type="reset" onClick={()=>{
-      serial.current++;anchor.current=null;canvas.current.width=0;setReady(false);setProblem(false);
-    }}>{t('Clear photo and details|ඡායාරූපය හා විස්තර මකන්න')}</button>
-    <button data-send-slip className="lk-primary" disabled={!ready}>{t(payment?'Send proof to the owner|හිමිකරුට සාක්ෂිය යවන්න':'Send this copy to the broker|මෙම පිටපත තැරැව්කරුට යවන්න')}</button>
-  </form>;
-}
-
-function MovePayment({v,send,loadSlip}) {
+function MovePayment({v,send}) {
   const p=v.payment,owner=v.role==='owner',mine=v.role===v.turn;
-  const [photo,setPhoto]=useState(''),[failed,fail]=useState(false);
   const kind={deposit:'Deposit|තැන්පතුව',rent:'First rent|පළමු කුලිය',combined:'Deposit and first rent|තැන්පතුව හා පළමු කුලිය'};
   return <section data-move-payment={p.kind}>
     <div role="status">
@@ -183,57 +128,55 @@ function MovePayment({v,send,loadSlip}) {
       <BankSlip send={send} payment={p}/>
     </>}
     {mine&&owner&&<>
-      <p>{t('Compare the slip with your bank statement.|පත්‍රිකාව බැංකු ප්‍රකාශය සමඟ සසඳන්න.')} · <bdi>{p.reference}</bdi></p>
-      {!photo&&<button data-view-move onClick={async()=>{
-        try {setPhoto((await loadSlip('showMoveSlip')).image);fail(false);} catch {fail(true);}
-      }}>{t('Check payment slip|ගෙවීම් පත්‍රිකාව බලන්න')}</button>}
-      {failed&&<p role="alert">{t('Refresh and retry.|යාවත්කාලීන කර නැවත උත්සාහ කරන්න.')}</p>}
-      {photo&&<>
-        <img className="max-w-full" src={'data:image/jpeg;base64,'+photo} alt={t('Private bank slip|පෞද්ගලික බැංකු පත්‍රිකාව')}/>
-        <button className="lk-primary" data-confirm-move onClick={()=>send('confirmMoveCredit',{received:true,amount:p.amount})}>
+      <p>{t('Check this reference and amount in your bank account.|ඔබේ බැංකු ගිණුමේ මෙම යොමුව හා මුදල පරීක්ෂා කරන්න.')} · <bdi>{p.reference}</bdi>{p.sentAt&&<> · {t('Reported|වාර්තා කළේ')} {date(p.sentAt)}</>}</p>
+      <button className="lk-primary" data-confirm-move onClick={()=>send('confirmMoveCredit',{received:true,amount:p.amount})}>
           {t('I checked the credit and it matches|බැර වූ මුදල පරීක්ෂා කළා. එය ගැළපෙනවා')}</button>
         <button data-return-move onClick={()=>send('returnMoveSlip',{})}>{t('Ask for corrected proof|නිවැරදි සාක්ෂිය ඉල්ලන්න')}</button>
-      </>}
     </>}
   </section>;
 }
 
 function Commission({v,send,loadSlip}) {
-  const [photo,setPhoto]=useState(''),[failed,fail]=useState(false);
   const f=v.fee,broker=v.role==='broker';
-  const view=async()=>{
-    try {setPhoto((await loadSlip()).image);fail(false);} catch {fail(true);}
-  };
+  const inReview=f.dispute?.needsDelivery||['waiting','review','appeal'].includes(f.dispute?.stage);
   return <section data-fee={f.status} className="border-t mt-5 pt-4">
     <h3>{t('Broker fee|තැරැව්කරුගේ ගාස්තුව')} · {rupees(f.amount)}</h3>
     <p>{broker?v.title:f.broker}</p>
-    {f.unpaid&&<p role="status">{t('Broker reported no payment. Check with each other before paying again.|ගෙවීම ලැබී නැති බව තැරැව්කරු දන්වා ඇත. නැවත ගෙවීමට පෙර අනෙක් පාර්ශ්වයෙන් විමසන්න.')}</p>}
+    {f.original>f.amount&&<p>{t('Original fee|මුල් ගාස්තුව')} · {rupees(f.original)} · {t('Fee reduced by|ගාස්තු අඩුවීම')} {rupees(f.original-f.amount)}</p>}
+    <p>{t('Confirmed|තහවුරු කළ මුදල')} · {rupees(f.paid)}<br/>
+      <strong>{t('Still due|ගෙවීමට ඉතිරි මුදල')} · {rupees(f.remaining)}</strong></p>
+    <Receipts entries={f.credits}/>
+    {f.unpaid&&!f.dispute&&<p role="status">{t('The broker reported an unpaid balance. Check with each other before paying again.|ගෙවීමට ඉතිරි මුදලක් ඇති බව තැරැව්කරු දන්වා ඇත. නැවත ගෙවීමට පෙර අනෙක් පාර්ශ්වයෙන් විමසන්න.')}</p>}
+    {f.verified&&<p role="status">{t(broker?'Payment complete · Receipt issued|ගෙවීම අවසන් · රිසිට්පත නිකුත් විය':'Payment complete · Your proof matched|ගෙවීම අවසන් · සාක්ෂිය ගැළපුණා')}</p>}
     {f.status==='mismatch'&&<p role="status">{t('The credit did not match. The owner should check the payment and send the correct slip.|ගිණුමට බැර වූ මුදල නොගැළපේ. හිමිකරු ගෙවීම පරීක්ෂා කර නිවැරදි පත්‍රිකාව යවන්න.')}</p>}
     {v.actions.includes('sendSlip')&&<>
-      <p className="lk-role">{t(f.status==='mismatch'?'Send corrected proof. Do not pay twice.|නිවැරදි සාක්ෂිය යවන්න. දෙවරක් ගෙවන්න එපා.':'Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
+      <p className="lk-role">{t(inReview?'Check the case below. If you already paid, send proof. Do not pay twice.|පහත පැමිණිල්ල බලන්න. දැනටමත් ගෙවා ඇත්නම් සාක්ෂි යවන්න. දෙවරක් ගෙවන්න එපා.':
+        f.status==='mismatch'?'Send corrected proof. Do not pay twice.|නිවැරදි සාක්ෂිය යවන්න. දෙවරක් ගෙවන්න එපා.':'Your turn. Pay the broker by bank and send proof.|ඔබේ වාරය. බැංකුව හරහා තැරැව්කරුට ගෙවා සාක්ෂිය යවන්න.')}</p>
       <details data-slip-form>
         <summary>{t('Add a bank slip|බැංකු පත්‍රිකාවක් එක් කරන්න')}</summary>
-        <BankSlip send={send}/>
+        <BankSlip send={send} remaining={f.remaining}/>
       </details>
     </>}
-    {v.actions.includes('reportUnpaid')&&<>
-      <p>{t('Waiting for the owner to send proof.|හිමිකරු ගෙවීම් සාක්ෂිය යවන තුරු ඉන්න.')}</p>
-      <button onClick={()=>send('reportUnpaid',{})}>{t('Tell the owner I have not been paid|මුදල් ලැබී නැති බව හිමිකරුට දන්වන්න')}</button>
-    </>}
+    {broker&&!f.pending&&f.remaining>0&&!f.dispute&&<p>{t('Waiting for the owner to send proof.|හිමිකරු සාක්ෂි යවන තෙක් රැඳී සිටින්න.')}</p>}
     {f.reference&&<p>{t('Bank reference|බැංකු යොමුව')} · {f.reference}</p>}
     {f.status==='checking'&&!broker&&<p>{t('Waiting for the broker to check the bank credit. Do not pay again.|තැරැව්කරු බැංකු බැරවීම බලන තුරු ඉන්න. නැවත ගෙවන්න එපා.')}</p>}
     {v.actions.includes('matchCredit')&&<>
-      <p className="lk-role">{t('Your turn. Compare the slip with your bank statement.|ඔබේ වාරය. බැංකු ප්‍රකාශය හා පත්‍රිකාව සසඳන්න.')}</p>
-      {!photo&&<button data-view-slip onClick={view}>{t('Check the slip|පත්‍රිකාව බලන්න')}</button>}
-      {failed&&<p role="alert">{t('Refresh and retry.|යාවත්කාලීන කර නැවත උත්සාහ කරන්න.')}</p>}
-      {photo&&<>
-        <img className="max-w-full" src={'data:image/jpeg;base64,'+photo} alt={t('Private bank slip|පෞද්ගලික බැංකු පත්‍රිකාව')}/>
-        <button className="lk-primary" data-credit onClick={()=>send('matchCredit',{received:true,amount:f.amount})}>
-          {t('I received the full amount. Issue receipt|සම්පූර්ණ මුදල ලැබුණා. රිසිට්පත නිකුත් කරන්න')}</button>
-        <button data-mismatch onClick={()=>send('reportMismatch',{})}>{t('The credit does not match|බැර වූ මුදල නොගැළපේ')}</button>
-      </>}
+      <p className="lk-role">{t('Your turn. Check your bank credit.|ඔබේ වාරය. ගිණුමට බැර වූ මුදල බලන්න.')} · {rupees(f.submitted)}
+        {f.sentAt&&<> · {t('Reported|වාර්තා කළේ')} {date(f.sentAt)}</>}</p>
+      <details data-bank-credit><summary>{t('I received this payment|මෙම ගෙවීම මට ලැබුණා')}</summary>
+        <BankSlip send={send} operation="matchCredit" credit={{amount:f.submitted,reference:f.reference}}/>
+      </details>
+      <button data-mismatch onClick={()=>send('reportMismatch',{})}>{t('The credit does not match|බැරවීම නොගැළපේ')}</button>
     </>}
-    {f.receipt&&<p className="lk-role">{t('Paid · Receipt|ගෙවා ඇත · රිසිට්පත')} {f.receipt.id} · {date(f.receipt.at)}</p>}
+    <CustomerCase key={[f.dispute?.id,f.dispute?.stage==='appeal',v.role].join('-')} v={v} send={send} loadSlip={loadSlip} PhotoForm={BankSlip}/>
+  </section>;
+}
+
+function ServiceRating({v,send}){
+  const broker=v.role==='broker',scores=v.fee?.scores;
+  return <section data-service-rating className="mt-4 border-t pt-3">
+    {v.actions.includes('rateService')&&<p>{t('Rate the service by|සේවාව ඇගයිය යුතු දිනය')} · {date(v.rating.until)}</p>}
+    {v.rating.submitted&&<p role="status">{t('Your rating is saved.|ඔබේ ඇගයීම සුරැකුණා.')}</p>}
     {v.actions.includes('rateService')&&<form className="lk-form" onSubmit={e=>{
       e.preventDefault();send('rateService',{score:Number(new FormData(e.currentTarget).get('score'))});
     }}>
@@ -241,8 +184,9 @@ function Commission({v,send,loadSlip}) {
         <select name="score" required defaultValue=""><option value="">{t('Choose|තෝරන්න')}</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} / 5</option>)}</select></label>
       <button data-rate>{t('Save rating|ඇගයීම සුරකින්න')}</button>
     </form>}
-    {f.receipt&&!f.scores&&<p>{t('Scores stay hidden until both have rated.|දෙදෙනාම ඇගයූ පසු පමණක් ලකුණු පෙන්වයි.')}</p>}
-    {f.scores&&<p>{t('Broker|තැරැව්කරු')} {f.scores.owner}/5 · {t('Owner|හිමිකරු')} {f.scores.broker}/5</p>}
+    {!scores&&v.actions.includes('rateService')&&<p>{t(v.role==='renter'?'Your rating stays private for 14 days. Only combined ratings are shown.|ඔබේ ඇගයීම දින 14ක් රහසිගතයි. පෙන්වන්නේ සමස්ත ඇගයීම් පමණයි.':'Scores stay hidden until both people rate or 14 days pass. Payment is separate.|දෙදෙනාම ඇගයූ පසු හෝ දින 14කට පසු පෙන්වයි. ගෙවීම වෙනමයි.')}</p>}
+    {scores?.owner&&<p>{t('Broker|තැරැව්කරු')} {scores.owner}/5</p>}
+    {scores?.broker&&<p>{t('Owner|හිමිකරු')} {scores.broker}/5</p>}
   </section>;
 }
 
@@ -251,11 +195,13 @@ export default function HomeHandover({view:v,busy,warning,send,refresh,loadSlip}
     <fieldset disabled={busy} className="lk-body min-w-0">
       {warning&&<p role="alert">{warning}</p>}
       {v.role!=='broker'&&<h2><bdi>{v.title}</bdi>{v.renterName&&<> · <bdi>{v.renterName}</bdi></>}</h2>}
-      {v.payment?<MovePayment key={v.payment.pending||'new'} v={v} send={send} loadSlip={loadSlip}/>:
+      {v.payment?<MovePayment key={v.payment.pending||'new'} v={v} send={send}/>:
         v.role!=='broker'&&<KeySteps v={v} send={send}/>}
       {v.review&&<p className="lk-warning">{t('Quixo support needs to review this broker fee. Wait before paying.|මෙම තැරැව් ගාස්තුව ක්වික්සෝ සහාය අංශය පරීක්ෂා කළ යුතුයි. ගෙවීමට පෙර රැඳී සිටින්න.')}
         {v.caseId&&<> <a className="underline" href={'mailto:support@quixo.online?subject=Broker%20fee%20'+v.caseId}>{t('Contact support about case|සහාය අංශයට දන්වන්න')} · {v.caseId}</a></>}</p>}
-      {v.fee&&<Commission key={v.fee.pending||'fee'} v={v} send={send} loadSlip={loadSlip}/>}
+      {/* Keep a redacted draft through trial and rating changes. Reset it when the payment changes. */}
+      {v.fee&&<Commission key={`${v.fee.pending??'new'}:${v.fee.remaining}:${v.fee.status}`} v={v} send={send} loadSlip={loadSlip}/>}
+      {v.rating&&(v.rating.submitted||v.fee?.scores||v.actions.includes('rateService'))&&<ServiceRating v={v} send={send}/>}
       {v.trial&&<Trial v={v} send={send} refresh={refresh}/>}
       <button type="button" className="mt-4" data-refresh onClick={refresh}>{t('Refresh progress|ප්‍රගතිය නැවත බලන්න')}</button>
     </fieldset>

@@ -1,3 +1,4 @@
+import {FeeReviewQueue} from './FeeCases.jsx';
 import {useState} from 'react';
 import {choose} from './lettingText.js';
 
@@ -55,6 +56,7 @@ export default function BrokerReview({call}) {
   }
   return <section className="lk-flow" data-role="reviewer" data-broker-review>
     <div className="lk-body">
+      <FeeReviewQueue call={call}/>
       <h2>{t('Broker profiles|තැරැව්කරුවන්ගේ විස්තර')}</h2>
       <p>{t('Global Admin · Review requests privately.|ප්‍රධාන පරිපාලක · ඉල්ලීම් පෞද්ගලිකව පරීක්ෂා කරන්න.')}</p>
       <div className="lk-buttons">{Object.entries(groups).map(([key,label])=>

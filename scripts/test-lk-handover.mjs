@@ -65,6 +65,10 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
   const date=n=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+n,1)).toISOString().slice(0,10);
   const image=(await sharp({create:{width:400,height:200,channels:3,background:'#efeefe'}}).jpeg().toBuffer()).toString('base64');
   const clearer=(await sharp({create:{width:440,height:220,channels:3,background:'#cff0cc'}}).jpeg().toBuffer()).toString('base64');
+  const bankImage=async background=>(await sharp({create:{width:450,height:200,channels:3,background}}).jpeg().toBuffer()).toString('base64');
+  const bank=await bankImage('#aff0cc'),partBank=await bankImage('#cc9988');
+  const missing={text:'No other credits through the end of the statement',image:await bankImage('#8899cc')};
+  const creditProof=(amount,reference,image=bank)=>({received:true,amount,reference,image,creditedOn:now.toISOString().slice(0,10)});
   const {BILLING_ACCOUNT:account,BILLING_PRICE:price}=await import('../src/api/managementBilling/contract.js');
   const pending=()=>q(`INSERT management_billing_accounts(tenant_id,stripe_account_id,stripe_price_id,market,inventory_json)
     VALUES(@tenantId,@account,@price,'LK','[]')`,{tenantId,account,price});
@@ -99,10 +103,34 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     const path='/'+id+'/coordination';
     const read=async who=>(await api(who,path)).view;
     const act=async(who,action,data={},expected=200)=>{
-      const result=await api(who,action==='sendSlip'?'/'+id+'/fee-slip':action==='sendMoveSlip'?'/'+id+'/move-slip':path,
+      const result=await api(who,['addEvidence','matchCredit','reportUnpaid'].includes(action)?'/'+id+'/fee-evidence':action==='sendSlip'?'/'+id+'/fee-slip':action==='sendMoveSlip'?'/'+id+'/move-slip':path,
         {action,revision:(await read(who)).revision,data},expected);
       return result?.view;
     };
+    if(index===0){
+      const intake='/introductions',desk='/introduction-reviews';
+      const find=async(who,route=intake)=>(await api(who,route+'?offset=0')).items.find(r=>r.id.toLowerCase()===id.toLowerCase());
+      const send=(who,action,revision,data={},expected)=>api(who,who==='staff'?desk:intake,{id,revision,action,data},expected);
+      const initial=await read('free');
+      assert.deepEqual((await find('broker')).actions,['report']);
+      assert.equal(await find('visitor'),undefined);
+      await send('visitor','report',0,{text:'Not the broker'},404);
+      const {caseId}=await send('broker','report',0,{text:'Let privately after introduction'});
+      await send('broker','report',0,{text:'Duplicate'},409);
+      const notice=await find('free');
+      assert.equal(notice.caseId,caseId);
+      assert.deepEqual(notice.messages,[]);
+      await send('free','reply',1,{text:'Please check the introduction date'});
+      assert.deepEqual((await find('staff',desk)).messages,[]);
+      await send('staff','take',2);
+      assert.equal((await find('staff',desk)).messages.length,2);
+      assert.equal((await find('broker')).messages.length,1);
+      await send('staff','close',3,{text:'No automatic fee. Both parties informed.'});
+      assert.deepEqual((await find('broker')).actions,[]);
+      assert.equal((await one('SELECT COUNT(*) n FROM lk_home_handovers WHERE enquiry_id=@id',{id})).n,0);
+      assert.deepEqual(await read('free'),initial);
+      console.log('LK_INTRODUCTION_SQL=PASS evidence_scope deduplication neutral_reviewer no_synthetic_handover');
+    }
     const task=(who,route,action,version,data={})=>api(who,'/'+id+'/'+route,{action,version,requestId:randomUUID(),...data});
     if (replaced) {
       const {replacement}=await one(`IF NOT EXISTS(SELECT 1 FROM lk_broker_profiles WHERE actor_id=@actor)
@@ -184,7 +212,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       const check=await read('free');
       assert.equal(check.turn,'owner');
       assert.equal(check.payment.reference,proof.reference);
-      const photo=await api('free',path,{action:'showMoveSlip',revision:check.revision,data:{}});
+      await api('free',path,{action:'showMoveSlip',revision:check.revision,data:{}},404);
+      const photo=await api('visitor',path,{action:'showMoveSlip',revision:(await read('visitor')).revision,data:{}});
       assert.ok(photo.image);
       await act('free','confirmMoveCredit',{amount:1,received:true},400);
       if (index===0) {
@@ -237,7 +266,8 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     assert.equal(typeof title,'string');
     assert.doesNotMatch(title,/fee|trial|broker|score|reference|receipt/i);
     assert.deepEqual(visible,{
-      role:'renter',phase:'keys',step:'done',actions:[],turn:null,
+      role:'renter',phase:'keys',step:'done',turn:null,
+      ...(replaced||direct?{actions:[]}:{actions:['rateService'],rating:{submitted:false,until:handed+14*day}}),
       firstRentBeforeKeys:required,deposit:100000,rent:48000,paper,...(paper?{pages:4}:{})
     });
     if (replaced) {
@@ -266,7 +296,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       // Advance only this fixture's handover, keeping the database clock authoritative.
       await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-6,handed_at) WHERE agreement_id=@agreement",{agreement});
       const adjusted=await read('visitor');
-      assert.deepEqual(adjusted,{...initial,handed:initial.handed-6*day,revision:adjusted.revision});
+      assert.deepEqual(adjusted,{...initial,handed:initial.handed-6*day,rating:{submitted:false,until:initial.handed+8*day},revision:adjusted.revision});
       initial=adjusted;
     }
     const owner=await read('free');
@@ -320,7 +350,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
         await q("UPDATE lk_home_handovers SET handed_at=DATEADD(day,-46,handed_at),trial_at=DATEADD(day,-46,trial_at) WHERE agreement_id=@agreement",{agreement});
         // The disposable clock change also moved the renter's own key date.
         const afterMove=await read('visitor');
-        assert.deepEqual(afterMove,{...initial,handed:initial.handed-46*day,revision:afterMove.revision});
+        assert.deepEqual(afterMove,{...initial,handed:initial.handed-46*day,actions:[],rating:{submitted:false,until:initial.handed-32*day},revision:afterMove.revision});
         initial=afterMove;
         const ended=await read('free');
         assert.equal(ended.trial.status,'ended');
@@ -337,7 +367,7 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       const appointment=pick(await kit('free'));
       await kit('free',{action:'stopHome',id:assigned,revision:appointment.revision});
       assert.ok((await api('broker','/broker-desk')).items.some(entry=>entry.id===id));
-      await act('broker','reportUnpaid');
+      await act('broker','reportUnpaid',missing);
       assert.ok((await read('free')).fee.unpaid);
       assert.equal((await read('free')).fee.receipt,undefined);
     }
@@ -351,9 +381,87 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
       initial=await read('visitor');
       assert.equal(initial.step,'closed');
       assert.equal(initial.fee,undefined);
-      assert.deepEqual((await read('broker')).fee,history.fee);
+      const brokerFee=(await read('broker')).fee;
+      if(index===1){
+        // The closed lease keeps a shared ledger. Only the sender retains the private photo link.
+        const shortfall=brokerFee.dispute.history.find(h=>h.kind==='shortfall');
+        assert.ok(shortfall.photo);
+        assert.equal(history.fee.dispute.history.find(h=>h.kind==='shortfall').photo,undefined);
+        await act('free','caseImage',{photo:shortfall.photo},404);
+        delete shortfall.photo;
+      }
+      assert.deepEqual(brokerFee,history.fee);
     };
-    if (index===3) {await close();}
+    if (index===3) {
+      await close();
+      const filing=await act('free','openDispute',{reason:'terms'});
+      const review=(action,revision,data={})=>api('staff','/fee-reviews',{id:filing.fee.dispute.id,action,revision,data});
+      await review('claim',(await review('inspect',0)).revision);
+      await act('broker','addEvidence',{text:'The agreed fee is 46,000.\nSee the corrected appointment.'});
+      await review('adjustFee',(await review('inspect',0)).revision,{text:'Both parties agree',newFee:46000});
+      const corrected=(await read('free')).fee;
+      assert.equal(corrected.original,48000);assert.equal(corrected.remaining,46000);
+      assert.equal(corrected.paid,0);assert.equal(corrected.receipt,undefined);
+      await act('free','acknowledgeFinding');
+      await act('broker','acknowledgeFinding');
+      console.log('LK_FEE_CORRECTION_SQL=PASS before_payment no_false_credit');
+    }
+    // Reserve the last handover for a part payment, contested balance and independent decision.
+    if(index===6){
+      const partial={amount:20000,reference:'TX-201',method:'transfer',image:clearer};
+      await act('free','sendSlip',{...partial,reference:'EXAMPLE-DEP-'+index},409);
+      await act('free','sendSlip',partial);
+      const version=(await read('broker')).revision;
+      const credit=()=>api('broker','/'+id+'/fee-evidence',{revision:version,action:'matchCredit',data:creditProof(20000,'TX-201',partBank)},null);
+      assert.deepEqual((await Promise.all([credit(),credit()])).sort(),[200,409]);
+      const bill=(await read('free')).fee;
+      assert.equal(bill.remaining,28000);assert.equal(bill.credits.length,1);
+      await act('free','sendSlip',{...partial,reference:'tx-201'},409);
+      await act('free','sendSlip',{...partial,reference:'TX-202'},409);
+      const claim=await act('broker','reportUnpaid',missing);
+      await act('broker','reportUnpaid',{},404);
+      const caseId=claim.fee.dispute.id;
+      await act('broker','rateService',{score:5});
+      await act('free','acknowledgeCase');
+      await act('broker','addEvidence',{text:'Period covered by redacted bank letter',image});
+      const reply=await act('free','addEvidence',{text:'Please review the balance.'});
+      assert.ok(!reply.fee.dispute.history.some(h=>h.photo));
+      const proof=(await read('broker')).fee.dispute.history.find(h=>h.kind==='evidence'&&h.photo).photo;
+      await act('free','caseImage',{photo:proof},404);
+      assert.ok((await api('broker',path,{action:'caseImage',revision:(await read('broker')).revision,data:{photo:proof}})).image);
+      assert.equal(reply.fee.dispute.id,caseId);
+      assert.ok(!JSON.stringify(reply).includes(image.slice(0,60)));
+      await act('visitor','caseImage',{photo:proof},404);
+      await api('visitor','/fee-reviews?offset=0',undefined,404);
+      const queue=await api('staff','/fee-reviews?offset=0');
+      assert.ok(queue.items.some(item=>item.id===caseId));
+      const action=(name,revision,data={},expected=200)=>api('staff','/fee-reviews',
+        {id:caseId,revision,action:name,data},expected);
+      const first=await action('inspect',0);
+      assert.equal(first.credits,undefined);
+      await action('image',first.revision,{photo:proof},404);
+      await action('claim',first.revision);
+      await action('claim',first.revision,{},409);
+      const assignedCase=await action('inspect',0);
+      assert.equal(assignedCase.remaining,28000);
+      assert.ok((await action('image',assignedCase.revision,{photo:proof})).image);
+      await action('confirm',assignedCase.revision,{text:'Partial payment verified. Balance remains due.'});
+      const decided=await read('free');
+      assert.equal(decided.fee.dispute.stage,'confirmed');
+      assert.equal(decided.fee.dispute.assigned,'Profile reviewer');
+      assert.equal(decided.fee.dispute.appealBy,undefined);
+      await act('free','acknowledgeFinding');
+      assert.equal((await read('broker')).fee.dispute.appealBy,undefined);
+      await act('broker','acknowledgeFinding');
+      assert.ok((await read('free')).fee.dispute.appealBy);
+      await act('free','appealCase',{text:'Please check the introduction record.'});
+      await action('inspect',0,{},404);
+      assert.deepEqual(await read('visitor'),initial);
+      initial=await act('visitor','rateService',{score:3});
+      assert.equal(initial.fee,undefined);
+      await act('visitor','rateService',{score:1},404);
+      console.log('LK_PARTIAL_FEE_SQL=PASS receipt_replay unpaid_case neutral_review appeal_isolation independent_renter');
+    }
     const slip={method:paper?'deposit':'transfer',reference:'EXAMPLE-FEE-'+index,image};
     await act('free','sendSlip',{...slip,image:'invalid'},400);
     if (index!==0) {await act('free','sendSlip',{...slip,reference:'EXAMPLE-FEE-0'},409);}
@@ -372,18 +480,47 @@ export async function ordinaryChecks({app,origin,users,q,one,screens}) {
     }
     const load=who=>api(who,path,{action:'showSlip',revision:'untrusted',data:{}},404);
     await load('visitor');
-    const photo=await api('broker',path,{action:'showSlip',revision:(await read('broker')).revision,data:{}});
+    await api('broker',path,{action:'showSlip',revision:(await read('broker')).revision,data:{}},404);
+    const photo=await api('free',path,{action:'showSlip',revision:(await read('free')).revision,data:{}});
+    assert.ok((await one("SELECT JSON_VALUE(details,'$.proofReads[0].actor') AS actor FROM lk_home_handovers WHERE agreement_id=@agreement",{agreement})).actor);
     assert.equal((await sharp(Buffer.from(photo.image,'base64')).metadata()).format,'jpeg');
     await act('broker','matchCredit',{amount:47000,received:true},400);
     const revision=(await read('broker')).revision;
-    const settle=()=>api('broker',path,{action:'matchCredit',data:{amount:48000,received:true},revision},null);
-    assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
+    const creditRef=(await read('broker')).fee.reference;
+    if(index===6){await act('broker','matchCredit',creditProof(28000,creditRef,partBank),409);}
+    if(index===0){
+      const dispute=await act('free','openDispute',{reason:'reference'});
+      const review=(action,revision,data={},expected)=>api('staff','/fee-reviews',{id:dispute.fee.dispute.id,action,revision,data},expected);
+      await review('claim',(await review('inspect',0)).revision);
+      const assigned=await review('inspect',0);
+      const record={text:'Checked a separate bank record',amount:48000,reference:creditRef,creditedOn:now.toISOString().slice(0,10)};
+      await review('verifyCredit',assigned.revision,{...record,image},409);
+      await review('verifyCredit',assigned.revision,{...record,image:bank});
+      await review('verifyCredit',assigned.revision,{...record,image:bank},409);
+      assert.equal((await read('free')).fee.receipt.confirmedBy,'reviewer');
+      console.log('LK_SILENT_BROKER_SQL=PASS independent_evidence payer_image_rejected single_receipt');
+    }else{
+      const amount=index===6?28000:index===3?46000:48000;
+      const settle=()=>api('broker','/'+id+'/fee-evidence',{action:'matchCredit',data:creditProof(amount,creditRef),revision},null);
+      assert.deepEqual((await Promise.all([settle(),settle()])).sort(),[200,409]);
+    }
     const paid=await read('broker');
     if (index===1) {await close();}
     assert.equal((await read('free')).fee.receipt.id,paid.fee.receipt.id);
-    await act('free','rateService',{score:4});
-    assert.equal((await read('broker')).fee.scores,undefined);
-    assert.deepEqual((await act('broker','rateService',{score:5})).fee.scores,{owner:4,broker:5});
+    if(index===2){
+      await act('free','rateService',{score:4},404);
+      assert.equal((await read('broker')).fee.scores,undefined);
+    }else if(index===6){
+      assert.equal(paid.fee.dispute.stage,'settled');
+      assert.equal(paid.fee.remaining,0);
+      assert.equal(paid.fee.credits.length,2);
+      assert.equal(paid.fee.scores,undefined);
+      assert.deepEqual((await act('free','rateService',{score:4})).fee.scores,{owner:4,broker:5});
+    }else{
+      await act('free','rateService',{score:4});
+      assert.equal((await read('broker')).fee.scores,undefined);
+      assert.deepEqual((await act('broker','rateService',{score:5})).fee.scores,{owner:4,broker:5});
+    }
     assert.deepEqual(await read('visitor'),initial);
     assert.deepEqual(await freeState(),{accounts:0,commands:0});
     if(index===2) {

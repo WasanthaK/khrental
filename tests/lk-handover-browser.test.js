@@ -13,12 +13,21 @@ import {BrowserRouter,MemoryRouter,Routes,Route} from 'react-router-dom';
 import Owner from './src/pages/OwnerEnquiries.jsx';
 import Tenant from './src/pages/TenancyOnboarding.jsx';
 import {Coordination} from './src/components/broker/Coordination.jsx';
+import IntroductionCases from './src/components/broker/IntroductionCases.jsx';
 const h=React.createElement, root=createRoot(document.querySelector('main'));
 const call=async ({body})=>{
- if (body?.action==='showMoveSlip') return {image:window.photo};
+ if (body?.action==='addEvidence'&&window.rejectReply) throw Object.assign(new Error('retry'),{status:409});
  if (body?.action==='sendSlip'&&window.rejectSlip) throw Object.assign(new Error('retry'),{status:409});
  if (body) window.current=await window.command(body);
  return {view:window.current};
+};
+window.intro=()=>{
+ const call=async ({path,body})=>{
+   if(body){window.report={path,body};}
+   return {items:[{title:'Lake house',at:'2026-12-31T00:00:00Z',id:'sample',messages:[],
+     ...(window.report?{revision:1,caseId:'reported',actions:['reply']}:{revision:0,actions:['report']})}]};
+ };
+ root.render(h(IntroductionCases,{call}));
 };
 window.home=(enquiry,view,account)=>{
  history.replaceState({},'', '/dashboard/enquiries?handover='+enquiry);
@@ -82,13 +91,12 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  assert.equal(await page.$('[data-key=give]'),null);
  await page.type('input[name=reference]','CREDIT123');
  await upload();
- await page.evaluate(()=>{window.photo=document.querySelector('canvas').toDataURL('image/jpeg').split(',')[1];});
  await page.focus('[data-send-slip]');await page.keyboard.press('Enter');
  await page.waitForSelector('[data-send-slip]',{hidden:true});
  assert.equal(state.move.reference,'CREDIT123');
  role='owner';await page.evaluate(v=>window.flow(v),view());
- await page.waitForSelector('[data-view-move]');
- await page.click('[data-view-move]');await page.waitForSelector('[data-confirm-move]');
+ await page.waitForSelector('[data-confirm-move]');
+ assert.equal(await page.$('[data-view-move],[data-move-payment] img'),null);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.click('[data-confirm-move]');
  await page.waitForSelector('[data-key=give]');
@@ -98,11 +106,14 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  state={version:3,fee:f.fee,handed:now};
  await page.evaluate(v=>window.flow(v),view());await page.waitForSelector('[data-slip-form] summary');
  await page.click('[data-slip-form] summary');await page.type('input[name=reference]','DEPOSIT1234');
+ await page.$eval('[data-slip-form] input[name=amount]',el=>{el.value='20000';});
  await upload();
- const inputs=()=>page.evaluate(()=>({fileCount:document.querySelector('input[type=file]').files.length,reference:document.querySelector('input[name=reference]').value,redacted:document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[3]===255&&document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[0]<5}));
- const before=await inputs();assert.deepEqual(before,{fileCount:1,reference:'DEPOSIT1234',redacted:true});
+ const inputs=()=>page.evaluate(()=>({amount:document.querySelector('[data-slip-form] input[name=amount]').valueAsNumber,
+   fileCount:document.querySelector('input[type=file]').files.length,reference:document.querySelector('input[name=reference]').value,redacted:document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[3]===255&&document.querySelector('canvas').getContext('2d').getImageData(40,40,1,1).data[0]<5}));
+ const before=await inputs();assert.deepEqual(before,{amount:20000,fileCount:1,reference:'DEPOSIT1234',redacted:true});
  await page.click(width===360?'[data-trial-start]':'[data-trial-decline]');
  await page.waitForSelector(width===360?'[data-trial=active]':'[data-trial=declined]');
+ assert.deepEqual(await inputs(),before);
  await page.evaluate(()=>{window.rejectSlip=true;});
  await page.click('[data-send-slip]');await page.waitForSelector('[role=alert]');
  assert.deepEqual(await inputs(),before);
@@ -110,7 +121,23 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  await page.click('[data-refresh]');await page.waitForSelector('[data-fee] [role=status]');
  summary.afterTrial=await inputs();assert.deepEqual(summary.afterTrial,before);
  await page.click('[data-slip-form] button[type=reset]');
- assert.deepEqual(await inputs(),{fileCount:0,reference:'',redacted:false});
+ assert.deepEqual(await inputs(),{amount:f.fee,fileCount:0,reference:'',redacted:false});
+ await page.evaluate(v=>{window.current=v;window.rejectReply=true;},view());
+ await page.click('[data-refresh]');
+ await page.waitForSelector('select[name=reason]:enabled');
+ await page.$eval('select[name=reason]',el=>{el.closest('details').open=true;el.form.requestSubmit();});
+ const button='[data-case-send=addEvidence]';
+ await page.waitForSelector(button+':enabled');
+ await page.$eval(button,el=>{el.closest('details').open=true;el.form.elements.note.focus();});
+ const reply='First line\nSecond line';
+ await page.keyboard.type(reply);
+ await page.click(button);await page.waitForSelector('[role=alert]');
+ await page.waitForSelector(button+':enabled');
+ assert.equal(await page.$eval(button,el=>el.form.elements.note.value),reply);
+ await page.evaluate(()=>{window.rejectReply=false;});
+ await page.click(button);
+ await page.waitForFunction(()=>window.current.fee.dispute?.history.at(-1).kind==='evidence');
+ assert.equal(state.dispute.history.at(-1).text,reply);
  const tenant=status=>({handoverEnquiry:'abcf1234-abcd-abcd-abcd-000000000051',agreement:{id:'lease1',propertyid:'lake',rentamount:48000,terms:{currency:'LKR'},status,signature_status:'completed'},property:{name:'Lake house'},rentee:{name:'Example Renter',auth_id:'yes'},canSetBillingSchedule:true,canConfirmFirstRent:true,firstRentBeforeKeys:true,readiness:{checks:{firstRentSatisfied:status==='active',agreementSigned:true,moveInChecklistComplete:true},requiredDeposit:100000,canActivate:false},checklist:{items:[{id:'1',status:'completed',label:'Entry'}]}});
  await page.evaluate(x=>window.tenant(x),tenant('signed'));await page.waitForSelector('[name=received]');
  summary.deposit=await page.evaluate(()=>({scrollWidth:document.documentElement.scrollWidth,activation:document.querySelector('aside button').innerText,rent:document.querySelector('[name=received]').closest('form').querySelector('button').innerText,rule:document.querySelector('[data-rent-rule]').innerText}));
@@ -132,6 +159,18 @@ for(const lang of ['si','en']){for(const width of [360,1180]){
  await page.evaluate(({target,selected})=>window.home(target.slice(0,-1)+'2',{...selected,title:'Lake house 52'},'owner-2'),{target,selected});
  await page.waitForFunction(()=>document.querySelector('[data-keys] h2')?.innerText.includes('Lake house 52'));
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.evaluate(()=>window.intro());
+ await page.waitForSelector('[data-introductions]');
+ await page.click('[data-introductions]');
+ await page.waitForSelector('[data-intro-action=report]');
+ await page.click('details summary');
+ await page.type('textarea','Introduction on 31 December');
+ await page.click('[data-intro-action=report]');
+ await page.waitForSelector('[data-intro-action=reply]');
+ assert.deepEqual(await page.evaluate(()=>window.report),{path:'/introductions',
+   body:{action:'report',id:'sample',revision:0,data:{text:'Introduction on 31 December'}}});
+ assert.equal(await page.$('[data-fee],[data-key],[data-service-rating]'),null);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.close();
 }}
 }finally{await b.close();}

@@ -1,3 +1,4 @@
+import {checkMarketing,ownerRating} from './feeAccess.js';
 import {createHash} from 'node:crypto';
 import {isUuid} from './contract.js';
 import {guard,exact,sameId} from './coordination.js';
@@ -100,6 +101,7 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
     guard(row);
     const before=await view(row,owner,args.actor,advertState);
     guard(before.revision===revision,409);
+    if(action==='acceptHome'){await checkMarketing(q,row.principal);}
     if(before.status==='orphaned'){guard(action==='stopHome');}
     if(action==='stopHome'){await stopHome(q,row,args.actor);}
     else if(action==='resumeHome'){
@@ -133,7 +135,15 @@ export async function placementDesk({q,owner,args,checkWrite,profiles,body,eligi
     WHERE x.tenant_id=@tenant AND x.property_id=p.id AND x.stopped IS NULL AND x.expires>SYSUTCDATETIME()) ORDER BY p.name`,args))
     .map(r=>({id:r.id,name:r.name,rent:r.monthly_rent,private:!r.public_id||!!r.opted_out||r.status==='inactive'})):[];
   const items=[];
-  for(const row of rows){items.push(await view(row,owner,args.actor,advertState));}
+  const ratings=new Map();
+  for(const row of rows){
+    const item=await view(row,owner,args.actor,advertState);
+    if(!owner&&item.status==='invited'){
+      if(!ratings.has(row.principal)){ratings.set(row.principal,await ownerRating(q,row.principal));}
+      item.ownerRating=ratings.get(row.principal);
+    }
+    items.push(item);
+  }
   return {homes:available,items};
 }
 

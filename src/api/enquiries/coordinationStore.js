@@ -1,3 +1,4 @@
+import {checkMarketing} from './feeAccess.js';
 import {ordinaryHandover} from './homeHandoverStore.js';
 import {readOfferTerms,draftContent,reviewOfferTemplate} from './offerTerms.js';
 import {privateDesk} from './privateBrokerTest.js';
@@ -225,12 +226,14 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
     const {state,event,viewing:appointment}=change(f,s,role,body,now);
     await checkWrite(e.tenant_id);
     let broker=row?.broker_id;
+    if (['invite','replace','acceptWork'].includes(body.action)) {await checkMarketing(q,params.owner);}
     if (['invite','replace'].includes(body.action)) {
       const next=await one(q,approved+' AND p.public_id=@profile',{...params,profile:state.profile});
       guard(next);
       broker=next.actor_id;
     }
     if (appointment) {await writeViewing(q,e,actor,e.id,appointment,true);}
+    if(s?.missingHandover){state.missingHandover=s.missingHandover;}
     const args={id,tenant:e.tenant_id,property:e.property_id,owner:params.owner,broker,
       expected:row?.revision||0,revision:state.revision,details:JSON.stringify(state)};
     const changed=await one(q,row?
