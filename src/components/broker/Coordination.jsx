@@ -134,7 +134,7 @@ export function Coordination({id,call,renterName,focused=false}) {
     writing.current=true;setBusy(true);warn('');
     const ticket=++seq.current;
     try {
-      const updated=await call({path:key==='sendMoveSlip'?'/'+id+'/move-slip':key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
+      const updated=await call({path:key==='addEvidence'?'/'+id+'/fee-evidence':key==='sendMoveSlip'?'/'+id+'/move-slip':key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
       if (ticket===seq.current) {setView(updated.view);select(null);}
       if (kitsEnabled&&['acceptWork','takeOver','replace'].includes(key)) {
         window.dispatchEvent(new Event('quixo-broker-media-change'));
@@ -160,7 +160,7 @@ export function Coordination({id,call,renterName,focused=false}) {
   };
   if (view.phase==='keys') {
     return <HomeHandover key={id+':'+view.role} view={view} busy={busy} warning={warning} send={send} refresh={refresh}
-      loadSlip={(action='showSlip')=>call({path,method:'POST',body:{action,data:{},revision:view.revision}})}/>;
+      loadSlip={(action='showSlip',data={})=>call({path,method:'POST',body:{action,data,revision:view.revision}})}/>;
   }
   const {heading,detail,primary}=guidance(view,renterName);
   const current=action?.revision===view.revision?action.key:null;

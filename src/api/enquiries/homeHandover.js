@@ -1,4 +1,5 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {feeChange,projectFee} from './feeProtection.js';
+import {createHash} from 'node:crypto';
 import {exact,guard} from './coordination.js';
 
 const day=86400000;
@@ -71,20 +72,7 @@ export function handoverView(f,s,role,now) {
     if (renter&&view.step==='checkCopy') {actions.push('acceptCopy','returnCopy');}
     if (renter&&view.step==='receive') {actions.push('receiveKeys');}
   }
-  if (!renter&&s.fee) {
-    view.fee={amount:s.fee,broker:f.name,status:s.receipt?'paid':s.pending?'checking':s.mismatch?'mismatch':'due'};
-    if (s.pending) {view.fee.pending=s.pending;}
-    if (s.reference) {Object.assign(view.fee,{reference:s.reference,method:s.method});}
-    if (s.unpaid&&!s.receipt) {view.fee.unpaid=true;}
-    if (s.receipt) {
-      view.fee.receipt=s.receipt;
-      if (!s[role+'Score']) {actions.push('rateService');}
-      if (s.ownerScore&&s.brokerScore) {view.fee.scores={owner:s.ownerScore,broker:s.brokerScore};}
-    } else if (s.pending) {
-      if (broker) {actions.push('matchCredit','reportMismatch');}
-    } else if (owner) {actions.push('sendSlip');}
-    else if (!s.unpaid) {actions.push('reportUnpaid');}
-  }
+  projectFee(view,f,s,now);
   // Bind decisions to the displayed terms, local preview date and current lease.
   view.revision=digest([f.agreement,view,renter?[s.copySent,s.released]:s.version]);
   return view;
@@ -131,23 +119,6 @@ export function advanceHandover(f,previous,role,body,now) {
     s.started=now;
   } else if (action==='declineTrial') {
     exact(data,[]);s.declined=now;
-  } else if (action==='sendSlip') {
-    exact(data,['reference','method','image']);
-    guard(['transfer','deposit'].includes(data.method)&&typeof data.reference==='string'&&
-      /^[A-Za-z0-9][A-Za-z0-9./_-]{3,63}$/.test(data.reference),400);
-    s.method=data.method;s.reference=data.reference.toUpperCase();s.pending=s.version;
-    delete s.mismatch;
-  } else if (action==='matchCredit') {
-    exact(data,['amount','received']);
-    guard(data.received===true&&data.amount===s.fee,400);
-    s.receipt={id:randomUUID(),at:now};delete s.pending;
-  } else if (action==='reportMismatch') {
-    exact(data,[]);delete s.pending;s.mismatch=now;
-  } else if (action==='reportUnpaid') {
-    exact(data,[]);s.unpaid=now;
-  } else if (action==='rateService') {
-    exact(data,['score']);guard(Number.isInteger(data.score)&&data.score>=1&&data.score<=5,400);
-    s[role+'Score']=data.score;
-  } else {guard(false);}
+  } else {feeChange(s,role,action,data,now);}
   return s;
 }

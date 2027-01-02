@@ -126,6 +126,10 @@ export default function MediaKit({call,owner=false,entry,storageKey}){
       setData(result);return match;
     }catch(error){
       if(ticket===seq.current){
+        if(error.code==='FEE_REVIEW_REQUIRED'){
+          const message=choose(owner?'Check your broker payment case before starting a new advert or appointment.|නව දැන්වීමක් හෝ පත්වීමකට පෙර ගාස්තු පැමිණිල්ල බලන්න.':'This home is not available for new work. Ask the owner to check their account.|මෙම නිවසට අලුත් කටයුතු කළ නොහැකියි. ගිණුම බලන්නැයි හිමිකරුට කියන්න.',si);
+          report(message);tell(message);return false;
+        }
         if(body&&['appoint','acceptHome','publishHome','resumeHome','stopHome'].includes(body.action)){
           report(choose('This home or appointment may have changed. Refresh and check before trying again.|නිවස හෝ පත්වීම වෙනස් වී තිබිය හැකියි. නැවත උත්සාහ කිරීමට පෙර යාවත්කාලීන කර බලන්න.',si));
           return false;
@@ -135,7 +139,7 @@ export default function MediaKit({call,owner=false,entry,storageKey}){
       }
       return false;
     }finally{if(ticket===seq.current){setBusy(false);}}
-  },[call,finding,si,storageKey]);
+  },[call,finding,si,storageKey,owner]);
   useEffect(()=>{
     if(!kitsEnabled){return undefined;}
     const refresh=()=>{if(!document.hidden){load();}};

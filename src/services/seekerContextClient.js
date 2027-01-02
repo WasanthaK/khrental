@@ -7,7 +7,7 @@ import {loadStoredSession,saveStoredSession,clearActiveTenantId} from './request
 // Personal enquiry calls deliberately omit tenant/dev headers and cookies.
 // The API independently verifies the live bearer session and global identity.
 export const requestSeekerEnquiries = async ({getSession,path='',method='GET',body}={}) => {
-  if (!/^\/(?:[0-9a-f-]{36})(?:\/(?:viewing|application|offer|lease-review|broker-journey|broker-office|coordination|move-slip))?$/i.test(path) && !/^\/broker-desk(?:\?offset=\d{1,6})?$/.test(path) && path!=='/media-kit' && !(method==='GET'&&/^\/placement\/[0-9a-f-]{36}$/i.test(path)) && !/^\/broker-reviews(?:\?status=(?:pending|approved|paused)&offset=\d{1,6})?$/.test(path) && path!=='' && !/^(?:\/journey)?\?offset=\d{1,6}$/.test(path)) {
+  if (!/^\/(?:[0-9a-f-]{36})(?:\/(?:viewing|application|offer|lease-review|broker-journey|broker-office|coordination|move-slip|fee-evidence))?$/i.test(path) && !/^\/broker-desk(?:\?offset=\d{1,6})?$/.test(path) && path!=='/media-kit' && !(method==='GET'&&/^\/placement\/[0-9a-f-]{36}$/i.test(path)) && !/^\/broker-reviews(?:\?status=(?:pending|approved|paused)&offset=\d{1,6})?$/.test(path) && !/^\/fee-reviews(?:\?offset=\d{1,6})?$/.test(path) && path!=='' && !/^(?:\/journey)?\?offset=\d{1,6}$/.test(path)) {
     throw new Error('Invalid enquiry request.');
   }
   const {data,error}=await getSession();

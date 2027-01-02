@@ -4,6 +4,12 @@ import {useState} from 'react';
 import {sriTime} from './coordinationText.js';
 import {choose} from './lettingText.js';
 
+function BrokerScores({ratings,t}){
+  const average=n=>Number(n).toFixed(1)+'/5';
+  return <small className="block font-normal">{ratings?<>{ratings.owners&&<>{t('Owners|හිමිකරුවන්')} {average(ratings.owners)} </>}
+    {ratings.renters&&<>{t('Renters|කුලී නිවැසියන්')} {average(ratings.renters)}</>}</>:t('Too few reviews|ඇගයීම් ප්‍රමාණවත් නැත')}</small>;
+}
+
 function AppointmentForm({homes,brokers,submit,busy,t,practice,entry,storageKey,assigned=false}){
   const [saved]=useState(()=>resumeSelection(storageKey,homes,brokers));
   const [selected,pick]=useState(saved.property);
@@ -28,8 +34,8 @@ function AppointmentForm({homes,brokers,submit,busy,t,practice,entry,storageKey,
       {matches.length>0&&<ul>
         {matches.map(b=><li key={b.id}>
           {!assigned?<button type="button" disabled={busy} aria-pressed={agent===b.id} onClick={()=>selectBroker(b.id)}>
-            <span>{b.name} · {b.district}</span><strong>{agent===b.id?t('Selected|තෝරා ඇත'):t('Choose|තෝරන්න')}</strong>
-          </button>:<span>{b.name} · {b.district}</span>}
+            <span>{b.name} · {b.district}<BrokerScores ratings={b.ratings} t={t}/></span><strong>{agent===b.id?t('Selected|තෝරා ඇත'):t('Choose|තෝරන්න')}</strong>
+          </button>:<span>{b.name} · {b.district}<BrokerScores ratings={b.ratings} t={t}/></span>}
         </li>)}
       </ul>}
       {!homes.length&&assigned&&<p>{t('Your current appointments are below. You can search here without changing them.|දැනට ඇති පත්වීම් පහත බලන්න. ඒවා වෙනස් නොකර මෙහි සෙවිය හැකියි.')}</p>}
@@ -96,6 +102,7 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
           <p>{t('Monthly rent|මාසික කුලිය')} {money(row.rent)} · {t('Broker fee|තැරැව් ගාස්තුව')} {money(row.fee)}</p>
           {practice&&!row.expires?<p>{t('30 days from appointment|පත් කළ දින සිට දින 30ක්')}</p>:
             <p>{t('Until|අවසන් දිනය')} {sriTime(Date.parse(row.expires),si)}</p>}
+          {!owner&&row.status==='invited'&&<p>{t('Owner rating|හිමිකරුගේ ඇගයීම')} · {row.ownerRating?Number(row.ownerRating).toFixed(1)+'/5':t('Too few reviews|ඇගයීම් ප්‍රමාණවත් නැත')}</p>}
           {row.status==='invited'&&(owner?<p>{row.broker} {t('must accept next. You have not yet approved advertising.|ඇරයුම පිළිගත යුතුයි. දැන්වීම පළ කිරීමට ඔබ තවම අනුමැතිය දී නැහැ.')}</p>:<>
             <p>{t('You handle new enquiries through signing. The owner approves publication, chooses the renter and pays your fee at key handover.|ගිවිසුම අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න. හිමිකරු දැන්වීම අනුමත කර කුලී නිවැසියා තෝරා යතුරු භාර දෙන විට ගාස්තුව ගෙවයි.')}</p>
             <form className="ad-actions" data-prepare-home onSubmit={event=>{

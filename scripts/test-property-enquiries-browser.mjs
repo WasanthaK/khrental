@@ -1,3 +1,4 @@
+import {feeScreens} from './test-lk-fee-browser.mjs';
 // Real React enquiry/login/inbox components and router, isolated synthetic API.
 // External requests are blocked. No production account, enquiry or email is used.
 import assert from 'node:assert/strict';
@@ -39,6 +40,16 @@ const fixtureAuth=`import {useEffect,useState} from 'react';
       logout:async()=>{localStorage.removeItem('khrental.local.session');signedIn=false;listeners.forEach(f=>f());},setDevBypass:()=>{}};};`;
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';
   import {BrowserRouter,Routes,Route} from 'react-router-dom';
+  import {FeeReviewQueue} from '/src/components/broker/FeeCases.jsx';
+  import HomeHandover from '/src/components/broker/HomeHandover.jsx';
+  function TestFee(){
+    const [view,set]=React.useState(null);
+    React.useEffect(()=>{document.documentElement.lang=new URLSearchParams(location.search).get('lang');window.feeFixture().then(set);},[]);
+    if(view?.admin){return <section className="lk-flow"><div className="lk-body"><FeeReviewQueue call={window.feeFixture}/></div></section>;}
+    return view&&<HomeHandover view={view} refresh={()=>window.feeFixture().then(set)}
+      send={(action,data)=>window.feeFixture({action,data,revision:view.revision}).then(set)}
+      loadSlip={()=>window.feeFixture({action:'showSlip'})}/>;
+  }
   import PropertyEnquiry from '/src/pages/PropertyEnquiry.jsx';
   import SeekerHome from '/src/pages/SeekerHome.jsx';
   import RentalJourney from '/src/pages/RentalJourney.jsx';
@@ -54,6 +65,7 @@ const entry=`import React from 'react';import {createRoot} from 'react-dom/clien
     <Route path="/seeker-sign-up" element={<SeekerSignUp/>}/><Route path="/verify-email" element={<VerifySeekerEmail/>}/>
     <Route path="/owner-sign-up" element={<SeekerSignUp/>}/><Route path="/owner-start" element={<RootLayout/>}><Route index element={<OwnerSetup/>}/></Route>
     <Route path="/dashboard/properties/new" element={<h1>First property setup fixture</h1>}/>
+    <Route path="/test-fee" element={<TestFee/>}/>
     <Route path="/dashboard/enquiries" element={<OwnerEnquiries/>}/></Routes></BrowserRouter>);`;
 const plugin={name:'isolated-enquiry-fixture',enforce:'pre',resolveId(source,importer){
   if(source.startsWith('\0enquiry-')){return source;}
@@ -727,6 +739,7 @@ try {
   await page.goto(origin+'/enquire?off=1',{waitUntil:'networkidle0'});
   assert.match(await page.$eval('body',e=>e.innerText),/not open yet/);
   assert.equal(await page.$('textarea'),null);
+  await feeScreens({browser,origin,errors});
   assert.deepEqual(errors,[]);
   console.log('PROPERTY_ENQUIRIES_BROWSER=PASS listing_login_return consent retry inbox_reply mobile logout_privacy withdrawal signup_email_return default_off');
   }

@@ -6,7 +6,7 @@ import {rehearsalExists} from '../leaseRehearsal.js';
 const one=async(q,sql,params)=>(await q(sql,params))[0];
 const iso=value=>value?new Date(value).toISOString().slice(0,-1):null;
 
-async function safePhoto(value) {
+export async function safePhoto(value) {
   guard(typeof value==='string'&&value.length<=220000&&/^[A-Za-z0-9+/]+={0,2}$/.test(value),400);
   try {
     const photo=sharp(Buffer.from(value,'base64'),{limitInputPixels:3000000,failOn:'warning'});
@@ -88,6 +88,10 @@ const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamo
     ORDER BY i.billingperiod DESC,i.id`,key);
 
 async function persist(q,key,prev,state,role,actor,body) {
+  if(body.action==='addEvidence'&&body.data.image){
+    const bytes=await safePhoto(body.data.image);
+    state.caseImages={...state.caseImages,[state.version]:bytes.toString('base64')};
+  }
   const {handed,started,fee,...details}=state;
   const bind={...key,revision:state.version,previous:prev.version||0,details:JSON.stringify(details),
     handed:iso(handed),started:iso(started),fee:fee??null};
@@ -102,10 +106,17 @@ async function persist(q,key,prev,state,role,actor,body) {
   if (body.action==='sendSlip') {
     const image=await safePhoto(body.data.image);
     const slip={...key,revision:state.version,image,method:state.method,reference:state.reference};
+    guard(!await one(q,`SELECT TOP (1) revision FROM dbo.lk_move_in_slips
+      WHERE agreement_id=@agreement AND UPPER(reference)=@reference`,slip),409);
+    if(prev.credits?.length){
+      const used=await q(`SELECT revision FROM dbo.lk_fee_slips WHERE agreement_id=@agreement AND image=@image
+        UNION ALL SELECT revision FROM dbo.lk_fee_corrections WHERE agreement_id=@agreement AND image=@image`,slip);
+      guard(!used.some(row=>prev.credits.some(c=>c.proof===row.revision)),409);
+    }
     const original=await one(q,`SELECT agreement_id,revision,method FROM dbo.lk_fee_slips WITH(UPDLOCK,HOLDLOCK)
       WHERE broker_id=@broker AND reference=@reference`,slip);
     if (original) {
-      guard(prev.mismatch&&sameId(original.agreement_id,key.agreement)&&original.method===slip.method,409);
+      guard(prev.mismatch&&prev.reference===slip.reference&&sameId(original.agreement_id,key.agreement)&&original.method===slip.method,409);
       guard(!await one(q,`SELECT revision FROM dbo.lk_fee_slips WHERE agreement_id=@agreement AND image=@image
         UNION ALL SELECT revision FROM dbo.lk_fee_corrections WHERE agreement_id=@agreement AND image=@image`,slip),409);
       await q(`INSERT dbo.lk_fee_corrections(agreement_id,revision,original_revision,image)
@@ -198,6 +209,14 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
         WHERE agreement_id=@agreement AND revision=@revision AND checked_at IS NULL`,{...key,revision:state.move.revision});
       guard(slip);
       return {image:slip.image.toString('base64')};
+    }
+    if (body?.action==='caseImage') {
+      exact(body,['action','revision','data']);exact(body.data,['photo']);
+      guard(role!=='renter'&&state.dispute&&state.fee);
+      guard(handoverView(facts,state,role,now).revision===body.revision,409);
+      const {photo}=body.data;
+      guard(Number.isSafeInteger(photo)&&state.dispute.history.some(h=>h.photo===photo)&&state.caseImages?.[photo]);
+      return {image:state.caseImages[photo]};
     }
     if (body?.action==='showSlip') {
       exact(body,['action','revision','data']);exact(body.data,[]);

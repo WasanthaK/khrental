@@ -1,3 +1,4 @@
+import {checkMarketing,directoryScores} from './feeAccess.js';
 import {approvedPlacement,hasPlacements,placementAction,placementDesk} from './homePlacement.js';
 import {createHash,randomBytes} from 'node:crypto';
 import {guard,exact,sameId} from './coordination.js';
@@ -57,7 +58,7 @@ const unreserved=(ad,listing)=>`NOT EXISTS(SELECT 1 FROM dbo.property_rental_off
  AND (booked.accepted_at>=${ad}.issued OR EXISTS(
    SELECT 1 FROM dbo.property_rental_offer_events ev WHERE ev.enquiry_id=booked.enquiry_id
    AND ev.event_type='accept' AND ev.created_at>=${ad}.issued)))`;
-const current=`SELECT a.code,a.listing,a.tenant_id,a.expires,a.accepted,a.enquiry_id,
+const current=`SELECT a.code,a.listing,a.principal,a.tenant_id,a.expires,a.accepted,a.enquiry_id,
   CASE WHEN a.starts<=SYSUTCDATETIME() THEN 1 ELSE 0 END AS started,b.display_name AS broker
  FROM dbo.lk_broker_adverts a
  JOIN dbo.lk_broker_profiles b ON b.actor_id=a.broker_id AND a.profile_id=b.public_id
@@ -149,6 +150,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
   guard(mediaKitsEnabled(env));
   return store.withCoordination(actor,owner,async (q,checkWrite)=>{
     const args={actor:actor.actorId,...(owner?{tenant:actor.tenantId}:{})};
+    if(owner&&['appoint','publishHome','resumeHome','handover'].includes(body?.action)){await checkMarketing(q,args.actor);}
     const scoped=owner?' AND a.principal=@actor AND a.tenant_id=@tenant':' AND a.broker_id=@actor';
     const availableHomes=async()=>owner?(await q(stock+' AND pref.tenant_id=@tenant ORDER BY pref.public_id',args))
       .map(r=>publicHome(r,env)).filter(Boolean):[];
@@ -199,6 +201,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
         if(placements){guard(!(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL',{code})).length,409);}
         if(action==='accept'){
           guard(!owner&&!ad.accepted&&!ad.enquiry_id&&await lookup(q,ad,env));
+          await checkMarketing(q,ad.principal);
           await q('UPDATE dbo.lk_broker_adverts SET accepted=SYSUTCDATETIME() WHERE code=@code AND accepted IS NULL',{code});
         } else {
           await q('UPDATE dbo.lk_broker_adverts SET stopped=SYSUTCDATETIME() WHERE code=@code',{code});
@@ -213,6 +216,7 @@ export async function mediaDesk({store,actor,owner,body,env}) {
       const assigned=placements&&(await q('SELECT id FROM dbo.lk_broker_placements WHERE code=@code AND stopped IS NULL',{code:ad.code})).length;
       kits.push({...(assigned?{assigned:true}:{}),code:ad.code,broker:ad.broker,expires:ad.expires,status,home:home||null});
     }
-    return {kits,placements,...(owner?{homes,brokers:profiles.map(({id,name,district})=>({id,name,district}))}:{})};
+    if(owner){await directoryScores(q,profiles);}
+    return {kits,placements,...(owner?{homes,brokers:profiles.map(({id,name,district,ratings})=>({id,name,district,...(ratings?{ratings}:{})}))}:{})};
   });
 }

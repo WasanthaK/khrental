@@ -1,3 +1,4 @@
+import {checkMarketing} from '../enquiries/feeAccess.js';
 import { assertManagementWrite } from '../managementBilling/store.js';
 import process from 'node:process';
 import {getMssqlPool,sql} from '../mssql/pool.js';
@@ -151,10 +152,13 @@ export const updatePreference=async({tenantId,propertyId,actorId,changes})=>{
         AND (au.status IS NULL OR au.status=N'active')`,args);
     if(!user.length){throw Object.assign(new Error('An active tenant administrator is required.'),{status:403,code:'ACTIVE_ADMIN_REQUIRED'});}
     const pref=await query(`
-      SELECT TOP(1) pref.public_id FROM dbo.public_listing_preferences pref WITH(UPDLOCK,HOLDLOCK)
+      SELECT TOP(1) pref.public_id,p.country_code FROM dbo.public_listing_preferences pref WITH(UPDLOCK,HOLDLOCK)
       JOIN dbo.properties p ON p.id=pref.property_id AND p.tenant_id=pref.tenant_id
       WHERE pref.tenant_id=@tenantId AND pref.property_id=@propertyId`,args);
     if(!pref.length){throw Object.assign(new Error('Property not found in this tenant.'),{status:404,code:'PROPERTY_NOT_FOUND'});}
+    if((changes.countryCode||pref[0].country_code)==='LK'&&changes.optedOut!==true){
+      await checkMarketing(query,actorId);
+    }
     if(Object.hasOwn(changes,'countryCode')){
       await query(`UPDATE dbo.properties SET country_code=@countryCode
         WHERE id=@propertyId AND tenant_id=@tenantId`,{...args,countryCode:changes.countryCode});
