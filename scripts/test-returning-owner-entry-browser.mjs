@@ -6,6 +6,7 @@ import express from 'express';
 import {createServer,transformWithEsbuild} from 'vite';
 import react from '@vitejs/plugin-react';
 import puppeteer from 'puppeteer';
+import {selectionKey} from '../src/utils/brokerSelection.js';
 import {normalizePropertyRentalValues} from '../src/utils/listingCategories.js';
 
 const tenantId='11111111-1111-4111-8111-111111111111';
@@ -216,6 +217,26 @@ try{
       assert.equal(propertyWrites.at(-1).status,'inactive');
       assert.equal(propertyWrites.at(-1).country_code,'LK');
       console.log('PRIVATE_HOME_FORM_BROWSER=PASS saved_draft stays_private owner_enquiries');
+      const key=selectionKey(x.id,tenantId);
+      for(const task of ['find','find-si']){
+        await page.evaluate(k=>sessionStorage.setItem(k,JSON.stringify({broker:'agent1',expires:Date.now()+60000})),key);
+        await page.goto(createHome+'&private=1&broker='+task,{waitUntil:'networkidle0'});
+        await page.waitForSelector('#name');
+        for(const [selector,value]of [['#name','New home'],['#address','Example address'],['#bank_name','Example bank'],['#bank_branch','Example branch'],['#bank_account_number','0000000000'],['#rent','48000'],['#deposit','96000']]){
+          await page.type(selector,value);
+        }
+        await page.select('#listingCategory','residential');
+        await page.select('#propertytype','house');
+        await page.waitForSelector('[data-private-home]:checked');
+        await page.click('button[type="submit"]');
+        await page.waitForFunction(t=>location.pathname+location.search==='/dashboard/enquiries?broker='+t,{},task);
+        assert.equal(propertyWrites.at(-1).status,'inactive');
+        const saved=await page.evaluate(k=>JSON.parse(sessionStorage.getItem(k)),key);
+        assert.equal(saved.property,'55555555-5555-4555-8555-555555555555');
+        assert.equal(saved.broker,'agent1');
+        assert.deepEqual(Object.keys(saved).sort(),['broker','expires','property']);
+        console.log('BROKER_ADD_HOME_BROWSER=PASS '+task);
+      }
     }
     if(x.email==='owner-a@example.test'){
       preparationRequired=true;
@@ -283,7 +304,22 @@ try{
       await page.setViewport({width:1365,height:900});await page.screenshot({path:'enquiry-browser-proof/returning-owner-desktop.png',fullPage:true});
       await page.setViewport({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.screenshot({path:'enquiry-browser-proof/returning-owner-mobile.png',fullPage:true});
+      const legacyKey=await page.evaluate(id=>{
+        const key='quixo.owner-setup.draft.'+id+'.additional';
+        sessionStorage.setItem(key,JSON.stringify({country:'BN',name:'Existing saved draft',requestId:crypto.randomUUID()}));
+        return key;
+      },x.id);
+      const priorDraft=await page.evaluate(key=>sessionStorage.getItem(key),legacyKey);
+      const savesBefore=progressSaves;
       await page.click('a[href="/owner-start?country=BN&newWorkspace=1"]');await page.waitForSelector('#owner-workspace');
+      assert.deepEqual(await page.$$eval('#owner-country option',rows=>rows.map(row=>row.value)),['LK'],'A new workspace only offers the active market');
+      assert.equal(await page.$eval('#owner-workspace',el=>el.value),'');
+      await page.type('#owner-workspace','Additional LK draft');
+      await page.reload({waitUntil:'networkidle0'});
+      await page.waitForSelector('#owner-workspace');
+      assert.equal(await page.$eval('#owner-workspace',el=>el.value),'Additional LK draft');
+      assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),legacyKey),priorDraft,'The existing BN draft must remain intact');
+      assert.equal(progressSaves,savesBefore,'An additional draft cannot overwrite primary workspace progress');
       assert.equal(ownerWrites,0,'An additional workspace remains an explicit optional setup');
       await page.click('a[href="/owner-start?country=BN"]');await page.waitForSelector('section[aria-label="Your existing workspace"]');
       await page.goto(origin+'/seeker',{waitUntil:'networkidle0'});

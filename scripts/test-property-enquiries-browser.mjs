@@ -34,8 +34,8 @@ const fixtureAuth=`import {useEffect,useState} from 'react';
   let signedIn=!!localStorage.getItem('khrental.local.session');const listeners=new Set();
   export const getSession=async()=>({data:{session:window.ownerFixtureSession|| (signedIn?{access_token:'synthetic-proof-token',user:{id:'synthetic-auth'}}:null)}});
   export const useAuth=()=>{const [,render]=useState(0);useEffect(()=>{const f=()=>render(x=>x+1);listeners.add(f);return()=>listeners.delete(f);},[]);
-    return {user:signedIn?{id:'synthetic-auth',name:'Ravi',email:'ravi@example.invalid'}:null,isAuthenticated:signedIn,loading:false,activeTenantId:'synthetic-workspace',
-      login:async()=>{await fetch('/fixture/login',{method:'POST'});signedIn=true;localStorage.setItem('khrental.local.session',JSON.stringify({access_token:'synthetic-proof-token',user:{id:'synthetic-auth'}}));listeners.forEach(f=>f());return {data:{user:{id:'synthetic-auth'}}};},
+    return {user:signedIn?{id:'synthetic-auth',ownerOnboarding:location.search.includes('broker=find')?{country:'BN',name:'Prior workspace',requestId:'11111111-1111-4111-8111-111111111111'}:null,name:location.search.includes('broker=join')?'Sample Agent':'Ravi',email:'ravi@example.invalid'}:null,isAuthenticated:signedIn,loading:false,activeTenantId:'synthetic-workspace',
+      login:async()=>{await fetch('/fixture/login',{method:'POST'});signedIn=true;localStorage.setItem('khrental.local.session',JSON.stringify({access_token:'synthetic-proof-token',user:{id:'synthetic-auth'}}));listeners.forEach(f=>f());const tenant=localStorage.getItem('khrental.activeTenantId');return {data:{user:{id:'synthetic-auth'}},profile:tenant&&location.search.includes('broker=find')?{id:'synthetic-auth',membership:{tenant_id:tenant,status:'active',role:'admin'}}:null};},
       logout:async()=>{localStorage.removeItem('khrental.local.session');signedIn=false;listeners.forEach(f=>f());},setDevBypass:()=>{}};};`;
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';
   import {BrowserRouter,Routes,Route} from 'react-router-dom';
@@ -98,7 +98,10 @@ try {
   app.post('/fixture/management-init',(req,res)=>{managementInitializations++;res.json({ok:true});});
   app.post('/api/platform/owner-setup',(req,res)=>{
     assert.equal(req.get('authorization'),'Bearer synthetic-proof-token');assert.equal(req.get('x-tenant-id'),undefined);
-    assert.equal(req.body.country,'BN');assert.equal(req.body.name,'Synthetic owner workspace');
+    assert.equal(req.body.country,'LK');
+    if(req.body.name==='Verify this owner'){return res.status(403).json({code:'OWNER_VERIFICATION_REQUIRED'});}
+    if(req.body.name==='Broker search workspace'){return res.status(201).json({data:{id:ownerWorkspaceId,name:req.body.name,testing:true}});}
+    assert.equal(req.body.name,'Synthetic owner workspace');
     if(ownerSetupRequest){assert.deepEqual(req.body,ownerSetupRequest);}else{ownerSetupRequest=req.body;}
     ownerSetupAttempts++;
     if(ownerSetupAttempts===1){return res.status(503).json({error:'Synthetic temporary failure. Please retry.'});}
@@ -109,9 +112,23 @@ try {
   app.get('/api/public-listings/:id/media/:mediaId',(req,res)=>photoMode==='missing'?res.sendStatus(404):res.type('image/webp').send(fixturePhoto));
   app.get('/api/public-listings/:id',(req,res)=>publicListingMode==='missing'?res.sendStatus(404):res.json({data:{id:listingId,country:'LK',title:'Synthetic rental',location:'General location',monthlyRent:100000,currency:'LKR',images:[{url:photoUrl,alt:'Synthetic approved property photo'}]}}));
   app.get('/api/platform/auth/seeker-context',(req,res)=>res.json({data:{verified:true,eligible:true,userType:'seeker',tenantId:null}}));
+  let registration,invitation,profile,verifyTask,brokerDenial=0;
+  app.post('/api/public-signup/account-challenge',(req,res)=>{
+    assert.equal(req.get('authorization'),'Bearer synthetic-proof-token');
+    assert.deepEqual(Object.keys(req.body).sort(),['broker','country']);
+    assert.equal(req.body.country,'LK');
+    verifyTask=req.body.broker;
+    res.json({data:{accepted:true,message:'Verification email requested'}});
+  });
   app.post('/api/public-signup/challenge',(req,res)=>{
+    if(req.body.broker){
+      assert.equal(req.body.enquiry,undefined);
+      assert.equal(req.body.ownerCountry,undefined);
+      registration=createPublicSignupVerificationLink({token:verificationToken,baseUrl:'http://'+req.get('host'),broker:req.body.broker});
+      return res.json({data:{accepted:true}});
+    }
     if(req.body.ownerCountry){
-      assert.equal(req.body.ownerCountry,'BN');assert.equal(req.body.enquiry,undefined);
+      assert.equal(req.body.ownerCountry,'LK');assert.equal(req.body.enquiry,undefined);
       ownerVerificationLink=createPublicSignupVerificationLink({token:verificationToken,baseUrl:'http://'+req.get('host'),ownerCountry:req.body.ownerCountry});
     }else{
       assert.deepEqual(req.body.enquiry,{listingId,country:'LK'});
@@ -158,6 +175,20 @@ try {
         version:(application?.version??0)+1,updated_at:new Date().toISOString()};
       res.json({data:applicationState()});
     }catch(err){res.status(err.status||500).json({code:err.code,error:err.message});}
+  });
+  app.all('/api/property-enquiries/broker-desk',(req,res)=>{
+    if(brokerDenial){return res.status(brokerDenial).json({code:'ENQUIRY_ACTOR_REQUIRED',error:'Sign in again'});}
+    if(req.method==='POST'){
+      assert.deepEqual(req.body,{displayName:'Sample Agent',district:'Colombo',consent:true});
+      profile={name:'Sample Agent',district:'Colombo',status:'pending'};
+    }
+    res.json({data:{profile,items:[]}});
+  });
+  app.all('/api/owner-enquiries/media-kit',(req,res)=>{
+    if(req.method==='POST'){invitation=req.body;}
+    res.json({data:{kits:[],brokers:[{id:'agent1',name:'Sample Agent',district:'Colombo'},{id:'agent2',name:'Hill Agent',district:'Kandy'}],
+      placements:{homes:invitation?[]:[{id:'house2',name:'Hill house',rent:40000,private:true},{id:'house1',name:'Lake house',rent:46000,private:true}],
+        items:invitation?[{id:'placed1',name:'Lake house',broker:'Sample Agent',rent:46000,fee:46000,status:'invited',expires:'2027-03-01T00:00:00Z'}]:[]}}});
   });
   app.get('/api/property-enquiries/journey',(req,res)=>res.json({data:{items:row?[row]:[],hasMore:false}}));
   app.get('/api/property-enquiries',(req,res)=>res.json({data:{items:row?[row]:[],hasMore:false}}));
@@ -515,9 +546,13 @@ try {
   await ownerSignupPage.setRequestInterception(true);
   ownerSignupPage.on('request',r=>r.url().startsWith(origin)||r.url().startsWith('data:')?r.continue():r.abort());
   await ownerSignupPage.goto(origin+'/owner-sign-up?country=BN',{waitUntil:'networkidle0'});
+  assert.equal(await ownerSignupPage.$('#seeker-name'),null);
+  assert.ok(await ownerSignupPage.$('a[href="/login"]'));
+  await ownerSignupPage.goto(origin+'/owner-sign-up?country=LK',{waitUntil:'networkidle0'});
+  assert.equal(await ownerSignupPage.$('a[href*="country=BN"]'),null);
   await ownerSignupPage.type('#seeker-name','Synthetic owner');await ownerSignupPage.type('#seeker-email','owner@example.test');
   await ownerSignupPage.click('button[type="submit"]');
-  await ownerSignupPage.waitForSelector('a[href="/owner-sign-up?country=BN"]');
+  await ownerSignupPage.waitForSelector('a[href="/owner-sign-up?country=LK"]');
   assert.match(await ownerSignupPage.$eval('body',e=>e.innerText),/Check your email/);
   assert.equal(ownerSetupAttempts,0,'Signup acknowledgement never creates a workspace');
   const ownerEmailContext=await browser.createBrowserContext();
@@ -529,7 +564,7 @@ try {
   await ownerEmailPage.type('#seeker-password','SyntheticFixtureOnly!');await ownerEmailPage.type('#seeker-password-confirm','SyntheticFixtureOnly!');
   const beforeOwnerLogin=normalLogins;
   await ownerEmailPage.click('button[type="submit"]');await ownerEmailPage.waitForSelector('#owner-workspace');
-  assert.equal(new URL(ownerEmailPage.url()).searchParams.get('country'),'BN');
+  assert.equal(new URL(ownerEmailPage.url()).searchParams.get('country'),'LK');
   assert.equal(normalLogins,beforeOwnerLogin,'Owner verification uses issued session without a second login');
   await ownerEmailPage.type('#owner-workspace','Synthetic owner workspace');
   await ownerEmailPage.setViewport({width:1280,height:900});
@@ -548,12 +583,146 @@ try {
   await ownerEmailPage.evaluate(()=>{delete window.ownerFixtureSession;});
   await ownerEmailPage.click('button[type="submit"]');
   await ownerEmailPage.waitForFunction(()=>location.pathname==='/dashboard/properties/new');
-  assert.equal(new URL(ownerEmailPage.url()).searchParams.get('country'),'BN');
+  assert.equal(new URL(ownerEmailPage.url()).searchParams.get('country'),'LK');
   assert.equal(await ownerEmailPage.evaluate(()=>localStorage.getItem('khrental.activeTenantId')),ownerWorkspaceId);
   assert.equal(managementInitializations,0,'Owner entry never initializes unrelated organization storage');
   assert.equal(ownerSetupAttempts,3);
   await ownerEmailContext.close();await ownerContext.close();
   console.log('OWNER_ONBOARDING_BROWSER=PASS email_new_context verified_session country_continuation explicit_workspace retry_preserves_input selected_created_membership first_property_route desktop mobile');
+  for(const task of ['join','join-si','find','find-si']){
+    const find=task.startsWith('find');
+    registration=profile=invitation=null;
+    const context=await browser.createBrowserContext();
+    const open=async ctx=>{
+      const tab=await ctx.newPage();activePage=tab;
+      await tab.setViewport({width:360,height:800});
+      await tab.setRequestInterception(true);
+      tab.on('request',r=>r.url().startsWith(origin+'/')||r.url().startsWith('data:')?r.continue():r.abort());
+      tab.on('pageerror',err=>errors.push(err.message));
+      await tab.evaluateOnNewDocument(()=>{
+        window._env_={VITE_LK_BROKER_COORDINATION:'true',VITE_LK_BROKER_MEDIA:'true'};
+      });
+      return tab;
+    };
+    const from=await open(context);
+    await from.goto(origin+'/login?broker='+task,{waitUntil:'networkidle0'});
+    const sinhala=task.endsWith('-si');
+    assert.equal(await from.$eval('label[for="password"]',el=>el.textContent.trim()),sinhala?'මුරපදය *':'Password *');
+    await from.screenshot({path:path.join(uxOutput,'login-'+task+'.png'),fullPage:true});
+    const signup=(find?'/owner-sign-up':'/seeker-sign-up')+'?broker='+task;
+    await from.click('a[href="'+signup+'"]');
+    await from.waitForSelector('#seeker-name');
+    await from.type('#seeker-name','Example');
+    await from.type('#seeker-email','example@example.test');
+    await from.click('button[type=submit]');
+    await from.waitForSelector('[role=status]');
+    assert.ok(registration.endsWith('&broker='+task));
+    const other=await browser.createBrowserContext();
+    const tab=await open(other);
+    await tab.goto(registration,{waitUntil:'networkidle0'});
+    assert.equal(tab.url(),origin+'/verify-email');
+    assert.equal(await tab.$eval('#verify-title',el=>el.textContent.trim()),sinhala?'ඔබේ ඊමේල් ලිපිනය තහවුරු කරන්න':'Verify your email');
+    await tab.type('#seeker-password','SyntheticFixtureOnly!');
+    await tab.type('#seeker-password-confirm','SyntheticFixtureOnly!');
+    await tab.click('button[type=submit]');
+    if(find){
+      await tab.waitForSelector('#owner-workspace');
+      assert.equal(new URL(tab.url()).searchParams.get('broker'),task);
+      assert.equal(await tab.$eval('#owner-country',el=>el.options.length),1);
+      assert.equal(await tab.$eval('#owner-country',el=>el.value),'LK');
+      assert.equal(await tab.$eval('#owner-workspace',el=>el.value),'','Leave the saved Brunei draft alone');
+      await tab.type('#owner-workspace','Broker search workspace');
+      await tab.click('button[type=submit]');
+      await tab.waitForSelector('.broker-search input');
+      assert.equal(new URL(tab.url()).pathname+new URL(tab.url()).search,'/dashboard/enquiries?broker='+task);
+      assert.equal(await tab.evaluate(()=>localStorage.getItem('khrental.activeTenantId')),ownerWorkspaceId);
+      assert.equal(await tab.$('[data-appoint]'),null);
+      await tab.type('.broker-search input','Missing');
+      assert.equal(await tab.$('.broker-search li'),null);
+      await tab.click('.broker-search button');
+      await tab.focus('.broker-search input');
+      await tab.keyboard.sendCharacter(sinhala?'කොළඹ':'colom');
+      assert.equal(await tab.$$eval('.broker-search li',rows=>rows.length),1);
+      await tab.screenshot({path:path.join(uxOutput,'directory-'+task+'.png'),fullPage:true});
+      await tab.click('.broker-search li button');
+      await tab.waitForSelector('[data-appoint]');
+      await tab.select('[data-appoint] [name=property]','house1');
+      await tab.click('[data-appoint] [name=agree]');
+      await tab.evaluate(()=>localStorage.removeItem('khrental.local.session'));
+      await tab.goto(origin+'/login?broker='+task,{waitUntil:'networkidle0'});
+      await tab.type('#email-address','example@example.test');
+      await tab.type('#password','SyntheticFixtureOnly!');
+      await tab.click('button[type=submit]');
+      await tab.waitForSelector('[data-appoint]');
+      assert.equal(await tab.$eval('[name=property]',el=>el.value),'house1');
+      assert.equal(await tab.$eval('[name=agent]',el=>el.value),'agent1');
+      assert.equal(await tab.$eval('[name=agree]',el=>el.checked),false,'Reconfirm terms after sign-in');
+      assert.equal(invitation,null);
+      assert.ok(await tab.$eval('.broker-search [aria-pressed=true] strong',label=>{
+        const range=document.createRange();range.selectNodeContents(label);
+        return range.getClientRects().length===1&&label.getBoundingClientRect().right<=innerWidth;
+      }),'Keep the selected broker label on one line on a phone');
+      await tab.screenshot({path:path.join(uxOutput,'terms-'+task+'.png'),fullPage:true});
+      await tab.click('[data-appoint] button');
+      assert.equal(invitation,null,'Selecting a broker does not accept the fee');
+      await tab.click('[data-appoint] [name=agree]');
+      await tab.select('[data-appoint] [name=period]','14');
+      assert.equal(await tab.$eval('[name=agree]',el=>el.checked),false,'Changed terms need consent again');
+      await tab.click('[data-appoint] [name=agree]');
+      await tab.click('[data-appoint] button');
+      await tab.waitForSelector('[data-home-status=invited]');
+      assert.ok((await tab.$eval('[data-home-status=invited]',el=>el.textContent)).includes('Sample Agent'));
+      assert.match(await tab.$eval('[data-homes] [role=status]',el=>el.textContent),sinhala?/ආරාධනාව යැව්වා/:/Invitation sent/);
+      assert.deepEqual(invitation,{action:'appoint',property:'house1',broker:'agent1',fee:46000,days:14,agree:true});
+      assert.equal(await tab.$('[data-appoint]'),null);
+      await tab.type('.broker-search input','Kandy');
+      assert.equal(await tab.$$eval('.broker-search li',rows=>rows.length),1);
+      assert.equal(await tab.$('.broker-search li button'),null,'Search never reassigns a home');
+    }else{
+      await tab.waitForSelector('[name=district]',{visible:true});
+      assert.equal(new URL(tab.url()).searchParams.get('broker'),task);
+      await tab.screenshot({path:path.join(uxOutput,'profile-'+task+'.png'),fullPage:true});
+      await tab.type('[name=name]','Sample Agent');
+      await tab.type('[name=district]','Colombo');
+      await tab.click('form .lk-primary');
+      assert.equal(profile,null,'Consent is required');
+      await tab.click('[name=agree]');
+      await tab.click('form .lk-primary');
+      await tab.waitForSelector('.lk-body p[role=status]');
+      assert.equal(profile.status,'pending');
+      assert.equal(await tab.$('[name=district]'),null);
+    }
+    assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+    await tab.screenshot({path:path.join(uxOutput,'broker-'+task+'.png'),fullPage:true});
+    await other.close();
+    await from.goto(origin+'/login?broker='+task,{waitUntil:'networkidle0'});
+    await from.type('#email-address','example@example.test');
+    await from.type('#password','SyntheticFixtureOnly!');
+    await from.click('button[type=submit]');
+    await from.waitForSelector(find?'#owner-workspace':'.lk-body p[role=status]');
+    verifyTask=null;
+    if(find){
+      await from.type('#owner-workspace','Verify this owner');
+      await from.click('button[type=submit]');
+    }else{
+      brokerDenial=401;
+      await from.reload({waitUntil:'networkidle0'});
+      await from.waitForSelector('[data-switch-account]');
+      assert.equal(await from.$('[data-verify-account]'),null);
+      brokerDenial=403;
+      await from.reload({waitUntil:'networkidle0'});
+    }
+    const verifyButton=find?'section[aria-label="Verify your existing account"] button':'[data-verify-account]';
+    await from.waitForSelector(verifyButton);
+    const requested=from.waitForResponse(r=>r.url().endsWith('/account-challenge'));
+    await from.click(verifyButton);
+    await requested;
+    assert.equal(verifyTask,task);
+    brokerDenial=0;
+    assert.equal(new URL(from.url()).searchParams.get('broker'),task);
+    await context.close();
+    console.log('LK_BROKER_ENTRY_BROWSER=PASS '+task);
+  }
   await page.bringToFront();activePage=page;
   await page.goto(origin+'/enquire?off=1',{waitUntil:'networkidle0'});
   assert.match(await page.$eval('body',e=>e.innerText),/not open yet/);

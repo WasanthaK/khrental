@@ -1,3 +1,5 @@
+import {selectionKey,readSelection,saveSelection} from '../utils/brokerSelection.js';
+import {brokerEntry} from '../utils/brokerEntry.js';
 import {useStockDraft} from '../hooks/useStockDraft.js';
 import { LISTING_CATEGORIES, normalizeListingCategory } from '../utils/listingCategories.js';
 import { propertyImageDisplayUrl } from '../utils/propertyDetailFields.js';
@@ -62,6 +64,7 @@ const PropertyForm = () => {
   const isEditMode = !!id;
   const options=new URLSearchParams(useLocation().search);
   const requestedCountry=options.get('country');
+  const entry=brokerEntry(options);
   const brokerSetup=!id&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&window._env_?.VITE_LK_BROKER_MEDIA==='true';
   const privateEntry=brokerSetup&&requestedCountry==='LK'&&options.get('private')==='1';
   const { user, membership, activeTenantId } = useAuth();
@@ -76,7 +79,7 @@ const PropertyForm = () => {
   // Initial form data
 
   // Form state
-  const stockDraft=useStockDraft({kind:'property',userId:user?.id,tenantId:activeTenantId,enabled:!isEditMode,
+  const stockDraft=useStockDraft({kind:'property',parentId:privateEntry&&entry?.find?'broker-LK':'',userId:user?.id,tenantId:activeTenantId,enabled:!isEditMode,
     initialData:createInitialPropertyData(isEditMode?null:requestedCountry)});
   const {data:formData,setData:setFormData,coordinates:propertyCoordinates,setCoordinates:setPropertyCoordinates}=stockDraft;
   const canKeepPrivate=brokerSetup&&formData.country_code==='LK'&&['active','available','inactive'].includes(formData.status)&&
@@ -827,7 +830,12 @@ const PropertyForm = () => {
       }
 
       toast.success(`Property ${id ? 'updated' : 'created'} successfully!`);
-      navigate(privateHome?'/dashboard/enquiries':'/dashboard/properties');
+      if(privateHome&&entry?.find){
+        const key=selectionKey(user.id,activeTenantId);
+        const created=Array.isArray(result.data)?result.data[0]:result.data;
+        saveSelection(key,{property:created?.id,broker:readSelection(key).broker});
+      }
+      navigate(privateHome?(entry?.find?entry.destination:'/dashboard/enquiries'):'/dashboard/properties');
     } catch (err) {
       console.error('Error saving property:', err);
       setError(err.message || 'Failed to save property');
@@ -899,7 +907,7 @@ const PropertyForm = () => {
                 onChange={handleInputChange} required
                 className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
                 <option value="">Select country</option>
-                {[...PROPERTY_COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)).map(country => (
+                {PROPERTY_COUNTRIES.filter(country=>country.code!=='BN'||formData.country_code==='BN').sort((a, b) => a.name.localeCompare(b.name)).map(country => (
                   <option key={country.code} value={country.code}>{country.name} ({country.code})</option>
                 ))}
               </select>
@@ -1289,6 +1297,9 @@ const PropertyForm = () => {
 
 const ScopedPropertyForm=()=>{
   const {user,activeTenantId}=useAuth();const {id}=useParams();
-  return <PropertyForm key={`${user?.id}:${activeTenantId}:${id||'new'}`} />;
+  // Switching between ordinary and broker setup must start from the right saved draft.
+  const options=new URLSearchParams(useLocation().search);
+  const privateSearch=options.get('country')==='LK'&&options.get('private')==='1'&&brokerEntry(options)?.find;
+  return <PropertyForm key={`${user?.id}:${activeTenantId}:${id||(privateSearch?'broker-LK':'new')}`} />;
 };
 export default ScopedPropertyForm;

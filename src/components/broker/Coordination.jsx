@@ -245,8 +245,11 @@ function usePracticeClock(test,load) {
   },[test,load]);
 }
 
-export function BrokerDesk({call,onPracticeRole}) {
-  const [si,setSi]=useState(()=>document.documentElement.lang.startsWith('si'));
+export function BrokerDesk({call,onPracticeRole,entry,accountRecovery}) {
+  const [si,setSi]=useState(()=>entry?.si??document.documentElement.lang.startsWith('si'));
+  const copy=text=>translate(text,si);
+  const joining=!!entry;
+  const [accountError,setAccountError]=useState(null);
   const practice=useRef(false),request=useRef(false);
   const [desk,setDesk]=useState(null),[warning,warn]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async (body,offset=0)=>{
@@ -263,17 +266,24 @@ export function BrokerDesk({call,onPracticeRole}) {
         return;
       }
       if (next.privateTest?.role) {practice.current=true;}
-      setDesk(next);warn('');
+      setDesk(next);setAccountError(null);warn('');
     } catch (e) {
-      setDesk(null);
+      if(joining&&!practice.current&&[401,403].includes(e.status)){
+        setDesk(null);setAccountError(e.status);warn('');return;
+      }
+      setAccountError(null);
+      if(!joining||!body||practice.current){setDesk(null);}
       if (practice.current) {
         warn(e.status===409?
           'The details changed. Refresh and check them before you choose again.|විස්තර වෙනස් වී ඇත. නැවත තෝරා ගැනීමට පෙර අලුත් විස්තර බලන්න.':
           'We could not confirm your practice progress. Refresh to see the latest step.|පුහුණුවේ ප්‍රගතිය තහවුරු කළ නොහැක. නවතම පියවර නැවත බලන්න.');
+      } else if(joining){
+        warn(e.status===400?'Check your name and district. Use at least two letters for each.|නම සහ දිස්ත්‍රික්කය සඳහා අවම වශයෙන් අකුරු දෙකක් බැගින් යොදන්න.':
+          'We couldn’t confirm your profile. Refresh to try again.|විස්තර තහවුරු කළ නොහැක. යළි උත්සාහ කරන්න.');
       } else {warn(e.status===404?'':t('Check your broker details and try again.|තැරැව්කරුගේ විස්තර නැවත බලන්න.'));}
     }
     finally {request.current=false;setBusy(false);}
-  },[call]);
+  },[call,joining]);
   useEffect(()=>{if (enabled) {load();}},[load]);
   usePracticeClock(desk?.privateTest,load);
   // The header follows the signed-in participant, never the person whose turn is next.
@@ -282,37 +292,44 @@ export function BrokerDesk({call,onPracticeRole}) {
     onPracticeRole?.(role);
     return ()=>onPracticeRole?.(undefined);
   },[onPracticeRole,role]);
+  if(entry&&!enabled){return <p role="status">{copy('Broker registration is currently unavailable.|තැරැව්කරුවන් ලියාපදිංචිය දැනට ලබා ගත නොහැක.')}</p>;}
+  if(entry&&accountError&&accountRecovery){return accountRecovery(accountError);}
+  if(entry&&!desk&&!warning){return <p role="status">{copy('Checking your profile…|ඔබේ විස්තර පරීක්ෂා කරමින්…')}</p>;}
   if (!enabled||(!desk&&!warning)) {return null;}
   if (practice.current&&!desk&&warning) {return <section className="lk-flow" lang={si?'si':'en'} data-practice-recovery><div className="lk-body">
     <p role="alert">{translate(warning,si)}</p>
     <button type="button" disabled={busy} onClick={()=>load()}>{translate('Refresh progress|ප්‍රගතිය නැවත බලන්න',si)}</button>
   </div></section>;}
   if (desk?.privateTest) {return <PrivateBrokerTest test={desk.privateTest} busy={busy} load={load} si={si} setSi={setSi}/>;}
+  if(entry&&desk?.profile?.status==='approved'){return <p role="status">
+    {copy('Your broker profile is approved. Owners can find you now. Open your rental journey for invitations.|ඔබේ විස්තර අනුමතයි. හිමිකරුවන්ට දැන් ඔබව සොයාගත හැකියි. ආරාධනා සඳහා මගේ කුලී කටයුතු බලන්න.')}
+  </p>;}
   const correction=desk?.profile?.status==='rejected';
   return <>
-    {desk?.canReview&&<BrokerReview call={call}/>}
+    {!entry&&desk?.canReview&&<BrokerReview call={call}/>}
     {desk?.profile?.status==='approved'&&<MediaKit call={call}/>}
-    <details className="lk-flow" data-role="broker" open={!!desk?.profile}>
-    <summary>{t('Broker work|තැරැව්කරුගේ වැඩ')}</summary>
+    {!entry&&desk&&!desk.profile&&<a className="inline-block underline py-2" href={si?'/rental-journey?broker=join-si':'/rental-journey?broker=join'}>{copy('Join as a Broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</a>}
+    <details className="lk-flow" data-role="broker" open={joining||!!desk?.profile}>
+    <summary>{entry?copy('Broker profile|තැරැව්කරුගේ විස්තර'):copy('Broker work|තැරැව්කරුගේ වැඩ')}</summary>
     <div className="lk-body">
-      {warning&&<p role="alert">{warning}</p>}
+      {warning&&<p role="alert">{entry?copy(warning):warning}</p>}
       {desk&&(!desk.profile||correction)&&<form className="lk-form" onSubmit={e=>{
         e.preventDefault();const f=new FormData(e.currentTarget);
         load({displayName:f.get('name'),district:f.get('district'),consent:f.has('agree')});
       }}>
-        <h3>{correction?t('Check your name and district and submit again.|නම සහ දිස්ත්‍රික්කය පරීක්ෂා කර නැවත ඉදිරිපත් කරන්න.'):t('Join as a broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</h3>
-        <label>{t('Public name|පෙන්වන නම')}<input required name="name" defaultValue={desk.profile?.name} maxLength="80"/></label>
-        <label>{t('District|දිස්ත්‍රික්කය')}<input required name="district" defaultValue={desk.profile?.district} maxLength="60"/></label>
-        <label className="lk-check"><input name="agree" type="checkbox" required/>{t('Show my name and district to owners after review.|පරීක්ෂාවෙන් පසු හිමිකරුවන්ට මගේ නම සහ දිස්ත්‍රික්කය පෙන්වන්න.')}</label>
-        <button className="lk-primary" disabled={busy}>{t('Request review|පරීක්ෂාව ඉල්ලන්න')}</button>
+        {entry&&!correction?<p>{copy('Enter the name and district owners should see. Quixo will review your request.|හිමිකරුවන්ට පෙන්වන නම සහ දිස්ත්‍රික්කය ඇතුළත් කරන්න. Quixo ඔබේ ඉල්ලීම පරීක්ෂා කරයි.')}</p>:<h3>{correction?copy('Check your name and district and submit again.|නම සහ දිස්ත්‍රික්කය පරීක්ෂා කර නැවත ඉදිරිපත් කරන්න.'):copy('Join as a broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</h3>}
+        <label>{copy('Public name|පෙන්වන නම')}<input required minLength={2} name="name" defaultValue={desk.profile?.name} maxLength="80"/></label>
+        <label>{copy('District|දිස්ත්‍රික්කය')}<input required minLength={2} name="district" defaultValue={desk.profile?.district} maxLength="60"/></label>
+        <label className="lk-check"><input name="agree" type="checkbox" required/>{copy('Show my name and district to owners after review.|පරීක්ෂාවෙන් පසු හිමිකරුවන්ට මගේ නම සහ දිස්ත්‍රික්කය පෙන්වන්න.')}</label>
+        <button className="lk-primary" disabled={busy}>{copy('Request review|පරීක්ෂාව ඉල්ලන්න')}</button>
       </form>}
-      {desk?.profile&&!correction&&desk.profile.status!=='approved'&&<p>{desk.profile.status==='pending'?t('Waiting for profile review.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):t('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
+      {desk?.profile&&!correction&&desk.profile.status!=='approved'&&<p role="status">{desk.profile.status==='pending'?copy('Quixo is reviewing your profile. You don’t need to submit it again.|විස්තර පරීක්ෂා කරන තුරු ඉන්න.'):copy('Profile unavailable. Contact support.|විස්තර ලබාගත නොහැක. සහාය අමතන්න.')}</p>}
       {desk?.items.map(item=><Coordination key={item.id} id={item.id} call={call}/>)}
       {(desk?.hasMore||desk?.offset>0)&&<nav className="flex flex-wrap gap-3">
-        {desk.offset>0&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset-50)}>{t('Previous cases|පෙර කටයුතු')}</button>}
-        {desk.hasMore&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset+50)}>{t('More cases|තවත් කටයුතු')}</button>}
+        {desk.offset>0&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset-50)}>{copy('Previous cases|පෙර කටයුතු')}</button>}
+        {desk.hasMore&&<button type="button" disabled={busy} onClick={()=>load(null,desk.offset+50)}>{copy('More cases|තවත් කටයුතු')}</button>}
       </nav>}
-      <button type="button" disabled={busy} onClick={()=>load()}>{t('Refresh my work|මගේ වැඩ නැවත බලන්න')}</button>
+      <button type="button" disabled={busy} onClick={()=>load()}>{entry?copy('Refresh profile|විස්තර යළි බලන්න'):copy('Refresh my work|මගේ වැඩ නැවත බලන්න')}</button>
     </div>
     </details>
   </>;

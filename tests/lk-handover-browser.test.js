@@ -9,7 +9,7 @@ import test from 'node:test';
 const entry=process.cwd()+'/review-ux.js';
 const source=`import {createRoot} from 'react-dom/client';
 import React from 'react';import './src/index.css';import './src/components/broker/letting.css';
-import {MemoryRouter,Routes,Route} from 'react-router-dom';
+import {BrowserRouter,MemoryRouter,Routes,Route} from 'react-router-dom';
 import Owner from './src/pages/OwnerEnquiries.jsx';
 import Tenant from './src/pages/TenancyOnboarding.jsx';
 import {Coordination} from './src/components/broker/Coordination.jsx';
@@ -23,7 +23,8 @@ const call=async ({body})=>{
 window.home=(enquiry,view,account)=>{
  history.replaceState({},'', '/dashboard/enquiries?handover='+enquiry);
  window.account=account;window.selected=view;window.paths=[];
- root.render(h(MemoryRouter,{},h(Owner)));
+ window.dispatchEvent(new PopStateEvent('popstate'));
+ root.render(h(BrowserRouter,{},h(Owner)));
 };
 window.flow=(view)=>{window.current=view;root.render(h(Coordination,{key:view.role,call,id:'sample'}))};
 window.tenant=(data)=>{window.fixture=data;root.render(h(MemoryRouter,{key:data.agreement.status,initialEntries:['/move/lease1']},h(Routes,{},h(Route,{path:'/move/:id',element:h(Tenant)}))))};`;
@@ -42,7 +43,7 @@ plugins:[{name:'read',enforce:'pre',resolveId(s,from){
  if(s.includes('LeaseDraftReview')){return 'virtual:practice';}
  if(s.includes('services/platformClient')||s.includes('invitationService')){return 'virtual:api';}
  }
- return null;},load(s){if(s===entry){return source;}if(s==='virtual:api'){return mock;}if(s==='virtual:practice'){return 'export default function Fake(){}';}}}],
+ return null;},load(s){if(s===entry){return source;}if(s==='virtual:api'){return mock;}if(s==='virtual:practice'){return 'export const kitsEnabled=false; export default function Fake(){}';}}}],
 build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
 const b=await puppeteer.launch({headless:true,args:['--no-sandbox']});
 const img=await sharp({create:{width:460,height:300,channels:3,background:'#ffffff'}}).jpeg().toBuffer();

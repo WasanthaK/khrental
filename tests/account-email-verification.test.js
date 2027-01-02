@@ -101,3 +101,30 @@ test('anonymous explicit redemption grants verification only, never a session or
     assert.equal(calls.redeemed,1);
   });
 });
+
+test('existing account verification carries only an allowed Sri Lanka broker task, with token scrubbing',async()=>{
+  const mail={makeEmail:args=>createPublicSignupVerificationEmail({...args,baseUrl:'https://app.quixo.homes',production:true}),
+    sendEmail:async email=>{messages.push(email);return {success:true};}};
+  const messages=[];
+  await fixture({mail},async(post,calls)=>{
+    for(const broker of ['find','join','find-si','join-si']){
+      assert.equal((await post('/account-challenge',{country:'LK',broker})).status,200);
+      const email=messages.pop();
+      const location=new URL(email.text.split('\n').find(line=>line.startsWith('https:')));
+      assert.equal(location.search,'');
+      assert.equal(location.hash,'#token='+token+'&accountChallenge='+id+'&broker='+broker);
+      if(broker.endsWith('-si')){assert.match(email.text,/ඊමේල්/);}
+      let clean;
+      const value=consumeSeekerVerificationContext({location,history:{replaceState(_a,_b,url){clean=url;}}});
+      assert.equal(clean,'/verify-email');
+      assert.deepEqual(value,{token,accountChallenge:id,enquirySearch:'?broker='+broker});
+      location.hash+='&broker=find';
+      assert.equal(consumeSeekerVerificationContext({location,history:{replaceState(){}}}).token,null);
+    }
+    for(const data of [{country:'BN',broker:'find'},{country:'LK',broker:['join']},
+      {country:'LK',broker:'join',next:'https://example.test'},{country:'LK',broker:'find&next=x'}]){
+      assert.equal((await post('/account-challenge',data)).status,400);
+    }
+    assert.equal(calls.issued,4);assert.equal(messages.length,0);
+  });
+});

@@ -83,9 +83,9 @@ for topic in catalog['renter'] + catalog['owner']:
     assert path in pages['/guides/'].links and href in pages['/guides/'].links and href in pages['/'].links, href
     assert topic['id'] in pages[path].ids, href
 
-# A renter or owner entering either market can follow every topic without
+# A renter or owner entering Sri Lanka can follow every topic without
 # JavaScript, with that market's search and owner links on the answer page.
-for market in ('lk', 'bn'):
+for market in ('lk',):
     prefix = '/' + market
     assert prefix + '/' in pages['/'].links
     home = Page(prefix + '/')
@@ -104,7 +104,7 @@ for market in ('lk', 'bn'):
         assert not any(a.startswith('/bn/' if market == 'lk' else '/lk/') for a in guide.links), path
 
 # Check the language entry links and raw HTML answers, including on the live host.
-for market, language in [('lk', 'si'), ('lk', 'ta'), ('bn', 'ms')]:
+for market, language in [('lk', 'si'), ('lk', 'ta')]:
     prefix = f'/{market}/{language}/'
     assert prefix in pages['/'].links, prefix
     localized_home = Page(prefix)
@@ -116,12 +116,12 @@ for market, language in [('lk', 'si'), ('lk', 'ta'), ('bn', 'ms')]:
 
 # A language switch, direct visit or no-script visit must retain the disclaimer
 # and show only the appropriate country's formalities and official sources.
-for prefix in ('/', '/lk/', '/lk/si/', '/lk/ta/', '/bn/', '/bn/ms/'):
+for prefix in ('/', '/lk/', '/lk/si/', '/lk/ta/'):
     root = prefix + 'guides/'
     directory = pages[root] if prefix == '/' else Page(root)
     existing = Page(root + 'lease-agreements-and-renewals/')
     assert existing.notice_before_sections, root
-    markets = ['lk', 'bn'] if prefix == '/' else [prefix.split('/')[1]]
+    markets = ['lk']
     for slug in lease_slugs:
         path = root + slug + '/'
         assert path in directory.links and path in existing.links, path
@@ -134,6 +134,20 @@ for prefix in ('/', '/lk/', '/lk/si/', '/lk/ta/', '/bn/', '/bn/ms/'):
             assert article.markets == markets, path
             for code, domain in [('lk', 'www.ird.gov.lk'), ('bn', 'www.mof.gov.bn')]:
                 assert any(urlsplit(link).hostname == domain for link in article.links) == (code in markets), path
+
+# All entry points must work without script, including the signed-out path.
+for prefix in ('/', '/lk/', '/lk/si/', '/lk/ta/'):
+    for route in (('', 'guides/') if prefix == '/' else ('', 'owners/', 'search/', 'property/', 'how-it-works/', 'guides/')):
+        html = read(prefix + route)
+        assert all(word not in html.lower() for word in ('/bn/', 'brunei', 'country=bn', 'ownercountry=bn')), prefix + route
+        for task in ('find', 'join'):
+            suffix = '-si' if prefix == '/lk/si/' else ''
+            assert f'href="https://app.quixo.homes/login?broker={task}{suffix}"' in html, prefix + route
+for prefix in ('/bn/', '/bn/ms/'):
+    for route in ('', 'search/', 'property/', 'owners/', 'guides/lease-signing-and-stamp-duty/'):
+        old = Page(prefix + route)
+        assert old.meta['robots'] == 'noindex,nofollow'
+        assert old.links == {'https://app.quixo.homes/login', '/lk/'}, prefix + route
 
 robots = read('/robots.txt')
 groups = robots.strip().split('\n\n')

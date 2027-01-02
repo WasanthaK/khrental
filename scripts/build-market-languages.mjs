@@ -12,4 +12,12 @@ buildMarketLanguages(root,catalog,(file,html)=>{
   fs.writeFileSync(target,html);
   pages++;
 });
-console.log('Built '+pages+' public pages in Sinhala, Tamil and Malay.');
+// Retired Malay URLs get the same no-script sign-in page as English bookmarks.
+const retired=path.join(root,'bn');
+for (const file of fs.readdirSync(retired,{recursive:true})) {
+  if (path.basename(file)!=='index.html'||file.split(path.sep)[0]==='ms') {continue;}
+  const target=path.join(retired,'ms',file);
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  fs.copyFileSync(path.join(retired,file),target);
+}
+console.log('Built '+pages+' public pages in Sinhala and Tamil.');

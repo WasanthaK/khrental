@@ -29,6 +29,7 @@ const plugin={name:'existing-verification-fixture',enforce:'pre',resolveId(sourc
   if(id==='\0existing-auth'){return authFixture;}
   if(id==='\0existing-platform'){return `export const getPlatformClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'synthetic-existing-token',user:{id:'synthetic-existing-owner'}}}}),setActiveTenant:async()=>({})}});`;}
 }};
+let expectedLink={token,challengeId};
 let vite,server,browser,verified=false,sends=0,redeems=0,forbiddenAuth=0,lastRequestId;
 try{
   vite=await createViteServer({configFile:false,plugins:[plugin,react()],server:{middlewareMode:true},appType:'custom'});
@@ -50,7 +51,7 @@ try{
   });
   app.post('/api/public-signup/account-redeem',(req,res)=>{
     redeems++;assert.equal(req.get('authorization'),undefined);assert.equal(req.get('x-tenant-id'),undefined);
-    assert.deepEqual(req.body,{token,challengeId});
+    assert.deepEqual(req.body,expectedLink);
     if(redeems===1){return res.status(503).json({error:'Synthetic temporary verification error. Please retry.'});}
     verified=true;res.json({data:{verified:true}});
   });
@@ -97,5 +98,21 @@ try{
   await Promise.all([page.waitForNavigation({waitUntil:'networkidle0'}),page.click('button[type="submit"]')]);
   assert.equal(new URL(page.url()).pathname,'/dashboard/properties/new');
   assert.ok((await page.$eval('body',e=>e.innerText)).includes('First property setup fixture'));
+  // Keep using this tab. Subsequent links differ only by fragment.
+  for(const [i,broker] of ['find','join','find-si','join-si'].entries()){
+    expectedLink={token:'defg'[i].repeat(43),challengeId:challengeId.slice(0,-1)+(i+2)};
+    const url=createPublicSignupVerificationLink({token:expectedLink.token,accountChallenge:expectedLink.challengeId,broker,baseUrl:origin});
+    await page.goto(url,{waitUntil:'networkidle0'});
+    await page.waitForSelector('button[type="submit"]');
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(redeems,2+i,'New verification always needs explicit confirmation');
+    assert.equal(await page.$('input[type="password"]'),null);
+    assert.equal(await page.$eval('main',el=>el.lang),broker.endsWith('-si')?'si':'en');
+    await page.click('button[type="submit"]');
+    await page.waitForSelector('a.bg-blue-700[href="/login?broker='+broker+'"]');
+    assert.equal(redeems,3+i);
+    assert.equal(forbiddenAuth,0);
+  }
+  console.log('BROKER_VERIFICATION_RETURN=PASS find join find-si join-si');
   console.log('ACCOUNT_EMAIL_VERIFICATION_BROWSER=PASS existing_owner_send retry draft_reload country request_identity token_scrub explicit_verification no_password no_account_switch isolated_entry desktop_mobile first_property_continuation');
 }finally{await browser?.close();await new Promise(r=>server?server.close(r):r());await vite?.close();}

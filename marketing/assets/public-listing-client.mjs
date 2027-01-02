@@ -39,7 +39,7 @@ if(filterForm){
 {
   const key='quixo.signup.pending';
   const pointer=value=>value&&typeof value==='object'&&!Array.isArray(value)&&
-    Object.keys(value).length===2&&['LK','BN'].includes(value.country)&&
+    Object.keys(value).length===2&&value.country==='LK'&&
     typeof value.listingId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.listingId)
     ?{listingId:value.listingId.toLowerCase(),country:value.country}:null;
   let pending=null;
@@ -89,18 +89,6 @@ if(isSearchPage){
     link.href=destination.pathname+destination.search;
   }
 }
-if(isSearchPage){
-  for(const link of document.querySelectorAll('[data-country-switch]')){
-    const destination=new URL(link.getAttribute('href'),location.origin);
-    if(/^\/(lk|bn)\/search\/$/.test(destination.pathname)){
-      if(kinds.includes(selectedKind))destination.searchParams.set('type',selectedKind);
-      if(link.dataset.countrySwitch===document.body.dataset.country&&requestedLocation)destination.searchParams.set('location',requestedLocation);
-      if(link.dataset.countrySwitch===document.body.dataset.country&&maximumRent!==null)destination.searchParams.set('maxRent',String(maximumRent));
-      link.setAttribute('href',destination.pathname+destination.search);
-    }
-  }
-}
-
 const safePublicMediaURL=(entry,listingId,market)=>{
   if(!entry||typeof entry.url!=='string'||typeof listingId!=='string')return null;
   const listingPath='/api/public-listings/'+encodeURIComponent(listingId)+'/media/';
@@ -115,7 +103,7 @@ const safePublicMediaURL=(entry,listingId,market)=>{
 
 if(previewArea?.dataset.publicListingEnabled==='true'){
   const market=previewArea.dataset.publicListingMarket;
-  if(market==='LK'||market==='BN'){
+  if(market==='LK'){
     // Once live browsing is selected, examples cannot substitute for real stock.
     const examples=document.querySelector('.results .cards:not([data-public-listing-cards])');
     if(examples)examples.hidden=true;

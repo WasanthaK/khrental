@@ -1,3 +1,4 @@
+import {isBrokerTask} from '../../utils/brokerEntry.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import {getMssqlPool, sql} from '../mssql/pool.js';
@@ -140,7 +141,9 @@ export const createAccountEmailVerificationRouter = ({enabled, pilotEmail = null
       if (pilotEmail && String(record.email).trim().toLowerCase() !== pilotEmail) {
         return res.status(403).json({error: 'Account verification is unavailable for this account.'});
       }
-      if (!['LK', 'BN'].includes(req.body?.country) || Object.keys(req.body || {}).some(k => k !== 'country')) {
+      const {country,broker}=req.body||{};
+      if (!['LK','BN'].includes(country) || Object.keys(req.body||{}).some(k=>!['country','broker'].includes(k)) ||
+          (broker!==undefined&&(country!=='LK'||!isBrokerTask(broker)))) {
         return res.status(400).json({error: 'Choose a property country.'});
       }
       if (!await consume(req, 'challenge-ip', null, 12) ||
@@ -152,7 +155,7 @@ export const createAccountEmailVerificationRouter = ({enabled, pilotEmail = null
       let accepted = false;
       try {
         const result = await mail.sendEmail({to: issued.email, ...mail.makeEmail({token: issued.token,
-          accountChallenge: issued.challengeId, ownerCountry: req.body.country})});
+          accountChallenge: issued.challengeId, ...(broker?{broker}:{ownerCountry:country})})});
         accepted = result?.success === true && result?.simulated !== true;
       } catch { /* Revoke uncertain delivery; never log provider/recipient data. */ }
       const finalized = await finishDelivery({challengeId: issued.challengeId, providerAccepted: accepted});

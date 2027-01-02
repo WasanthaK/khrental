@@ -1,3 +1,4 @@
+import {isBrokerTask} from './brokerEntry.js';
 // S3c: consume an opaque verification token from the browser URL fragment.
 // The fragment is never sent in the HTTP request URL; scrub it from history
 // before rendering the form or invoking any network APIs.
@@ -20,6 +21,10 @@ export const consumeSeekerVerificationContext = ({
   const accountMatch=/^#token=([A-Za-z0-9_-]{43})&accountChallenge=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})&ownerCountry=(LK|BN)$/i.exec(rawHash);
   if(accountMatch&&accountMatch[0]===rawHash){
     token=accountMatch[1];accountChallenge=accountMatch[2];enquirySearch='?ownerCountry='+accountMatch[3];
+  }
+  const brokerMatch=/^#token=([A-Za-z0-9_-]{43})(?:&accountChallenge=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?&broker=([a-z-]+)$/i.exec(rawHash);
+  if(brokerMatch&&brokerMatch[0]===rawHash&&isBrokerTask(brokerMatch[3])){
+    token=brokerMatch[1];accountChallenge=brokerMatch[2];enquirySearch='?broker='+brokerMatch[3];
   }
   const ownerMatch=/^#token=([A-Za-z0-9_-]{43})&ownerCountry=(LK|BN)$/.exec(rawHash);
   if(ownerMatch&&ownerMatch[0]===rawHash){token=ownerMatch[1];enquirySearch='?ownerCountry='+ownerMatch[2];}

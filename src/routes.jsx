@@ -1,3 +1,4 @@
+import {brokerDestination} from './utils/brokerEntry.js';
 import RentalJourney from './pages/RentalJourney';
 import OwnerSetup from './pages/OwnerSetup';
 import { createBrowserRouter, Navigate, useLocation, useNavigate, useParams, RouterProvider } from 'react-router-dom';
@@ -108,6 +109,8 @@ const PublicRoute = ({ children }) => {
   }
 
   if (isAuthenticated && user) {
+    const brokerPath=brokerDestination(location.search,{user,membership:membership||user.membership});
+    if(brokerPath){return <Navigate to={brokerPath} replace />;}
     const explicitTask=ownerSetupPath(location.search)||enquiryReturnPath(location.search);
     if(user.tenantContextVerified===false&&explicitTask){return <Navigate to={explicitTask} replace />;}
     if(location.pathname==='/owner-sign-up'){

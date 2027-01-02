@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 const base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../marketing');
-const sitePaths=['/','/terms/','/privacy/',...['lk','bn'].flatMap(c=>['', 'search/','property/','owners/','how-it-works/'].map(x=>'/'+c+'/'+x))];
+const sitePaths=['/','/terms/','/privacy/',...['lk'].flatMap(c=>['', 'search/','property/','owners/','how-it-works/'].map(x=>'/'+c+'/'+x))];
 const types={'.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.txt':'text/plain','.webp':'image/webp','.woff':'font/woff','.ico':'image/x-icon','.mjs':'text/javascript'};
 const app=http.createServer((req,res)=>{
   try{
@@ -17,7 +17,6 @@ const app=http.createServer((req,res)=>{
   }catch{res.writeHead(404);res.end();}
 });
 const lkLive=fs.readFileSync(path.join(base,'lk/search/index.html'),'utf8').includes('data-public-listing-enabled="true"');
-const bnLive=fs.readFileSync(path.join(base,'bn/search/index.html'),'utf8').includes('data-public-listing-enabled="true"');
 const fixtureId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const fixtureImage='/api/public-listings/'+fixtureId+'/media/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?country=LK';
 const apiOrigin='https://app.quixo.homes';
@@ -42,7 +41,7 @@ try{
   for(const p of sitePaths){for(const width of [320,390,768,1280]){
     const page=await browser.newPage(),remote=[],failedResources=[];
     let catalogRequests=0;
-    const liveMarket=['/lk/','/lk/search/'].includes(p)&&lkLive?'LK':['/bn/','/bn/search/'].includes(p)&&bnLive?'BN':null;
+    const liveMarket=['/lk/','/lk/search/'].includes(p)&&lkLive?'LK':null;
     await page.setRequestInterception(true);
     page.on('request',r=>{
       if(r.url().startsWith(origin+'/')){return void r.continue();}
@@ -115,7 +114,7 @@ try{
     }
     assert.doesNotMatch(await page.$eval('body',e=>e.innerText),/Owner self-registration is not open|New customer onboarding is not yet open|New owner registration is not open/);
     if(p.endsWith('/owners/')){
-      const country=p.startsWith('/bn/')?'BN':'LK';
+      const country='LK';
       assert.ok(data.links.includes('https://app.quixo.homes/owner-sign-up?country='+country),p+' working owner registration entry');
       if(width===390||width===1280){
         fs.mkdirSync('verification-browse-proof',{recursive:true});
@@ -127,34 +126,31 @@ try{
       assert.equal(data.forms,1,p+' search filters are a read-only catalog form');
       assert.equal(data.enabledButtons,1,p+' only apply-filters control is enabled');
     }else {assert.ok(!data.forms&&!data.enabledButtons,p+' unsafe live actions');}
-    const expectedListingPanel=['/lk/','/bn/','/lk/search/','/bn/search/','/lk/property/','/bn/property/'].includes(p);
-    const regionalHome = p === '/lk/' || p === '/bn/';
+    const expectedListingPanel=['/lk/','/lk/search/','/lk/property/'].includes(p);
+    const regionalHome = p === '/lk/';
     const expectedScripts = [];
     if (p !== '/terms/' && p !== '/privacy/') {expectedScripts.push('/assets/rental-market.mjs');}
     if (regionalHome) {expectedScripts.push('/assets/rental-carousel.mjs');}
     if (expectedListingPanel || p === '/') {expectedScripts.push('/assets/public-listing-client.mjs');}
     if (p === '/') {expectedScripts.push('/assets/rental-carousel.mjs');}
     assert.deepEqual(data.scripts,expectedScripts,p+' only approved public scripts');
-    if(expectedListingPanel){assert.equal(data.livePanel,(p.startsWith('/lk/')?lkLive:bnLive)?'true':'false',p+' live country pages');}
+    if(expectedListingPanel){assert.equal(data.livePanel,lkLive?'true':'false',p+' live country pages');}
     if(liveMarket){
       assert.equal(catalogRequests,1,'Exactly one anonymous catalog request');
       assert.deepEqual(data.liveTitles,['Synthetic pilot rental'],'Render only the synthetic approved API fixture');
       assert.equal(data.examplesHidden,true,'Illustrations are hidden from live search results');
     }else {assert.equal(catalogRequests,0,'Dormant pages do not query inventory');}
-    if(p.endsWith('/search/')){
-      const actual=await page.$eval('[data-country-filter]',n=>({
-        selected:n.dataset.countryFilter,
-        current:[...n.querySelectorAll('[aria-current="page"]')].map(a=>a.dataset.countrySwitch),
-        markets:[...n.querySelectorAll('[data-country-switch]')].map(a=>a.dataset.countrySwitch)
-      }));
-      const market=p.startsWith('/lk/')?'LK':'BN';
-      assert.equal(await page.$eval('[data-country-filter]',n=>n.closest('details')?.open),false,p+' other markets are behind the switch');
-      assert.equal(actual.selected,market,p+' search country marker');
-      assert.deepEqual(actual.current,[market],p+' only the chosen country is selected');
-      assert.deepEqual(actual.markets,['LK','BN'],p+' both market choices available');
+    assert.ok(data.links.every(href=>!href.includes('/bn/')),p+' no retired market entry');
+    if(p==='/'||p.startsWith('/lk/')){
+      for(const task of ['find','join']){
+        const link=await page.$('a[href="'+apiOrigin+'/login?broker='+task+'"]');
+        assert.ok(link,p+' direct '+task+' entry');
+        const bounds=await link.boundingBox();
+        assert.ok(bounds&&bounds.height>=44&&bounds.y+ bounds.height<900,p+' visible broker entry');
+      }
     }
     const signInUrl=p.endsWith('/owners/')
-      ?'https://app.quixo.homes/login?ownerCountry='+(p.startsWith('/lk/')?'LK':'BN')
+      ?'https://app.quixo.homes/login?ownerCountry='+'LK'
       :'https://app.quixo.homes/login';
     assert.ok(data.links.includes(signInUrl),p+' existing sign-in preserves page purpose');
     if(p.endsWith('/owners/')){assert.ok(!data.links.includes('https://app.quixo.homes/login'),p+' owner links retain their purpose');}
@@ -162,7 +158,7 @@ try{
     assert.equal(failedResources.length,0,p+' failed assets: '+failedResources.join('; '));
     for(const photo of data.photos){assert.ok(photo.loaded&&photo.width>0,p+' non-decodable image '+photo.src);}
     if(p==='/'||p.endsWith('/search/')||p.endsWith('/property/')){assert.ok(data.photos.length>=1,p+' expected photographic preview cards');}
-    if(p==='/'||p==='/lk/'||p==='/bn/'){assert.ok(data.photoStyles.length>=1,p+' expected photographic hero/category CSS');}
+    if(p==='/'||p==='/lk/'){assert.ok(data.photoStyles.length>=1,p+' expected photographic hero/category CSS');}
     for(const l of data.links){
       if(l.startsWith('#')||l.startsWith('https://')||l==='mailto:support@quixo.online'){continue;}
       const u=new URL(l,origin+p);
@@ -232,7 +228,7 @@ try{
 
     await page.close();passes++;
   }}
-  for (const [country,language] of [['lk','si'],['lk','ta'],['bn','ms']]) {
+  for (const [country,language] of [['lk','si'],['lk','ta']]) {
     const context = await browser.createBrowserContext();
     const tab = await context.newPage();
     await tab.setViewport({width:320,height:760});
@@ -302,17 +298,23 @@ try{
   await clockPage.goto(origin+'/guides/rent-payments-and-receipts/#check-rent-payment');
   await clockPage.waitForFunction(()=>location.pathname.startsWith('/lk/guides/')&&location.hash==='#check-rent-payment');
   await clockPage.goto(origin+'/#markets');
-  await Promise.all([clockPage.waitForNavigation(),clockPage.click('#markets a[href="/bn/"]')]);
-  assert.equal(new URL(clockPage.url()).pathname,'/bn/');
+  assert.equal(await clockPage.$('a[href*="/bn/"]'),null);
+  await clockPage.evaluate(()=>localStorage.setItem('quixo.homes.market','bn'));
+  await clockPage.goto(origin+'/');
+  assert.equal(new URL(clockPage.url()).pathname,'/');
+  assert.equal(await clockPage.evaluate(()=>localStorage.getItem('quixo.homes.market')),null);
+  await clockPage.goto(origin+'/bn/property/?id=old');
+  assert.equal(await clockPage.$('[data-public-listing-market],a[href*="sign-up"]'),null);
+  assert.ok(await clockPage.$('a[href="'+apiOrigin+'/login"]'));
   await marketContext.close();
 
-  // Country changes retain the selected rental category, without carrying arbitrary query data.
-  for(const [from,to] of [['lk','bn'],['bn','lk']]){
+  // Retain both fast recovery and persistent outage coverage in the active market.
+  for(const sustained of [false,true]){
     const tab=await browser.newPage();
-    const country=from.toUpperCase();
-    let failuresBeforeRecovery=from==='lk'?3:Infinity;
+    const country='LK',from='lk';
+    let failuresBeforeRecovery=sustained?Infinity:3;
     let feedCalls=0;
-    await tab.setViewport({width:from==='lk'?390:1280,height:900});
+    await tab.setViewport({width:sustained?1280:390,height:900});
     await tab.setRequestInterception(true);
     tab.on('request',r=>{
       if(r.url().startsWith(origin+'/')){return void r.continue();}
@@ -324,21 +326,14 @@ try{
         headers:{'Access-Control-Allow-Origin':origin},body:JSON.stringify(ready?{country,data:[row]}:{})});
     });
     await tab.goto(origin+'/'+from+'/search/?type=commercial&privateKey=never',{waitUntil:'networkidle0'});
-    const targets=await tab.evaluate(()=>({
-      explicit:document.querySelector('[data-country-switch="'+document.body.dataset.country+'"]')?.getAttribute('aria-current'),
-      other:document.querySelector('[data-country-switch="'+(document.body.dataset.country==='LK'?'BN':'LK')+'"]')?.getAttribute('href'),
-      header:[...document.querySelectorAll('.country-menu a')].find(a=>a.getAttribute('href')?.includes('/'+(document.body.dataset.country==='LK'?'bn':'lk')+'/search/'))?.getAttribute('href')
-    }));
-    assert.equal(targets.explicit,'page',from+' selected country');
-    assert.equal(targets.other,'/'+to+'/search/?type=commercial',from+' category-preserving switch');
-    assert.ok(targets.header?.includes('?type=commercial'),from+' header switch category');
-    assert.ok(!targets.other.includes('privateKey'),from+' cross-market query privacy');
-    if((lkLive&&from==='lk')||(bnLive&&from==='bn')){
+    assert.equal(await tab.$('[data-country-switch]'),null);
+    assert.ok(await tab.$$eval('[data-language]',links=>links.every(a=>a.search==='?type=commercial')));
+    if(lkLive){
       assert.equal(await tab.evaluate(()=>!document.querySelector('.results .cards:not([data-public-listing-cards])')||document.querySelector('.results .cards:not([data-public-listing-cards])').hidden),true,'API failure must not show example cards as real inventory');
       await tab.waitForFunction(()=>document.querySelector('[data-public-listing-cards]').textContent.includes('keep trying automatically'));
       assert.ok(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Loading message fits the viewport');
-      await tab.screenshot({path:'verification-browse-proof/catalog-recovering-'+from+'.png'});
-      if(from==='bn'){
+      await tab.screenshot({path:'verification-browse-proof/catalog-recovering-'+(sustained?'retry':'auto')+'.png'});
+      if(sustained){
         await tab.waitForSelector('[data-catalog-retry]',{timeout:95000});
         assert.match(await tab.$eval('[data-public-listing-cards]',n=>n.textContent),/Rental listings are temporarily unavailable/);
         assert.ok(feedCalls<=8,'A persistent outage has a bounded request count');
@@ -348,16 +343,14 @@ try{
       }
       await tab.waitForSelector('[data-public-listing-cards] h3',{timeout:30000});
       assert.equal(await tab.$eval('[data-public-listing-cards] h3',n=>n.textContent),'Available office');
-      if(from==='lk'){assert.equal(feedCalls,4,'Recover after three fast failures without manual retry');}
+      if(!sustained){assert.equal(feedCalls,4,'Recover after three fast failures without manual retry');}
       assert.equal(new URL(tab.url()).searchParams.get('type'),'commercial','Recovery preserves the category');
     }
-    await tab.goto(origin+targets.other,{waitUntil:'domcontentloaded'});
-    assert.equal(await tab.$eval('body',node=>node.dataset.country),to.toUpperCase());
     await tab.close();
   }
   // UX-08: exercise public-only filtering, empty states, category/country
   // continuity, and rejection of unrecognized query keys using local fixtures.
-  for(const market of ['LK','BN']){
+  for(const market of ['LK']){
     const tab=await browser.newPage();
     const categoryRows=[
       {id:fixtureId,country:market,category:'residential',title:'Waterfall home',location:'Kandy',monthlyRent:100000,images:[]},
@@ -382,10 +375,8 @@ try{
     assert.equal(await tab.$eval('[data-rental-filter-status]',e=>e.textContent),'1 property matching your filters.');
     assert.equal(await tab.$eval('[data-rental-filters] input[name=location]',e=>e.value),'Kandy');
     assert.equal(await tab.$eval('[data-rental-filters] input[name=maxRent]',e=>e.value),'200000');
-    const otherMarket=market==='LK'?'BN':'LK';
-    const switchTarget=await tab.$eval('[data-country-switch="'+otherMarket+'"]',e=>e.getAttribute('href'));
-    assert.equal(switchTarget,'/'+otherMarket.toLowerCase()+'/search/?type=commercial','switching market clears currency amounts and local areas');
-    assert.ok(!switchTarget.includes('privateToken'),'unknown filter never reaches another market');
+    assert.ok(await tab.$$eval('[data-language]',links=>links.length===3&&links.every(a=>
+      a.search==='?type=commercial&location=Kandy&maxRent=200000')),'Only public filters survive a language change');
     assert.equal(await tab.$eval('[data-clear-rental-filters]',e=>e.getAttribute('href')),path+'?type=commercial','clear retains category');
     await tab.goto(origin+path+'?type=residential&location=Neverhere',{waitUntil:'networkidle0'});
     assert.equal(await tab.$eval('[data-public-listing-cards]',e=>e.textContent.includes('No properties match these filters')),true,'filtered-empty state');
@@ -406,7 +397,7 @@ try{
     await tab.screenshot({path:'verification-browse-proof/search-filters-'+country+'-1280.png',fullPage:true});
     await tab.close();
   }
-  console.log('QUIXO_UX08_FILTERS=PASS countries=2 public_fields_only category_market_continuity empty_state mobile');
+  console.log('QUIXO_UX08_FILTERS=PASS countries=1 public_fields_only category_language_continuity empty_state mobile');
   // Exercise actual homepage links, three categories, broad commercial and detail.
   if(lkLive){for(const kind of ['residential','retail','office','commercial']){
     const tab=await browser.newPage();
