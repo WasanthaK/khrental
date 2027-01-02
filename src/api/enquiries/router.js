@@ -1,3 +1,4 @@
+import {introductionCases} from './introductionCases.js';
 import {feeReview} from './feeReview.js';
 import {mediaDesk,enquiryPlacement} from './brokerMedia.js';
 import {reviewProfiles} from './brokerReview.js';
@@ -53,7 +54,7 @@ export const createEnquiriesRouter=({
       return res.status(404).json({code:'RENTAL_OFFERS_UNAVAILABLE',error:'Rental offers are not open yet.'});
     }
     if(req.method==='POST'&&env.PROPERTY_RENTAL_OFFERS_ENABLED!=='true'&&req.body?.action!=='withdraw'
-      &&!['/:id/coordination','/:id/fee-slip','/:id/move-slip','/:id/fee-evidence','/fee-reviews'].includes(req.route.path)){
+      &&!['/:id/coordination','/:id/fee-slip','/:id/move-slip','/:id/fee-evidence','/fee-reviews','/introductions','/introduction-reviews'].includes(req.route.path)){
       return res.status(409).json({code:'RENTAL_OFFERS_CLOSED',error:'New offers are temporarily closed. Existing reservations can still be withdrawn.'});
     }
     next();
@@ -64,6 +65,14 @@ export const createEnquiriesRouter=({
     res.json({data:await store.list(rentalActor(req),false,offset,true)});
   }));}
   if (env.LK_BROKER_COORDINATION_ENABLED==='true' && env.LK_BROKER_SCHEMA_READY==='true') {
+    for(const path of owner?['/introductions']:['/introductions','/introduction-reviews']){
+      const intake=asyncRoute(async(req,res)=>{
+        const body=req.method==='POST'?(req.body??null):undefined;
+        res.json({data:await introductionCases({store,actor:rentalActor(req),owner,review:path==='/introduction-reviews',env,body,params:req.query})});
+      });
+      router.get(path,rentalGate,intake);
+      router.post(path,rentalGate,intake);
+    }
     const kits=asyncRoute(async(req,res)=>{
       const body=req.method==='POST'?(req.body??null):undefined;
       res.json({data:await mediaDesk({store,actor:rentalActor(req),owner,body,env})});
@@ -80,7 +89,7 @@ export const createEnquiriesRouter=({
       const data=await coordinationCommand({store,actor:rentalActor(req),owner,env,id:req.params.id,body,writeViewing});
       res.json({data});
     });
-    router.post('/:id/fee-evidence',rentalGate,(req,res,next)=>req.body?.action==='addEvidence'?
+    router.post('/:id/fee-evidence',rentalGate,(req,res,next)=>['addEvidence','matchCredit','reportUnpaid'].includes(req.body?.action)?
       coordination(req,res,next):res.status(400).json({error:'Select case evidence.'}));
     router.get('/:id/coordination',rentalGate,coordination);
     router.post('/:id/coordination',rentalGate,coordination);

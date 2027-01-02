@@ -87,11 +87,34 @@ const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamo
     FROM dbo.invoices i WHERE i.tenant_id=@tenant AND i.propertyid=@home AND i.agreementid=@agreement AND i.renteeid=@renter
     ORDER BY i.billingperiod DESC,i.id`,key);
 
-async function persist(q,key,prev,state,role,actor,body) {
-  if(body.action==='addEvidence'&&body.data.image){
-    const bytes=await safePhoto(body.data.image);
-    state.caseImages={...state.caseImages,[state.version]:bytes.toString('base64')};
+// The caller holds the handover lock. Keep the audit trail out of the customer projection.
+// Viewing a file must not invalidate a payment or lease revision.
+export async function readProof(q,key,state,actor,kind,photo,image,now){
+  guard(image);
+  const log=[...(state.proofReads||[]),{actor,kind,photo,at:now}];
+  guard(await one(q,`UPDATE dbo.lk_home_handovers
+    SET details=JSON_MODIFY(details,'$.proofReads',JSON_QUERY(@log))
+    OUTPUT inserted.revision WHERE agreement_id=@agreement AND revision=@revision`,
+  {agreement:key.agreement,revision:state.version,log:JSON.stringify(log)}),409);
+  return {image};
+}
+
+// Store a separately checked, redacted bank entry for each receipt. No other
+// attachment in this case or payer's original slip can authorise a second credit.
+export async function savePrivatePhoto(q,agreement,state,body){
+  if(!body.data.image||!['matchCredit','verifyCredit','reportUnpaid','addEvidence'].includes(body.action)){return;}
+  const image=await safePhoto(body.data.image);
+  const encoded=image.toString('base64');
+  if(['matchCredit','verifyCredit'].includes(body.action)){
+    guard(!Object.values(state.caseImages||{}).includes(encoded),409);
+    guard(!await one(q,`SELECT revision FROM dbo.lk_fee_slips WHERE agreement_id=@agreement AND image=@image
+      UNION ALL SELECT revision FROM dbo.lk_fee_corrections WHERE agreement_id=@agreement AND image=@image`,{agreement,image}),409);
   }
+  state.caseImages={...state.caseImages,[state.version]:encoded};
+}
+
+async function persist(q,key,prev,state,role,actor,body) {
+  await savePrivatePhoto(q,key.agreement,state,body);
   const {handed,started,fee,...details}=state;
   const bind={...key,revision:state.version,previous:prev.version||0,details:JSON.stringify(details),
     handed:iso(handed),started:iso(started),fee:fee??null};
@@ -203,24 +226,26 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
   if (body!==undefined) {
     if (body?.action==='showMoveSlip') {
       exact(body,['action','revision','data']);exact(body.data,[]);
-      guard(!closed&&role==='owner'&&state.move);
+      guard(!closed&&role==='renter'&&state.move);
       guard(handoverView(facts,state,role,now).revision===body.revision,409);
       const slip=await one(q,`SELECT image FROM dbo.lk_move_in_slips
         WHERE agreement_id=@agreement AND revision=@revision AND checked_at IS NULL`,{...key,revision:state.move.revision});
       guard(slip);
-      return {image:slip.image.toString('base64')};
+      return readProof(q,key,state,who,'move',state.move.revision,slip.image.toString('base64'),now);
     }
     if (body?.action==='caseImage') {
       exact(body,['action','revision','data']);exact(body.data,['photo']);
-      guard(role!=='renter'&&state.dispute&&state.fee);
+      guard(role!=='renter'&&state.fee);
       guard(handoverView(facts,state,role,now).revision===body.revision,409);
       const {photo}=body.data;
-      guard(Number.isSafeInteger(photo)&&state.dispute.history.some(h=>h.photo===photo)&&state.caseImages?.[photo]);
-      return {image:state.caseImages[photo]};
+      const own=state.dispute?.history.some(h=>h.photo===photo&&h.role===role)||
+        (role==='broker'&&state.credits?.some(r=>r.bankProof===photo&&r.confirmedBy==='broker'));
+      guard(Number.isSafeInteger(photo)&&own&&state.caseImages?.[photo]);
+      return readProof(q,key,state,who,'attachment',photo,state.caseImages[photo],now);
     }
     if (body?.action==='showSlip') {
       exact(body,['action','revision','data']);exact(body.data,[]);
-      guard(role==='broker'&&facts.authorised&&state.pending&&state.fee);
+      guard(role==='owner'&&state.pending&&state.fee);
       guard(handoverView(facts,state,role,now).revision===body.revision,409);
       const receipt=await one(q,`SELECT image FROM dbo.lk_fee_slips
         WHERE agreement_id=@agreement AND broker_id=@broker AND revision=@revision
@@ -228,7 +253,7 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
           ON s.agreement_id=c.agreement_id AND s.revision=c.original_revision
           WHERE c.agreement_id=@agreement AND s.broker_id=@broker AND c.revision=@revision`,{...key,revision:state.pending});
       guard(receipt);
-      return {image:receipt.image.toString('base64')};
+      return readProof(q,key,state,who,'fee',state.pending,receipt.image.toString('base64'),now);
     }
     const next=advanceHandover(facts,state,role,body,now);
     await persist(q,key,state,next,role,who,body);

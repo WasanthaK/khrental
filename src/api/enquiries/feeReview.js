@@ -1,3 +1,4 @@
+import {readProof,savePrivatePhoto} from './homeHandoverStore.js';
 import {mayReview} from './brokerReview.js';
 import {isUuid} from './contract.js';
 import {exact,guard,sameId} from './coordination.js';
@@ -27,7 +28,9 @@ export async function feeReview({store,actor,env,params,body}){
         JSON_VALUE(h.details,'$.dispute.stage') AS stage,
         JSON_VALUE(h.details,'$.dispute.assigned') AS assigned,
         JSON_VALUE(h.details,'$.dispute.opened') AS opened`+source+`
-        AND JSON_VALUE(h.details,'$.dispute.stage') NOT IN ('dismissed','settled')
+        AND JSON_VALUE(h.details,'$.dispute.stage')<>'settled'
+        AND (JSON_VALUE(h.details,'$.dispute.stage') NOT IN ('dismissed','adjusted')
+          OR JSON_VALUE(h.details,'$.dispute.appealBy') IS NULL)
         ORDER BY TRY_CONVERT(bigint,JSON_VALUE(h.details,'$.dispute.opened')),h.agreement_id
         OFFSET @offset ROWS FETCH NEXT 11 ROWS ONLY`,{...args,offset:Number(params.offset)});
       return {items:rows.slice(0,10),more:rows.length>10};
@@ -50,25 +53,27 @@ export async function feeReview({store,actor,env,params,body}){
       const details=caseView(state,now);
       if(!mine){delete details.history;}
       return {id,revision:row.revision,details,actions:reviewerActions(state,args.actor,now),
-        ...(mine?{amount:row.fee,remaining:balance(state),credits:credits(state),pending:state.pending,
+        ...(mine?{amount:state.adjustedFee??row.fee,original:row.fee,remaining:balance(state),credits:credits(state),pending:state.pending,
           reference:state.reference,submitted:state.submitted??balance(state),returned:state.returnedProof}:{})};
     }
     guard(row.revision===revision,409);
     if(action==='image'){
       exact(data,['photo']);
       guard(sameId(c.reviewer,args.actor)&&Number.isSafeInteger(data.photo));
-      if(c.history.some(h=>h.photo===data.photo)&&state.caseImages?.[data.photo]){
-        return {image:state.caseImages[data.photo]};
+      const record=image=>readProof(q,{agreement:row.agreement_id},state,args.actor,'review',data.photo,image,now);
+      if((c.history.some(h=>h.photo===data.photo)||credits(state).some(r=>r.bankProof===data.photo))&&state.caseImages?.[data.photo]){
+        return record(state.caseImages[data.photo]);
       }
       guard([state.pending,state.returnedProof,...credits(state).map(r=>r.proof)].includes(data.photo));
       const proof=await one(q,`SELECT image FROM dbo.lk_fee_slips WHERE agreement_id=@agreement AND revision=@revision
         UNION ALL SELECT image FROM dbo.lk_fee_corrections WHERE agreement_id=@agreement AND revision=@revision`,
       {agreement:row.agreement_id,revision:data.photo});
-      guard(proof);return {image:proof.image.toString('base64')};
+      guard(proof);return record(proof.image.toString('base64'));
     }
     const name=row.name?.trim();
     guard(name&&!name.includes('@')&&name.length<=100,409);
     const next=reviewChange(state,args.actor,name,action,data,now);
+    await savePrivatePhoto(q,row.agreement_id,next,body);
     delete next.fee;
     guard(await one(q,`UPDATE dbo.lk_home_handovers SET details=@details,revision=revision+1
       OUTPUT INSERTED.revision WHERE agreement_id=@agreement AND revision=@revision`,

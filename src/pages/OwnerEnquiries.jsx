@@ -1,3 +1,4 @@
+import IntroductionCases from '../components/broker/IntroductionCases.jsx';
 import {selectionKey} from '../utils/brokerSelection.js';
 import {brokerEntry} from '../utils/brokerEntry.js';
 import MediaKit,{kitsEnabled} from '../components/broker/MediaKit.jsx';
@@ -69,6 +70,7 @@ const OwnerEnquiries=()=>{
     <h1 className="text-3xl font-semibold">{si?'නිවාස පිළිබඳ විමසීම්':'Property enquiries'}</h1>
     <p>{si?'මෙහි එක් එක් විමසීම බලා මීළඟට කටයුතු කළ යුත්තේ කවුදැයි දැනගන්න.':'Follow each enquiry here and see who acts next.'}</p>
     {kitsEnabled&&current&&user?.id&&<Link className="inline-block py-2 text-blue-700 underline" to={si?'/dashboard/enquiries?broker=find-si':'/dashboard/enquiries?broker=find'}>{si?'තැරැව්කරුවෙකු සොයන්න':'Find a Broker'}</Link>}
+    {current&&user?.id&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&<IntroductionCases key={'intro:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {current&&user?.id&&<MediaKit key={'media:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {notice && <p role="status">{notice}</p>}

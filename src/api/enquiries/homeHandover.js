@@ -47,7 +47,7 @@ export function handoverView(f,s,role,now) {
       view.turn=s.move?'owner':'renter';
       if (s.move) {
         guard(s.move.key===payment.key,409);
-        Object.assign(view.payment,{reference:s.move.reference,method:s.move.method});
+        Object.assign(view.payment,{reference:s.move.reference,method:s.move.method,sentAt:s.move.sentAt});
         if (owner) {actions.push('confirmMoveCredit','returnMoveSlip');}
       } else if (renter) {actions.push('sendMoveSlip');}
     }
@@ -90,7 +90,7 @@ export function advanceHandover(f,previous,role,body,now) {
     guard(['transfer','deposit'].includes(data.method)&&typeof data.reference==='string'
       &&data.reference.trim()&&data.reference.length<=255&&data.amount===view.payment.amount&&data.kind===view.payment.kind,400);
     const {key}=f.credits.find(item=>!s.matched?.includes(item.key));
-    s.move={key,revision:s.version,method:data.method,reference:data.reference.trim()};
+    s.move={key,sentAt:now,revision:s.version,method:data.method,reference:data.reference.trim()};
     delete s.returnedSlip;
   } else if (action==='confirmMoveCredit') {
     exact(data,['amount','received']);

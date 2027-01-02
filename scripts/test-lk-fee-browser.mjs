@@ -12,7 +12,7 @@ export async function feeScreens({browser,origin,errors}){
     page.on('request',r=>r.url().startsWith(origin+'/')||r.url().startsWith('data:')?r.continue():r.abort());
     const now=Date.UTC(2027,0,1);
     const f={title:'Lake house',name:'Sample Broker',authorised:true,ready:true,agreement:'sample',required:true,rent:50000,deposit:100000};
-    let s={handed:now,fee:50000,version:4},role,image;
+    let s={handed:now,fee:50000,version:4},role;
     await page.exposeFunction('feeFixture',async body=>{
       if(role==='admin'){
         if(!body){return {admin:true};}
@@ -30,10 +30,8 @@ export async function feeScreens({browser,origin,errors}){
         s=reviewChange(s,'staff','Alex',request.action,request.data,now);
         return {saved:true};
       }
-      if(body?.action==='showSlip'){return {image};}
       if(body){
         s=advanceHandover(f,s,role,body,now);
-        if(body.action==='sendSlip'){image=body.data.image;}
       }
       return handoverView(f,s,role,now);
     });
@@ -48,7 +46,22 @@ export async function feeScreens({browser,origin,errors}){
       await page.click('[data-rate]');
       await page.waitForSelector('[data-service-rating] [role=status]');
     };
+    const attach=async selector=>{
+      await page.$eval(selector+' input[type=file]',async (input,name)=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=480;canvas.height=260;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,480,260);
+      ctx.fillStyle='black';ctx.fillText('FICTIONAL TX-201 '+name,42,40);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+      const dt=new DataTransfer();dt.items.add(new File([blob],'proof.jpg',{type:'image/jpeg'}));
+      input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      },selector);
+      await page.waitForSelector(selector+' [data-send-slip]:enabled');
+    };
     await open('broker');
+    await page.click('[data-claim-form] summary');
+    await page.type('[data-claim-form] textarea','Checked the period up to 31 December');
+    await attach('[data-claim-form]');
     await page.click('[data-unpaid]');
     await page.waitForSelector('[data-case-stage=waiting]');
     await rate();
@@ -64,21 +77,15 @@ export async function feeScreens({browser,origin,errors}){
     await page.$eval('[data-slip-form] [name=amount]',e=>e.select());
     await page.keyboard.type('20000');
     await page.type('[data-slip-form] [name=reference]','TX-201');
-    await page.$eval('[data-slip-form] input[type=file]',async input=>{
-      const canvas=document.createElement('canvas');
-      canvas.width=480;canvas.height=260;
-      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,480,260);
-      ctx.fillStyle='black';ctx.fillText('FICTIONAL TRANSFER TX-201',42,40);
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
-      const dt=new DataTransfer();dt.items.add(new File([blob],'proof.jpg',{type:'image/jpeg'}));
-      input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
-    });
-    await page.waitForSelector('[data-send-slip]:enabled');
-    await page.click('[data-send-slip]');
+    await attach('[data-slip-form]');
+    await page.click('[data-slip-form] [data-send-slip]');
     await page.waitForSelector('[data-fee=checking]');
     assert.equal(s.submitted,20000);assert.ok(!s.receipt);
     await open('broker');
-    await page.click('[data-view-slip]');
+    assert.equal(await page.$('[data-view-slip]'),null);
+    await page.click('[data-bank-credit] summary');
+    await page.$eval('[data-bank-credit] [name=creditedOn]',e=>{e.value='2026-12-31';});
+    await attach('[data-bank-credit]');
     await page.waitForSelector('[data-credit]');await page.click('[data-credit]');
     await page.waitForSelector('[data-fee=partial]');
     const summary=await page.$eval('[data-fee]',e=>e.innerText);

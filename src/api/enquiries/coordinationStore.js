@@ -233,6 +233,7 @@ async function coordinate(q,checkWrite,{actor,id,owner,body,env,writeViewing}) {
       broker=next.actor_id;
     }
     if (appointment) {await writeViewing(q,e,actor,e.id,appointment,true);}
+    if(s?.missingHandover){state.missingHandover=s.missingHandover;}
     const args={id,tenant:e.tenant_id,property:e.property_id,owner:params.owner,broker,
       expected:row?.revision||0,revision:state.revision,details:JSON.stringify(state)};
     const changed=await one(q,row?

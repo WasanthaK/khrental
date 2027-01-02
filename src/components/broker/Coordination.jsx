@@ -1,3 +1,4 @@
+import IntroductionCases from './IntroductionCases.jsx';
 import HomeHandover from './HomeHandover.jsx';
 import BrokerChoice from './BrokerChoice.jsx';
 import FirstRent from './FirstRent.jsx';
@@ -134,7 +135,7 @@ export function Coordination({id,call,renterName,focused=false}) {
     writing.current=true;setBusy(true);warn('');
     const ticket=++seq.current;
     try {
-      const updated=await call({path:key==='addEvidence'?'/'+id+'/fee-evidence':key==='sendMoveSlip'?'/'+id+'/move-slip':key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
+      const updated=await call({path:['addEvidence','reportUnpaid','matchCredit'].includes(key)?'/'+id+'/fee-evidence':key==='sendMoveSlip'?'/'+id+'/move-slip':key==='sendSlip'?'/'+id+'/fee-slip':path,method:'POST',body:{action:key,data,revision:view.revision}});
       if (ticket===seq.current) {setView(updated.view);select(null);}
       if (kitsEnabled&&['acceptWork','takeOver','replace'].includes(key)) {
         window.dispatchEvent(new Event('quixo-broker-media-change'));
@@ -144,8 +145,10 @@ export function Coordination({id,call,renterName,focused=false}) {
       if (ticket===seq.current) {
         select(null);
         const slip=['sendSlip','sendMoveSlip'].includes(key);
-        if (!slip||[401,403,404].includes(error.status)) {setView(null);}
-        warn(slip?error.status===409?t('Check the bank reference and use a new, clearer photo for a correction. Do not pay again.|බැංකු යොමුව බලන්න. නිවැරදි කිරීමට අලුත් පැහැදිලි ඡායාරූපයක් තෝරන්න. නැවත ගෙවන්න එපා.'):
+        const reply=['addEvidence','reportUnpaid','appealCase','matchCredit'].includes(key);
+        if ((!slip&&!reply)||[401,403,404].includes(error.status)) {setView(null);}
+        warn(reply&&![401,403,404].includes(error.status)?
+          t('Check the amount, reference, date and attachment if present. Use 4–500 characters for a reply. Check for an update before retrying.|අදාළ මුදල, යොමුව, දිනය සහ ඇමුණුම පරීක්ෂා කරන්න. පිළිතුරට අකුරු 4–500 යොදන්න. නැවත උත්සාහ කිරීමට පෙර අලුත් තොරතුරු බලන්න.'):slip?error.status===409?t('Check the bank reference and use a new, clearer photo for a correction. Do not pay again.|බැංකු යොමුව බලන්න. නිවැරදි කිරීමට අලුත් පැහැදිලි ඡායාරූපයක් තෝරන්න. නැවත ගෙවන්න එපා.'):
           t('Check the reference and choose a smaller, clear JPG or PNG, then try again.|යොමුව බලන්න. කුඩා පැහැදිලි JPG හෝ PNG එකක් තෝරා නැවත උත්සාහ කරන්න.'):error.status===400?t('Check the values and dates.|අගයන් හා දින නැවත බලන්න.'):t('Access or task changed. Review the latest step.|අවසරය හෝ වැඩය වෙනස් වී ඇත. අලුත්ම පියවර බලන්න.'));
         writing.current=false;await refresh();
       }
@@ -306,6 +309,8 @@ export function BrokerDesk({call,onPracticeRole,entry,accountRecovery}) {
   </p>;}
   const correction=desk?.profile?.status==='rejected';
   return <>
+    {!entry&&desk?.canReview&&<IntroductionCases call={call} review/>}
+    {!entry&&desk?.profile?.status==='approved'&&!desk.privateTest&&<IntroductionCases call={call}/>}
     {!entry&&desk?.canReview&&<BrokerReview call={call}/>}
     {desk?.profile?.status==='approved'&&<MediaKit call={call}/>}
     {!entry&&desk&&!desk.profile&&<a className="inline-block underline py-2" href={si?'/rental-journey?broker=join-si':'/rental-journey?broker=join'}>{copy('Join as a Broker|තැරැව්කරුවෙකු ලෙස එක්වන්න')}</a>}
