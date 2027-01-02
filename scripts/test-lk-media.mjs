@@ -87,7 +87,9 @@ export async function mediaScreens(open,errors){
   await show(page,'.ad-share summary');
   await page.select('[data-language]','si');
   const post=await copy('caption','Post copied');
-  assert.ok(post.includes(url)&&post.includes('75,000')&&post.includes('කුලියට'));
+  const sinhalaLink=await page.$eval('.ad-preview',a=>a.href);
+  assert.equal(sinhalaLink,url+'?l=si');
+  assert.ok(post.includes(sinhalaLink)&&post.includes('75,000')&&post.includes('කුලියට'));
   assert.doesNotMatch(post,/Private|@|agreement/i);
   await show(page,'.ad-thumbs button:nth-child(2)');
   await capture(page,'extras');
@@ -118,6 +120,10 @@ export async function mediaScreens(open,errors){
   assert.match(await landing.$eval('a',a=>a.getAttribute('href')),new RegExp('^/enquire\\?listingId='+listing.toLowerCase()+'&country=LK$'));
   assert.doesNotMatch(await landing.content(),/Private|bankAccountNumber|@example|seeker|source_sha256/i);
   await capture(landing,'public');
+  assert.equal((await landing.goto(sinhalaLink)).status(),200);
+  assert.equal(await landing.evaluate(()=>document.documentElement.lang),'si');
+  assert.match(await landing.$eval('article a',a=>a.innerText),/විමසන්න/);
+  assert.equal(await landing.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await owner.bringToFront();
   await show(owner,'.ad-item details summary');
   await show(owner,'[data-stop-media]');
@@ -170,7 +176,10 @@ export async function placementScreens(open,errors){
   const listing=await landing.$eval('a',a=>new URL(a.href).searchParams.get('listingId'));
   assert.ok(listing);
   for(const who of ['visitor','visitorSi']){
-    const renter=await open(who,360,listing);
+    if(who==='visitorSi'){await landing.goto(link+'?l=si');}
+    const path=await landing.$eval('article a',a=>a.getAttribute('href'));
+    assert.equal(path,'/enquire?listingId='+listing+'&country=LK'+(who==='visitorSi'?'&lang=si':''));
+    const renter=await open(who,360,path);
     await renter.waitForSelector('.enquiry-consent',{visible:true}).catch(()=>{
       throw new Error('Missing named consent for '+who+' '+JSON.stringify(errors).slice(0,150));
     });

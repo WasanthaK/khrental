@@ -135,21 +135,24 @@ export const generateMonthlyInvoicesForTenant = async ({
       await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       try {
         const verifiedPlan=await assertManagementWrite({tenantId, transaction});
-        if (verifiedPlan!==true) {
-          await checkHomeTrial((sqlText,params)=>queryTransaction(transaction,sqlText,params),tenantId,agreement.id);
-        }
+        const homeTrial = verifiedPlan !== true && await checkHomeTrial(
+          (sqlText,params)=>queryTransaction(transaction,sqlText,params),tenantId,agreement.id
+        );
 
+        // Preparing a trial draft early keeps the owner's payment day. Only the
+        // scheduler has to wait for the generation day.
         let invoiceDueDate = dueDate;
-        if (source === 'automatic_scheduler' || automaticRunDate) {
+        const automatic = source === 'automatic_scheduler' || automaticRunDate;
+        if (automatic || (homeTrial && !dueDate)) {
           const row = await singleTransaction(transaction, ownerScheduleQuery, {tenantId, agreementId: agreement.id});
           const dates = ownerBillingDates(start, readOwnerSchedule(row));
-          if (!dates || new Date(automaticRunDate) < dates.generation) {
+          if (automatic && (!dates || new Date(automaticRunDate) < dates.generation)) {
             await transaction.rollback();
             results.skipped.push({agreementId: agreement.id, propertyId: agreement.propertyid,
               reason: dates ? 'before_tenancy_billing_day' : 'owner_billing_schedule_required'});
             continue;
           }
-          invoiceDueDate = dates.due.toISOString();
+          if (dates) {invoiceDueDate = dates.due.toISOString();}
         }
 
         const existing = await singleTransaction(

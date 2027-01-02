@@ -81,6 +81,15 @@ async function saveMoveEvidence(q,key,prev,state,body) {
   }
 }
 
+// Snapshot only confirmed move-in funds. A combined slip already includes the
+// contract rent. Neither the deposit nor the slip is an extra invoice credit.
+const openingFunds=(q,key,rent)=>one(q,`SELECT
+    COALESCE(SUM(CASE s.kind WHEN 'deposit' THEN s.amount WHEN 'combined' THEN s.amount-@rent ELSE 0 END),0) AS deposit,
+    COALESCE(SUM(CASE s.kind WHEN 'rent' THEN s.amount WHEN 'combined' THEN @rent ELSE 0 END),0) AS firstRent
+  FROM dbo.lk_home_handovers h JOIN dbo.lk_move_in_slips s ON s.agreement_id=h.agreement_id
+  WHERE h.tenant_id=@tenant AND h.property_id=@home AND h.agreement_id=@agreement
+    AND h.principal=@principal AND h.renter=@renter AND h.handed_at IS NOT NULL AND s.matched=1`,{...key,rent});
+
 const statement=(q,key)=>q(`SELECT i.billingperiod AS period,i.status,i.totalamount AS total,i.duedate AS due,
     ISNULL((SELECT SUM(p.amount) FROM dbo.payments p WHERE p.invoiceid=i.id AND p.tenant_id=i.tenant_id AND p.status='verified'),0) AS paid,
     (SELECT COUNT(*) FROM dbo.payment_receipts r WHERE r.invoice_id=i.id AND r.tenant_id=i.tenant_id) AS receipts
@@ -260,6 +269,9 @@ export async function ordinaryHandover(q,{e,row,f,role,who,body,checkWrite}) {
     state=next;
   }
   const view=handoverView(facts,state,role,now);
+  if (role==='owner'&&['offered','active'].includes(view.trial?.status)) {
+    view.opening=await openingFunds(q,key,facts.rent);
+  }
   if (view.trial?.status==='active') {
     view.statement=await statement(q,key);
     view.firstPeriod=new Date(lease.startdate).toISOString().slice(0,7);
@@ -283,7 +295,8 @@ export async function checkHomeTrial(q,tenant,agreement) {
         AND ev.agreement_id=a.id AND ev.event_type='tenancy_activated'
         AND TRY_CONVERT(uniqueidentifier,JSON_VALUE(ev.metadata,'$.homeHandover')) IS NOT NULL)
       AND NOT ${rehearsalExists('a')}`,{tenant,agreement});
-  if (!row||row.current_trial) {return;}
+  if (!row) {return false;}
+  if (row.current_trial) {return true;}
   throw Object.assign(new Error('Check the trial or management plan for this home. Saved records remain available.'),
     {code:'HOME_TRIAL_REQUIRED',status:409});
 }

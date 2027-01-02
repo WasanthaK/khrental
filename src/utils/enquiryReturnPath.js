@@ -1,4 +1,4 @@
-// Only the listing reference and market can survive the sign-in round trip.
+// Keep only the public listing, market and an optional Sinhala display preference at sign-in.
 // Never accept a URL, arbitrary path, private property id or tenant selection.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const ownerSetupPath=search=>{
@@ -19,7 +19,9 @@ export const enquiryIntentFromSearch = search => {
 };
 export const enquiryReturnPath = search => {
   const intent=enquiryIntentFromSearch(search);
-  return intent?'/enquire?listingId='+intent.listingId+'&country='+intent.country:null;
+  if (!intent) {return null;}
+  const sinhala=intent.country==='LK'&&new URLSearchParams(search).get('lang')==='si';
+  return '/enquire?listingId='+intent.listingId+'&country='+intent.country+(sinhala?'&lang=si':'');
 };
 export const enquiryLoginSearch = search => {
   const path=enquiryReturnPath(search);

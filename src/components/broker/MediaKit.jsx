@@ -15,7 +15,7 @@ function Share({kit,check}){
   const [index,pick]=useState(0),[busy,setBusy]=useState(false),[note,say]=useState('');
   const [fallback,show]=useState(''),[broken,setBroken]=useState(false);
   const {home,code}=kit;
-  const url=publicLink(code,window.location.origin),copy=caption(kit,lang,url);
+  const url=publicLink(code,window.location.origin,lang),copy=caption(kit,lang,url);
   const working=useRef(false);
   async function prepareItem(action){
     if(working.current){return;}
@@ -179,7 +179,7 @@ export default function MediaKit({call,owner=false,entry,storageKey}){
             'No public photo is showing. Ask the owner to check photo approval before sharing.|පොදු ඡායාරූපයක් නොපෙනේ. බෙදා ගැනීමට පෙර ඡායාරූප අනුමැතිය පරීක්ෂා කරන්නැයි හිමිකරුගෙන් ඉල්ලන්න.')}
         </p>}
         {k.status==='ready'&&!owner&&<Share key={k.home.version} kit={k} check={expected=>load(null,expected)}/>}
-        {k.status==='ready'&&owner&&<a className="ad-preview" href={publicLink(k.code,window.location.origin)} target="_blank" rel="noreferrer">{t('View advert|දැන්වීම බලන්න')} ↗</a>}
+        {k.status==='ready'&&owner&&<a className="ad-preview" href={publicLink(k.code,window.location.origin,si?'si':'en')} target="_blank" rel="noreferrer">{t('View advert|දැන්වීම බලන්න')} ↗</a>}
         {k.status==='invited'&&(owner?<p>{t('Waiting for the broker|තැරැව්කරුගේ වාරයයි')}</p>:
           <button type="button" disabled={busy} className="lk-primary" data-accept-media onClick={()=>load({action:'accept',code:k.code})}>{t('Accept and get sharing tools|පිළිගෙන දැන්වීම් මෙවලම් ලබාගන්න')}</button>)}
         {k.status==='scheduled'&&<p>{t('Sharing starts on the agreed date.|එකඟ වූ දිනයේ බෙදා ගැනීම ඇරඹේ.')}</p>}

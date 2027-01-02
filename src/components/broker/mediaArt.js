@@ -6,9 +6,10 @@ export const languages={
   ta:{label:'தமிழ்',rental:'வாடகைக்கு',month:'மாதத்திற்கு',ask:'வாடகையை விசாரிக்கவும்',by:'தரகர்',action:'படங்களைப் பார்த்து Quixo வழியாக விசாரிக்கவும்',scan:'விவரங்கள்'}
 };
 
-export const publicLink=(code,origin)=>{
+export const publicLink=(code,origin,lang='en')=>{
   if(!/^[a-f0-9]{24}$/.test(code)){throw new Error('Link unavailable');}
-  return new URL('/api/public-listings/ad/'+code,origin).href;
+  // Keep the production URL within the existing 78-byte QR code.
+  return new URL('/api/public-listings/ad/'+code+(lang==='si'?'?l=si':''),origin).href;
 };
 export const rentText=(home,lang)=>home.monthlyRent?
   'Rs. '+home.monthlyRent.toLocaleString('en-US')+' '+languages[lang].month:languages[lang].ask;

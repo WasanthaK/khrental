@@ -40,7 +40,7 @@ const PropertyEnquiry=()=>{
   const [loadedFor,setLoadedFor]=useState(null);
   const personalReady=state.ready && isAuthenticated && loadedFor===identity;
   const enabled=isPropertyEnquiriesEnabled();
-  const si=document.documentElement.lang.startsWith('si');
+  const si=params.get('lang')==='si'||document.documentElement.lang.startsWith('si');
   const checkBroker=enabled&&personalReady&&country==='LK'&&window._env_?.VITE_LK_BROKER_COORDINATION==='true'&&window._env_?.VITE_LK_BROKER_MEDIA==='true';
   const [assignment,setAssignment]=useState(null);
   const [attempt,recheck]=useState(0);
@@ -68,9 +68,11 @@ const PropertyEnquiry=()=>{
     fetch('/api/public-listings/'+listingId+'?country='+country,{cache:'no-store',credentials:'omit'})
       .then(async r=>{if(!r.ok){throw Object.assign(new Error('Public listing unavailable'),{unavailable:r.status===404});} return r.json();})
       .then(result=>{if(!result?.data||String(result.data.id).toLowerCase()!==listingId||result.data.country!==country){throw new Error('Invalid public listing');}if(active){setListing(result.data);}})
-      .catch(err=>{if(active){setListingError(err.unavailable?'This property is no longer publicly available.':'We couldn’t load this property. Please try again.');}});
+      .catch(err=>{if(active){setListingError(err.unavailable?
+        (si?'මෙම නිවස දැන් ප්‍රසිද්ධ දැන්වීම් අතර නැහැ.':'This property is no longer publicly available.'):
+        (si?'නිවසේ විස්තර ලබා ගැනීමට නොහැකි විය. නැවත උත්සාහ කරන්න.':'We couldn’t load this property. Please try again.'));}});
     return ()=>{active=false;};
-  },[route,listingId,country,enabled,listingAttempt]);
+  },[route,listingId,country,enabled,listingAttempt,si]);
   useEffect(()=>{
     let active=true;
     setItems([]);setHasMore(false);setLoadedFor(null);setState({ready:false,busy:false,error:'',notice:''});
@@ -114,7 +116,7 @@ const PropertyEnquiry=()=>{
   };
   if (!enabled) {return <main className="p-8"><h1>Property enquiries</h1><p>Property enquiries are not open yet.</p></main>;}
   return <SeekerLayout active="enquiries">
-    <div className="space-y-6">
+    <div className="space-y-6" lang={si?'si':undefined}>
       <div className={'seeker-page-heading'+(route?' enquiry-heading':'')}><div>
         {!route && <p className="seeker-kicker">Conversations & viewings</p>}
         {route && <a className="seeker-text-link enquiry-back" href={'https://quixo.homes/'+country.toLowerCase()+'/property/?id='+listingId}>← {si?'නිවසේ විස්තර වෙත ආපසු':'Back to property details'}</a>}
@@ -139,18 +141,18 @@ const PropertyEnquiry=()=>{
               <a className="seeker-text-link" href={'https://quixo.homes/'+country.toLowerCase()+'/property/?id='+listingId}>{si?'නිවසේ විස්තර බලන්න':'View property details'}</a>
             </div>
           </> : <div className="enquiry-property-copy">
-            {listingError ? <><h2>Property unavailable</h2><p role="alert">{listingError}</p>
-              <button type="button" className="seeker-text-link" onClick={()=>setListingAttempt(n=>n+1)}>Try loading again</button>
-              <a className="seeker-text-link enquiry-browse" href={'https://quixo.homes/'+country.toLowerCase()+'/search/'}>Browse other rentals</a></>
-              : <p role="status">Loading your selected property…</p>}
+            {listingError ? <><h2>{si?'නිවස ලබා ගත නොහැක':'Property unavailable'}</h2><p role="alert">{listingError}</p>
+              <button type="button" className="seeker-text-link" onClick={()=>setListingAttempt(n=>n+1)}>{si?'නැවත උත්සාහ කරන්න':'Try loading again'}</button>
+              <a className="seeker-text-link enquiry-browse" href={'https://quixo.homes/'+country.toLowerCase()+'/search/'}>{si?'වෙනත් නිවාස බලන්න':'Browse other rentals'}</a></>
+              : <p role="status">{si?'ඔබ තෝරාගත් නිවස පෙන්වමින්…':'Loading your selected property…'}</p>}
           </div>}
         </section>
         <div className="enquiry-contact">
-          {listing && (loading ? <p role="status">Checking your account…</p> : !isAuthenticated ?
-            <section className="enquiry-form"><h2>Contact the owner</h2><p>Sign in or create a free account to send your message. Your selected property will be kept.</p>
-              <Link className="seeker-button" to={'/login'+enquiryLoginSearch(location.search)}>Sign in to contact the owner</Link>
-              <Link className="seeker-text-link enquiry-browse" to={'/seeker-sign-up'+enquiryLoginSearch(location.search)}>create your free account</Link>
-            </section> : !personalReady&&!state.error ? <p role="status">Loading your enquiries…</p> : null)}
+          {listing && (loading ? <p role="status">{si?'ගිණුම පරීක්ෂා කරමින්…':'Checking your account…'}</p> : !isAuthenticated ?
+            <section className="enquiry-form"><h2>{si?'හිමිකරු අමතන්න':'Contact the owner'}</h2><p>{si?'පණිවිඩය යැවීමට පිවිසෙන්න හෝ නොමිලේ ගිණුමක් සාදන්න. ඔබ තෝරාගත් නිවස වෙනස් නොවේ.':'Sign in or create a free account to send your message. Your selected property will be kept.'}</p>
+              <Link className="seeker-button" to={'/login'+enquiryLoginSearch(location.search)}>{si?'හිමිකරු ඇමතීමට පිවිසෙන්න':'Sign in to contact the owner'}</Link>
+              <Link className="seeker-text-link enquiry-browse" to={'/seeker-sign-up'+enquiryLoginSearch(location.search)}>{si?'නොමිලේ ගිණුමක් සාදන්න':'create your free account'}</Link>
+            </section> : !personalReady&&!state.error ? <p role="status">{si?'ඔබේ විමසීම් ලබා ගනිමින්…':'Loading your enquiries…'}</p> : null)}
           {personalReady && listing && <form onSubmit={submit} className="enquiry-form" aria-labelledby="enquiry-message-title">
             <h2 id="enquiry-message-title">{si?'ඔබට දැනගන්න අවශ්‍ය කුමක්ද?':'What would you like to know?'}</h2>
             <p id="enquiry-message-help">{si?'නිවස තවම කුලියට ගත හැකිද, බැලීමට යා හැක්කේ කවදාද කියා විමසන්න.':'Ask about availability, viewing times or any details you’d like the owner to clarify.'}</p>

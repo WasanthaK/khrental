@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {publicAdvert,publicHome,mediaKitsEnabled,mediaDesk,syncMedia} from '../src/api/enquiries/brokerMedia.js';
 import {advertPage} from '../src/api/publicListings/brokerAdvert.js';
 import {caption,publicLink} from '../src/components/broker/mediaArt.js';
+import {enquiryLoginSearch,enquiryReturnPath} from '../src/utils/enquiryReturnPath.js';
 import {linkMatrix} from '../src/components/broker/qr.js';
 
 const flags={LK_BROKER_COORDINATION_ENABLED:'true',LK_BROKER_SCHEMA_READY:'true',
@@ -66,4 +67,21 @@ test('Public broker page escapes listing text and routes into the normal Quixo e
   assert.doesNotMatch(page,/<script>|<img onerror|private|bank|<form/i);
   assert.ok(page.includes('/enquire?listingId='+id.toLowerCase()+'&amp;country=LK'));
   assert.ok(page.includes('&lt;script&gt;'));
+});
+
+test('Sinhala advert, QR and sign-in keep the same public home and only the supported language',()=>{
+  const origin='https://app.quixo.homes';
+  const link=publicLink(code,origin,'si');
+  assert.equal(link,publicLink(code,origin)+'?l=si');
+  assert.equal(linkMatrix(link).length,33);
+  const page=advertPage({home:publicHome(row,enabled),broker:'Sample Broker'},'si');
+  assert.match(page,/<html lang="si">/);
+  assert.match(page,/Quixo හරහා විමසන්න/);
+  const href=page.match(/href="(\/enquire[^"]+)"/)[1].replaceAll('&amp;','&');
+  assert.equal(href,'/enquire?listingId='+id.toLowerCase()+'&country=LK&lang=si');
+  const search=new URL(href,origin).search;
+  assert.equal(enquiryReturnPath(enquiryLoginSearch(search+'&tenantId=private&returnTo=https://example.invalid')),href);
+  assert.equal(enquiryReturnPath(search.replace('lang=si','lang=other')),href.split('&lang')[0]);
+  assert.equal(enquiryReturnPath(search.replace('country=LK','country=BN')),href.split('&lang')[0].replace('country=LK','country=BN'));
+  assert.doesNotMatch(advertPage(null,'si'),/listingId=|Sample Broker|Quiet home/);
 });

@@ -382,7 +382,12 @@ export async function verifyLeaseApp({app,pool,q,one,a,b,free,origin,onboardingA
   assert.equal((await raw('renter','copy')).status,401);
   assert.equal((await raw('renter','notices')).status,401);
   await privateChecks({origin,users,person,q,one,screens});
-  const trialCases=await ordinaryChecks({app,origin,users,q,one,screens});
+  // Start with separate, verified personal sessions. No profile, placement or lead is preloaded.
+  const ordinary={...users,broker:await person('Harbour Rentals'),visitor:await person('New applicant')};
+  for(const side of ['broker','visitor']){
+    ordinary[side].identity=await one('SELECT auth_id AS id,email FROM dbo.app_users WHERE id=@id',{id:ordinary[side].id});
+  }
+  const trialCases=await ordinaryChecks({app,origin,users:ordinary,q,one,screens:phase=>screens(phase,ordinary)});
   console.log('LEASE_APP_HANDOVER_SQL=PASS attestation freeze filing_return race retained_copies session_revoked no_real_activation');
   return trialCases;
 }
@@ -415,8 +420,8 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     const principal=location.search==='?principal';
     const visitor=location.search==='?visitor'||location.search==='?visitorSi';
     const native=visitor||['?saman','?maya','?ravi'].includes(location.search) || principal || location.search==='?publisher' || location.search==='?applicant' || location.search==='?staff' || location.search==='?broker';
-    if (window.renterSi||location.search==='?broker'||location.search==='?visitorSi') {document.documentElement.lang='si';}
-    const actualPage=h(MemoryRouter,{initialEntries:[visitor?'/enquire?listingId='+window.testListing+'&country=LK':principal?'/dashboard/enquiries':'/rental-journey']},
+    if (window.renterSi||location.search==='?broker') {document.documentElement.lang='si';}
+    const actualPage=h(MemoryRouter,{initialEntries:[visitor?window.testEnquiryPath:principal?'/dashboard/enquiries':'/rental-journey']},
       h(AuthProvider,null,h(visitor?PropertyEnquiry:principal?OwnerEnquiries:RentalJourney)));
     createRoot(document.querySelector('main')).render(native?actualPage:location.search==='?owner'?form:offer);
   `;
@@ -425,13 +430,13 @@ async function prepareLeaseScreens({app,origin,users,tenantId,id,agreementId}) {
     build:{write:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true,format:'iife'}}}});
   app.get('/lease-app-test',(_req,res)=>res.send('<!doctype html><meta charset="utf-8"><main></main>'));
   app.get('/favicon.ico',(_req,res)=>res.sendStatus(204));
-  return phase=>checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId});
+  return (phase,actors=users)=>checkLeaseScreens({phase,puppeteer,bundle,origin,users:actors,tenantId});
 }
 
 async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId}) {
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   const errors=[];
-  const open=async(who,width,listing)=>{
+  const open=async(who,width,listing,language)=>{
     const identity=({inbox:'owner',principal:['ordinaryKeys','homePlacement'].includes(phase)?'free':'owner',applicant:phase==='ordinaryKeys'?'visitor':'renter',publisher:'broker'})[who]||who;
     const context=await browser.createBrowserContext();
     const page=await context.newPage();
@@ -447,12 +452,12 @@ async function checkLeaseScreens({phase,puppeteer,bundle,origin,users,tenantId})
     await page.setViewport({width,height:900});
     await page.goto(origin+'/lease-app-test?'+who);
     await page.evaluate(({token,tenant,user,brokerFlags,listing})=>{
-      if(listing){window.testListing=listing;}
+      if(listing){window.testEnquiryPath=listing;}
       window._env_={...brokerFlags,...(listing?{VITE_PROPERTY_ENQUIRIES_UI_ENABLED:'true'}:{}),VITE_API_ENDPOINT:window.location.origin,VITE_USE_MSSQL_API:'true'};
       localStorage.setItem('khrental.local.session',JSON.stringify({access_token:token,user}));
       if(tenant){localStorage.setItem('khrental.activeTenantId',tenant);}
     },{listing,brokerFlags:brokerBrowserFlags(process.env),token:users[identity].token,user:users[identity].identity,tenant:identity==='owner'?tenantId:identity==='free'?users.free.tenantId:null});
-    if(phase==='ordinaryKeys'&&who==='applicant'){await page.evaluate(()=>{window.renterSi=true;});}
+    if(language==='si'||(phase==='ordinaryKeys'&&who==='applicant')){await page.evaluate(()=>{window.renterSi=true;});}
     for(const file of bundle.output){
       if(file.fileName.endsWith('.css')){await page.addStyleTag({content:file.source});}
     }

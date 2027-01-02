@@ -33,8 +33,17 @@ function KeySteps({v,send}) {
       <h3>{t(mine||v.handed?labels[v.step]:waiting)}</h3>
     </div>
     {v.handed&&<p>{date(v.handed)}</p>}
-    <dl><dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.deposit)}</dd>
-      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.step==='blocked'?'Check payment details|ගෙවීම් විස්තර බලන්න':v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>
+    {owner&&v.opening?<section data-opening-statement>
+      <h3>{t('Received by key handover|යතුරු භාර දෙන විට ලැබුණු මුදල්')}</h3>
+      <dl>
+        <dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.opening.deposit)}</dd>
+        <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.opening.firstRent)}</dd>
+      </dl>
+      <p>{t(v.opening.firstRent>0?
+        'First rent received. Do not collect it again.|පළමු කුලිය ලැබුණා. එය නැවත අය කරන්න එපා.':
+        'The renter pays the first rent on the agreed date.|කුලී නිවැසියා එකඟ වූ දිනයේ පළමු කුලිය ගෙවයි.')}</p>
+    </section>:<dl><dt>{t('Deposit|තැන්පතුව')}</dt><dd>{rupees(v.deposit)}</dd>
+      <dt>{t('First rent|පළමු කුලිය')}</dt><dd>{rupees(v.rent)} · {t(v.step==='blocked'?'Check payment details|ගෙවීම් විස්තර බලන්න':v.firstRentBeforeKeys?'Confirmed|තහවුරු කළා':'Pay on the agreed date|එකඟ වූ දින ගෙවන්න')}</dd></dl>}
     {v.actions.includes('sendCopy')&&<form className="lk-form" key="copy" onSubmit={e=>{
       e.preventDefault();send('sendCopy',{complete:true,pages:Number(new FormData(e.currentTarget).get('pages'))});
     }}>
@@ -96,10 +105,12 @@ function Trial({v,send,refresh}) {
       <p>{t('Sri Lanka time. No automatic charge.|ශ්‍රී ලංකා වේලාව. ඉබේ අය කිරීමක් නැහැ.')}</p>
       <h3>{t('Rent for this home|මෙම නිවසේ කුලිය')}</h3>
       {!statement.length&&<p>{t('No invoices yet. Start with a draft. Nothing is sent.|තවම ඉන්වොයිසි නැහැ. කෙටුම්පතක් සකසන්න. කිසිවක් යවන්නේ නැහැ.')}</p>}
-      {statement.map(row=><div className="my-3 border-b pb-3" key={row.period}>
+      {statement.some(row=>row.status==='draft')&&<p>{t('Owner, check the draft in Invoices before sending it.|හිමිකරු, යැවීමට පෙර ඉන්වොයිසි යටතේ කෙටුම්පත බලන්න.')}</p>}
+      {statement.map(row=><div className="my-3 border-b pb-3" data-rent-period={row.period} key={row.period}>
         <strong>{row.period} · {row.status==='draft'?t('Draft|කෙටුම්පත'):t('Invoice|ඉන්වොයිසිය')}</strong>
         <p>{t('Total|මුළු මුදල')} {rupees(row.total)} · {t('Paid|ගෙවූ මුදල')} {rupees(row.paid)}</p>
         <p>{t('Balance|ශේෂය')} {rupees(Math.round((row.total-row.paid)*100)/100)} · {t('Receipts|රිසිට්පත්')} {row.receipts}</p>
+        {row.due&&row.total>row.paid&&<p>{t(row.status==='draft'?'Draft due date|කෙටුම්පතේ ගෙවිය යුතු දිනය':'Due date|ගෙවිය යුතු දිනය')} · <time dateTime={row.due.slice(0,10)}>{row.due.slice(0,10)}</time></p>}
       </div>)}
       <form className="lk-form" onSubmit={draft}>
         <label>{t('Billing month|බිල් මාසය')}<input type="month" required name="period" defaultValue={v.firstPeriod} min={v.firstPeriod}/></label>
