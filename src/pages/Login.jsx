@@ -1,3 +1,4 @@
+import {brokerEntry,brokerDestination} from '../utils/brokerEntry.js';
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -23,6 +24,9 @@ const Login = () => {
   const { login, setDevBypass } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const broker=brokerEntry(location.search);
+  const params=new URLSearchParams(location.search);
+  const savedMarket=params.get('ownerCountry')==='BN'||params.get('country')==='BN';
   
   // Check if dev bypass is active
   useEffect(() => {
@@ -63,6 +67,8 @@ const Login = () => {
       // This server proof alone can route a new, tenantless seeker.
       // Never honor a stale landlord/renter deep link for that identity.
       const subject={user:result.profile||result?.data?.user,membership:result.profile?.membership};
+      const brokerPath=brokerDestination(location.search,subject);
+      if(brokerPath){navigate(brokerPath,{replace:true});return;}
       const existingProperties=getExistingPropertyWorkspacePath(subject);
       const continuation=getOwnerContinuationPath(subject);
       if(!enquiryReturnPath(location.search)&&!ownerSetupPath(location.search)&&continuation){navigate(continuation,{replace:true});return;}
@@ -127,17 +133,20 @@ const Login = () => {
   };
 
   return (
-    <div className="auth-shell flex items-center justify-center">
+    <div lang={broker?.si?'si':undefined} className="auth-shell flex items-center justify-center">
       <div className="auth-card space-y-8">
         <div>
           <p className="page-kicker text-center">Quixo.Homes</p>
-          <h1 className="auth-title mt-3">
-            Welcome back
+          <h1 lang={broker?.si?"si":"en"} className="auth-title mt-3">
+            {broker?.title||"Welcome back"}
           </h1>
-          <p className="auth-subtitle">
-            {ownerSetupPath(location.search)?'Sign in to continue managing your property. Your existing workspace and setup progress will be restored.':'Sign in to continue where you left off.'}
+          <p lang={broker?.si?"si":"en"} className="auth-subtitle">
+            {broker?broker.explain:ownerSetupPath(location.search)?'Sign in to continue managing your property. Your existing workspace and setup progress will be restored.':'Sign in to continue where you left off.'}
           </p>
           
+          {broker&&isPublicSignupUiEnabled()&&<Link to={broker.signup} className="mt-4 block rounded-lg border border-blue-700 p-3 text-center font-medium text-blue-700">
+            {broker.find?(broker.si?'හිමිකරු ගිණුමක් සාදන්න':'Create an owner account'):(broker.si?'ගිණුමක් සාදන්න':'Create an account to join')}
+          </Link>}
           {devBypassActive && (
             <div className="mt-4 flex items-center justify-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
               <span className="font-medium">Development bypass is active</span>
@@ -162,7 +171,7 @@ const Login = () => {
           <div className="space-y-4">
             <FormInput
               id="email-address"
-              label="Email address"
+              label={broker?.si?'ඊමේල් ලිපිනය':'Email address'}
               type="email"
               autoComplete="email"
               required
@@ -173,11 +182,11 @@ const Login = () => {
             
             <FormInput
               id="password"
-              label="Password"
+              label={broker?.si?'මුරපදය':'Password'}
               type="password"
               autoComplete="current-password"
               required
-              placeholder="Enter your password"
+              placeholder={broker?.si?'මුරපදය ඇතුළත් කරන්න':'Enter your password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -185,14 +194,14 @@ const Login = () => {
 
           <div className="flex items-center justify-between">
             <div className="text-sm">
-              {isPublicSignupUiEnabled() && (ownerSetupPath(location.search)
+              {isPublicSignupUiEnabled() && !broker && !savedMarket && (ownerSetupPath(location.search)
                 ? <Link to={'/owner-sign-up?country='+new URLSearchParams(location.search).get('ownerCountry')} className="font-medium text-blue-600 hover:text-blue-500">New owner? Create an account</Link>
                 : <Link to={'/seeker-sign-up'+enquiryLoginSearch(location.search)} className="font-medium text-blue-600 hover:text-blue-500">New here? Create an account to find a rental</Link>
               )}
             </div>
             <div className="text-sm">
               <Link to="/reset-password" className="font-medium text-blue-600 hover:text-blue-500">
-                Forgot your password?
+                {broker?.si?'මුරපදය අමතකද?':'Forgot your password?'}
               </Link>
             </div>
           </div>
@@ -203,7 +212,7 @@ const Login = () => {
               disabled={loading}
               className="w-full"
             >
-              {loading ? 'Signing in...' : 'Sign in'}
+              {broker?.si?(loading?'පිවිසෙමින්…':'පිවිසෙන්න'):loading ? 'Signing in...' : 'Sign in'}
             </Button>
           </div>
         </form>

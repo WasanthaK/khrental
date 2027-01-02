@@ -1,5 +1,6 @@
+import {brokerEntry} from '../utils/brokerEntry.js';
 import {useState,useRef,useEffect} from 'react';
-import {Link,useLocation} from 'react-router-dom';
+import {Link,useLocation,Navigate} from 'react-router-dom';
 import {useAuth} from '../hooks/useAuth';
 import {getPlatformClient} from '../services/platformClient';
 import {getExistingPropertyWorkspacePath,getOwnerContinuationPath} from '../utils/authRedirect.js';
@@ -14,8 +15,11 @@ export default function OwnerSetup(){
   const saveQueue=useRef(Promise.resolve());
   const currentIdentity=useRef(identity);currentIdentity.current=identity;
   const selected=new URLSearchParams(useLocation().search);
+  const entry=brokerEntry(selected);
+  const find=entry?.find;
+  const si=find&&entry.si;
   const createAnotherWorkspace=selected.get('newWorkspace')==='1';
-  const selectedCountry=selected.get('country')==='BN'?'BN':'LK';
+  const selectedCountry=(existingProperties||user?.ownerOnboarding?.country==='BN')&&selected.get('country')==='BN'?'BN':'LK';
   const hydratedDraftKey=useRef(null);
   const [country,setCountry]=useState(selectedCountry);
   const [name,setName]=useState('');
@@ -36,7 +40,7 @@ export default function OwnerSetup(){
     hydratedDraftKey.current=draftKey;
     let draft=!createAnotherWorkspace?user?.ownerOnboarding:null;
     try{if(!draft){draft=identity?JSON.parse(sessionStorage.getItem(draftKey)):null;}}catch{/* Draft storage is optional. */}
-    const valid=draft&&typeof draft.name==='string'&&draft.name.length<=200&&['LK','BN'].includes(draft.country)&&
+    const valid=draft&&(draft.country==='LK'||existingProperties||user?.ownerOnboarding?.country==='BN')&&typeof draft.name==='string'&&draft.name.length<=200&&['LK','BN'].includes(draft.country)&&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft.requestId||'');
     setName(valid?draft.name:'');setCountry(valid?draft.country:selectedCountry);
     setError('');setBusy(false);setNeedsVerification(false);setVerificationMessage('');setSaveMessage('');
@@ -109,14 +113,19 @@ export default function OwnerSetup(){
       const result=await client.auth.setActiveTenant(body.data.id);
       if(result.error){throw new Error('Your workspace is ready. Please sign in again to continue.');}
       try{sessionStorage.removeItem(draftKey);}catch{/* No draft cleanup is needed when storage is unavailable. */}
-      window.location.assign('/dashboard/properties/new?country='+country);
+      window.location.assign(find&&country==='LK'?entry.destination:'/dashboard/properties/new?country='+country);
     }catch(err){if(currentIdentity.current===actorAtStart){setError(err.message);}}finally{if(currentIdentity.current===actorAtStart){setBusy(false);}}
   };
-  return <main className="auth-shell flex items-center justify-center"><section className="auth-card space-y-6">
+  if(!loading&&!isAuthenticated&&selected.get('country')?.toUpperCase()==='BN'){
+    return <Navigate to="/owner-sign-up?country=BN" replace/>;
+  }
+  if(find&&!loading&&isAuthenticated&&existingProperties&&String(existingMembership.role).toLowerCase()==='admin'){
+    return <Navigate to={entry.destination} replace/>;
+  }
+  return <main lang={si?'si':undefined} className="auth-shell flex items-center justify-center"><section className="auth-card space-y-6">
     <a className="font-semibold text-blue-700" href="https://quixo.homes/">Quixo.Homes</a>
-    <h1 className="auth-title">{contextUnavailable?'Your property account':isAuthenticated&&!existingProperties?'Continue setting up your property':'Have a property to rent?'}</h1>
-    <p className="auth-subtitle">Add your property, reach renters and manage the rental from one place. Your standard listing is included unless you choose to keep it private.</p>
-    <p className="text-sm text-slate-600">You can set up your property during testing. Owner management subscription charges are on hold. Quixo.Homes does not collect rent online during testing.</p>
+    <h1 className="auth-title">{find?entry.title:contextUnavailable?'Your property account':isAuthenticated&&!existingProperties?'Continue setting up your property':'Have a property to rent?'}</h1>
+    <p className="auth-subtitle">{si?'අනුමත තැරැව්කරුවන් බැලීමට ඔබේ දේපළ කළමනාකරණ ගිණුම සකසන්න. සෙවීමේදී දැන්වීමක් පළ වෙන්නේ නැහැ.':find?'Set up your owner workspace to see approved brokers. Nothing is published when you search.':'Add your property, reach renters and manage the rental from one place.'}</p>
     {loading?<p role="status">Checking your account…</p>:contextUnavailable?<section aria-label="Workspace lookup unavailable" className="space-y-4">
       <p role="alert">We couldn’t load your workspace. Try again to continue with your existing account.</p>
       <button type="button" disabled={busy} className="rounded-lg bg-blue-700 p-3 text-white" onClick={async()=>{
@@ -124,26 +133,26 @@ export default function OwnerSetup(){
       }}>{busy?'Checking your account…':'Try again'}</button>
     </section>:!isAuthenticated?<div className="space-y-4">
       {selected.get('verification')==='pending'&&<p role="status">Check your email to verify your account. Your next step is adding your first property.</p>}
-      <label className="block" htmlFor="owner-country">Property country</label>
-      <select id="owner-country" disabled={busy} className="w-full rounded-lg border p-3" value={country} onChange={e=>setCountry(e.target.value)}><option value="LK">Sri Lanka</option><option value="BN">Brunei Darussalam</option></select>
-      <a className="block rounded-lg bg-blue-700 p-3 text-center text-white" href={'/owner-sign-up?country='+country}>Create owner account</a>
-      <Link className="block underline" to={'/login?ownerCountry='+country}>Already have an account? Sign in</Link>
+      <p>Property country · Sri Lanka</p>
+      <a className="block rounded-lg bg-blue-700 p-3 text-center text-white" href={find?entry.signup:'/owner-sign-up?country=LK'}>Create owner account</a>
+      <Link className="block underline" to={find?'/login'+entry.query:'/login?ownerCountry=LK'}>Already have an account? Sign in</Link>
     </div>:existingProperties&&!createAnotherWorkspace?<section className="space-y-4" aria-label="Your existing workspace">
+      {find&&<p role="status">Select a workspace where you are the owner or an administrator to invite a broker.</p>}
       <h2 className="text-xl font-semibold">Continue in {workspaceName}</h2>
-      <p>A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.</p>
+      <p>{si?'මේ ගිණුමෙන් ඔබේ සියලු දේපළ, ගිවිසුම් සහ බිල්පත් එක තැනක තබාගත හැකියි.':'A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.'}</p>
       <Link className="block rounded-lg bg-blue-700 p-3 text-center text-white" to={getOwnerContinuationPath({user,membership:existingMembership})||existingProperties}>{user?.ownerOnboarding?.step==='property'?'Continue to first property':'Open my properties'}</Link>
       {String(existingMembership?.role).toLowerCase()==='admin'&&<Link className="block underline" to={'/dashboard/properties/new?country='+country}>Add a property</Link>}
       <p className="text-sm text-slate-600">For a separately managed business, <Link className="underline" to={'/owner-start?country='+country+'&newWorkspace=1'}>set up another workspace</Link>.</p>
     </section>:<form onSubmit={submit} className="space-y-4">
-      <p className="text-sm font-medium text-blue-700">Account ✓ → Email verification → Workspace → First property</p>
-      <h2 className="text-xl font-semibold">Step 3 of 4 · Set up your workspace</h2>
-      <p className="text-sm text-slate-600">A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.</p>
-      <p className="text-sm text-slate-600">Use your name or business name. Next: add your first property and photos (step 4 of 4).</p>
+      <p className="text-sm font-medium text-blue-700">{si?'ගිණුම ✓ → ඊමේල් තහවුරු කිරීම → දේපළ විස්තර → තැරැව්කරුවෙකු සොයන්න':<>Account ✓ → Email verification → Workspace → {find?'Find a Broker':'First property'}</>}</p>
+      <h2 className="text-xl font-semibold">{si?'පියවර 3/4 · ඔබේ දේපළ කළමනාකරණ ගිණුම සකසන්න':'Step 3 of 4 · Set up your workspace'}</h2>
+      <p className="text-sm text-slate-600">{si?'මේ ගිණුමෙන් ඔබේ සියලු දේපළ, ගිවිසුම් සහ බිල්පත් එක තැනක තබාගත හැකියි.':'A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.'}</p>
+      <p className="text-sm text-slate-600">{si?'ඔබේ නම හෝ ව්‍යාපාරයේ නම ඇතුළත් කරන්න. ඊළඟට නම හෝ දිස්ත්‍රික්කය අනුව තැරැව්කරුවෙකු සොයන්න.':<>Use your name or business name. {find?'Next, search for a broker by name or district.':'Next, add your first property and photos (step 4 of 4).'}</>}</p>
       {existingProperties&&<Link className="block underline" to={'/owner-start?country='+country}>Back to my current workspace</Link>}
-      <label className="block" htmlFor="owner-workspace">Workspace name</label>
-      <input id="owner-workspace" className="w-full rounded-lg border p-3" required disabled={busy} maxLength={200} value={name} onChange={e=>setName(e.target.value)} placeholder="Your name or property business"/>
-      <label className="block" htmlFor="owner-country">Property country</label>
-      <select id="owner-country" disabled={busy} className="w-full rounded-lg border p-3" value={country} onChange={e=>setCountry(e.target.value)}><option value="LK">Sri Lanka</option><option value="BN">Brunei Darussalam</option></select>
+      <label className="block" htmlFor="owner-workspace">{si?'ඔබේ නම හෝ ව්‍යාපාරයේ නම':'Workspace name'}</label>
+      <input id="owner-workspace" className="w-full rounded-lg border p-3" required disabled={busy} maxLength={200} value={name} onChange={e=>setName(e.target.value)} placeholder={si?'නම ඇතුළත් කරන්න':'Your name or property business'}/>
+      <label className="block" htmlFor="owner-country">{si?'දේපළ පිහිටි රට':'Property country'}</label>
+      <select id="owner-country" disabled={busy||country!=='BN'} className="w-full rounded-lg border p-3" value={country} onChange={e=>setCountry(e.target.value)}><option value="LK">{si?'ශ්‍රී ලංකාව':'Sri Lanka'}</option>{country==='BN'&&<option value="BN">Brunei Darussalam</option>}</select>
       {saveMessage&&<p role="status" className="text-sm text-slate-600">{saveMessage}</p>}
       {error&&<p role="alert" className="text-rose-700">{error}</p>}
       {needsVerification&&<section aria-label="Verify your existing account" className="rounded-lg border border-blue-200 bg-blue-50 p-4 space-y-3">
@@ -151,10 +160,10 @@ export default function OwnerSetup(){
         <button type="button" disabled={busy} onClick={requestVerification} className="rounded-lg border border-blue-700 p-3 text-blue-800">
           {busy?'Please wait…':verificationMessage?'Resend verification email':'Send verification email'}
         </button>
-        {verificationMessage&&<p role="status">{verificationMessage} After verifying, select Continue to first property.</p>}
+        {verificationMessage&&<p role="status">{verificationMessage} {find?(si?'තහවුරු කළ පසු තැරැව්කරුවෙකු සොයන්න.':'After verifying, select Continue to Find a Broker.'):'After verifying, select Continue to first property.'}</p>}
       </section>}
-      <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-700 p-3 text-white">{busy?'Setting up…':'Continue to first property'}</button>
+      <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-700 p-3 text-white">{si&&country==='LK'?(busy?'සකසමින්…':'තැරැව්කරුවෙකු සොයන්න'):busy?'Setting up…':find&&country==='LK'?'Continue to Find a Broker':'Continue to first property'}</button>
     </form>}
-    <a className="block underline" href="https://quixo.homes/">Browse rentals</a>
+    <a className="block underline" href="https://quixo.homes/">{si?'කුලියට දෙන දේපළ බලන්න':'Browse rentals'}</a>
   </section></main>;
 }

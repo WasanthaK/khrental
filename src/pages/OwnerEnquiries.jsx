@@ -1,11 +1,12 @@
-import MediaKit from '../components/broker/MediaKit.jsx';
+import {brokerEntry} from '../utils/brokerEntry.js';
+import MediaKit,{kitsEnabled} from '../components/broker/MediaKit.jsx';
 import {Coordination} from '../components/broker/Coordination.jsx';
 import BrokerPractice from '../components/broker/BrokerPractice.jsx';
 import PropertyOffer from '../components/properties/PropertyOffer';
 import PropertyApplication from '../components/properties/PropertyApplication';
 import PropertyViewing from '../components/properties/PropertyViewing';
 import {useEffect,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useLocation} from 'react-router-dom';
 import {useAuth} from '../hooks/useAuth';
 import {requestMssqlApi} from '../services/mssqlApiClient';
 
@@ -16,20 +17,23 @@ const viewingCall=async({path,method='GET',body})=>{
 };
 const OwnerEnquiries=()=>{
   const {activeTenantId,user}=useAuth();
-  const target=new URLSearchParams(window.location.search).get('handover');
+  const search=useLocation().search;
+  const entry=brokerEntry(search);
+  const find=entry?.find;
+  const target=new URLSearchParams(search).get('handover');
   const focused=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(target||'');
   const [snapshot,setSnapshot]=useState(null),[error,setError]=useState('');
   const [drafts,setDrafts]=useState({}),[busy,setBusy]=useState(false),[offset,setOffset]=useState(0);
   const [notice,setNotice]=useState('');
   useEffect(()=>{setOffset(0);setDrafts({});setNotice('');},[activeTenantId]);
   useEffect(()=>{
-    if (focused) {return undefined;}
+    if (focused||find) {return undefined;}
     let active=true;setSnapshot(null);setError('');setDrafts({});
     requestMssqlApi('/api/owner-enquiries?offset='+offset)
       .then(data=>{if(active){setSnapshot({tenantId:activeTenantId,...data});}})
       .catch(err=>{if(active){setError(err.message||'Unable to load enquiries.');}});
     return ()=>{active=false;};
-  },[activeTenantId,offset,focused]);
+  },[activeTenantId,offset,focused,find]);
   const save=async(item,status)=>{
     const tenantAtStart=activeTenantId;
     setBusy(true);setError('');setNotice('');
@@ -52,11 +56,18 @@ const OwnerEnquiries=()=>{
       <a className="underline" href="/dashboard/enquiries">{si?'සියලු විමසීම්':'All enquiries'}</a>
     </section>;
   }
+  if(find){return <section lang={entry.si?'si':'en'} className="max-w-3xl mx-auto p-4 space-y-4">
+    <h1 className="text-2xl font-semibold">{entry.title}</h1>
+    {user?.id&&activeTenantId?<MediaKit owner entry={entry} key={user.id+':'+activeTenantId} call={viewingCall}/>:
+      <p role="status">{entry.si?'හිමිකරු ලෙස පිවිසෙන්න.':'Select your owner workspace to continue.'}</p>}
+    <Link className="underline" to="/dashboard/enquiries">{entry.si?'සියලු විමසීම්':'All property enquiries'}</Link>
+  </section>;}
   const current=snapshot?.tenantId===activeTenantId?snapshot:null;
   return <section className="max-w-4xl mx-auto p-4 space-y-5">
     {current&&user?.id&&<BrokerPractice key={activeTenantId+':'+user.id} call={viewingCall} owner/>}
     <h1 className="text-3xl font-semibold">{si?'නිවාස පිළිබඳ විමසීම්':'Property enquiries'}</h1>
     <p>{si?'මෙහි එක් එක් විමසීම බලා මීළඟට කටයුතු කළ යුත්තේ කවුදැයි දැනගන්න.':'Follow each enquiry here and see who acts next.'}</p>
+    {kitsEnabled&&current&&user?.id&&<Link className="inline-block py-2 text-blue-700 underline" to={si?'/dashboard/enquiries?broker=find-si':'/dashboard/enquiries?broker=find'}>{si?'තැරැව්කරුවෙකු සොයන්න':'Find a Broker'}</Link>}
     {current&&user?.id&&<MediaKit key={'media:'+user.id+':'+activeTenantId} call={viewingCall} owner/>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {notice && <p role="status">{notice}</p>}

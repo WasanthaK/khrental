@@ -32,7 +32,7 @@ export default function OwnerEnrollment({enrollment,dwellings,busy,onSave,annual
       {editing?<form className="space-y-4" onSubmit={submit}>
         <label className="block text-sm font-semibold">Billing country
           <select required value={market} disabled={busy} onChange={e=>setMarket(e.target.value)} className="mt-1 block min-h-11 w-full max-w-sm rounded-lg border border-slate-400 bg-white px-3">
-            <option value="">Choose a country</option>{Object.entries(markets).map(([code,name])=><option key={code} value={code}>{name}</option>)}
+            <option value="">Choose a country</option>{Object.entries(markets).filter(([code])=>code==='LK'||code===saved?.market||code===suggestedMarket).map(([code,name])=><option key={code} value={code}>{name}</option>)}
           </select>
         </label>
         <fieldset disabled={busy} className="space-y-2"><legend className="mb-2 font-semibold">Payment preference</legend>

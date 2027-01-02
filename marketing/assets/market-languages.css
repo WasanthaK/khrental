@@ -2,14 +2,10 @@
 @font-face { font-family:"Quixo Sinhala"; src:url("/assets/fonts/NotoSansSinhala-Bold.woff") format("woff"); font-weight:700; font-display:swap; unicode-range:U+0D80-0DFF,U+200C-200D; }
 @font-face { font-family:"Quixo Tamil"; src:url("/assets/fonts/NotoSansTamil-Regular.woff") format("woff"); font-weight:400; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D; }
 @font-face { font-family:"Quixo Tamil"; src:url("/assets/fonts/NotoSansTamil-Bold.woff") format("woff"); font-weight:700; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D; }
-.language-gateway { padding-block: clamp(18px, 3vw, 34px); }
-.language-gateway h1 { margin: 0 0 14px; font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.15; }
-.language-countries { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
-.language-countries > section { border: 1px solid #cbdce3; border-radius: 10px; padding: 14px 18px; background: #f1f6f8; }
-.language-countries > section + section { background: #f0f6f2; border-color: #d0e1d7; }
-.language-countries h2 { display: inline; margin: 0; font-size: 1.2rem; }
-.language-countries p { display: inline; margin: 0 0 0 .6em; color: #435765; font-size: .95rem; }
-.language-options { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.entry-tools { display:flex; align-items:center; flex-wrap:wrap; gap:10px 20px; justify-content:space-between; padding-block:12px; }
+.entry-tools #markets { padding-block:0; }
+.entry-tools .broker-entry { padding-block:0; }
+.language-options { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .language-options a, .market-languages a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: .22em; }
 .language-options a { background: white; border: 1px solid #a4bac8; border-radius: 7px; padding: 4px 14px; font-weight: 650; }
 .market-languages { background: #eef4f4; }
@@ -39,10 +35,29 @@
 :lang(si) { font-family:"Quixo Sinhala","Noto Sans Sinhala","Nirmala UI","Iskoola Pota",sans-serif; }
 :lang(ta) { font-family:"Quixo Tamil","Noto Sans Tamil","Nirmala UI","Tamil Sangam MN","Latha",sans-serif; }
 @media (max-width:650px) {
-  .language-countries { grid-template-columns:1fr; gap:8px; }
-  .language-countries > section { padding:10px 12px; }
-  .language-gateway h1 { margin-bottom:10px; }
-  .language-options { margin-top:6px; }
   .locale-filters label { width:100%; }
   .localized-market .category-grid { grid-template-columns:1fr; }
+}
+
+.broker-entry { display:flex; align-items:stretch; justify-content:center; gap:10px; padding-block:12px; }
+.broker-entry a {
+  display:flex; align-items:center; justify-content:center; min-height:46px;
+  padding:9px 22px; border-radius:9px; border:1px solid #17634c;
+  background:#17634c; color:white; font-size:1rem; font-weight:700;
+  line-height:1.4; text-decoration:none; text-align:center; overflow-wrap:anywhere;
+}
+.broker-entry a + a { background:white; border-color:#663c97; color:#593282; }
+.broker-entry a:hover { background:#103f32; color:white; }
+.broker-entry a:focus-visible { outline:3px solid #0b5394; outline-offset:3px; }
+.broker-entry a + a:hover { background:#593282; color:white; }
+.journey-card > header { flex-wrap:wrap; }
+.journey-pager [data-rotation] { white-space:nowrap; }
+@media (max-width:760px) {
+  .entry-tools { justify-content:center; }
+  .entry-tools .broker-entry { width:100%; }
+}
+@media (max-width:540px) {
+  .broker-entry { gap:8px; }
+  .broker-entry a { flex:1; min-width:0; padding:10px 5px; font-size:.94rem; }
+  .broker-entry:lang(si), .broker-entry:lang(ta) { flex-direction:column; }
 }

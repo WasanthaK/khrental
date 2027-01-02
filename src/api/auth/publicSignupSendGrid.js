@@ -40,7 +40,8 @@ export const createPublicSignupSendGridAdapters = ({
     token: 'a'.repeat(43), baseUrl, production
   });
 
-  const makeEmail = ({ token, enquiry,ownerCountry,accountChallenge }) => createPublicSignupVerificationEmail({
+  const makeEmail = ({ token, enquiry,ownerCountry,accountChallenge,broker }) => createPublicSignupVerificationEmail({
+    broker,
     accountChallenge,
     ownerCountry,
     token, baseUrl, production, enquiry

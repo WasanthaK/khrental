@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const source = fileURLToPath(new URL('.', import.meta.url));
 const languages = { en:'English', si:'සිංහල', ta:'தமிழ்', ms:'Bahasa Melayu' };
-const choices = { lk:['en','si','ta'], bn:['en','ms'] };
+const choices = { lk:['en','si','ta'] };
 const columns = ['si','ta','ms'];
 const guideNames = {
   'finding-a-rental':'Rental search and listings', 'viewings-applications-and-offers':'Viewings and applications',
@@ -41,7 +41,9 @@ export function buildMarketLanguages(root, catalog, output) {
       const n=columns.indexOf(lang);
       const strings=Object.fromEntries(ui.map(([key,...values])=>[key,values[n]]));
       const t=key=>{ if (!(key in strings)) {throw new Error('Missing interface translation: '+key);} return esc(strings[key]); };
-      const region = market==='lk'?'Sri Lanka':'Brunei', currency=market==='lk'?'LKR':'BND';
+      const region = 'Sri Lanka', currency='LKR';
+      delete strings.Brunei;
+      delete strings['Change country'];
       const locale=lang+'-'+market.toUpperCase(), home=base(market,lang);
       const url=route=>home+route;
       const link=(route,key)=>`<a href="${url(route)}">${t(key)}</a>`;
@@ -50,7 +52,10 @@ export function buildMarketLanguages(root, catalog, output) {
       const guide=topic=>url('guides/'+topic.guide+'/#'+topic.id);
       const copy = JSON.stringify(strings).replaceAll('<','\\u003c');
       const page = (route, title, body, scripts=[], cls='') => {
-        const summary=strings['Change country'];
+        const broker = lang==='si'
+          ? ['තැරැව්කරුවන්','තැරැව්කරුවෙකු සොයන්න','තැරැව්කරුවෙකු ලෙස එක්වන්න']
+          : ['வாடகைத் தரகர்கள்','தரகரைத் தேடுங்கள்','தரகராக இணையுங்கள்'];
+        const suffix = lang==='si' ? '-si' : '';
         output(home+route+'index.html', `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>${typeof title === 'string' ? t(title) : esc(title.text)} · ${t(region)} | Quixo Homes</title>
@@ -58,8 +63,9 @@ export function buildMarketLanguages(root, catalog, output) {
 <script type="module" src="/assets/rental-market.mjs"></script></head>
 <body class="localized-market ${cls}" data-country="${market.toUpperCase()}" data-site="quixo-homes-marketing"><a class="skip" href="#main">${t('Skip to content')}</a>
 <header class="site-header"><div class="container locale-header"><a class="brand" href="${home}"><img class="approved-wordmark" src="/assets/quixo-homes-primary.svg" alt="Quixo Homes" width="993" height="194"></a>
-<a href="/#markets" aria-label="${esc(summary)} · ${t(region)}">${t(region)} ▾</a><a href="https://app.quixo.homes/login">${t('Sign in (English)')}</a></div></header>
+<a href="https://app.quixo.homes/login">${t('Sign in (English)')}</a></div></header>
 ${languageNav(market,lang,route)}
+<nav class="broker-entry container" aria-label="${broker[0]}"><a href="https://app.quixo.homes/login?broker=find${suffix}">${broker[1]}</a><a href="https://app.quixo.homes/login?broker=join${suffix}">${broker[2]}</a></nav>
 <main id="main">${body}</main>
 <footer class="footer"><div class="container footer-flex">${link('','Home')}${link('guides/','Rental guides')}${link('how-it-works/#help','Help')}<a href="/terms/">${t('Terms of service (English)')}</a><a href="/privacy/">${t('Privacy notice (English)')}</a></div></footer>
 ${scripts.length?`<script type="application/json" id="market-copy">${copy}</script>`:''}

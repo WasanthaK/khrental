@@ -1,3 +1,4 @@
+import {isBrokerTask} from '../../utils/brokerEntry.js';
 // B04 S3b2: inert, provider-independent email verification presentation.
 // No public route, email sending, or account mutation is enabled by this module.
 import { hashPublicSignupChallengeToken } from './publicSignupChallenge.js';
@@ -15,7 +16,7 @@ const configError = () => {
 // Raw verification tokens must never appear in the HTTP path or query.
 // A fragment is not transmitted in an HTTP request; the later S3c browser
 // page must read and clear it before posting the token in the request body.
-export const createPublicSignupVerificationLink = ({ token, baseUrl, production = false, enquiry,ownerCountry,accountChallenge }) => {
+export const createPublicSignupVerificationLink = ({ token, baseUrl, production = false, enquiry,ownerCountry,accountChallenge,broker }) => {
   hashPublicSignupChallengeToken(token); // strict 256-bit base64url shape
   let url;
   try {
@@ -43,6 +44,10 @@ export const createPublicSignupVerificationLink = ({ token, baseUrl, production 
   // Only a server-controlled origin; never accept client-provided return URLs.
   url.pathname = '/verify-email';
   url.hash = 'token=' + token;
+  if(broker!==undefined){
+    if(!isBrokerTask(broker)||accountChallenge!==undefined||enquiry!==undefined||ownerCountry!==undefined){throw configError();}
+    url.hash+='&broker='+broker;
+  }
   if(accountChallenge!==undefined){
     if(typeof accountChallenge!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountChallenge)||
       enquiry!==undefined||!['LK','BN'].includes(ownerCountry)){throw configError();}
@@ -62,8 +67,8 @@ export const createPublicSignupVerificationLink = ({ token, baseUrl, production 
   return url.toString();
 };
 
-export const createPublicSignupVerificationEmail = ({ token, baseUrl, production = false, enquiry,ownerCountry,accountChallenge }) => {
-  const link = createPublicSignupVerificationLink({ token, baseUrl, production, enquiry,ownerCountry,accountChallenge });
+export const createPublicSignupVerificationEmail = ({ token, baseUrl, production = false, enquiry,ownerCountry,accountChallenge,broker }) => {
+  const link = createPublicSignupVerificationLink({ token, baseUrl, production, enquiry,ownerCountry,accountChallenge,broker });
   const instruction=accountChallenge?'Verify your existing account’s email address to continue setting up your property workspace.':'Verify your email address to create your Quixo.Homes account.';
   return {
     subject: 'Verify your Quixo.Homes email address',

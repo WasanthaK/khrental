@@ -1,3 +1,4 @@
+import {isBrokerTask} from '../../utils/brokerEntry.js';
 // B04 S3b2: server-only pending seeker verification challenge lifecycle.
 // NOT mounted to a public route. The mandatory shared IP/email rate limiter and
 // approved SendGrid provider adapter must precede exposing this service.
@@ -16,7 +17,7 @@ const bind = (tx, values) => {
   return q;
 };
 
-export const normalizePublicSignupDetails = ({ email, name, enquiry,ownerCountry } = {}) => {
+export const normalizePublicSignupDetails = ({ email, name, enquiry,ownerCountry,broker } = {}) => {
   if (typeof email !== 'string' || typeof name !== 'string') {return null;}
   const normalized = email.trim().toLowerCase();
   const displayName = name.trim();
@@ -27,8 +28,11 @@ export const normalizePublicSignupDetails = ({ email, name, enquiry,ownerCountry
       /[\x00-\x1f\x7f]/.test(displayName)) {return null;}
   const intent=enquiry===undefined?null:parseEnquiryIntent(enquiry);
   if(enquiry!==undefined&&!intent){return null;}
-  if(ownerCountry!==undefined&&(!['LK','BN'].includes(ownerCountry)||enquiry!==undefined)){return null;}
-  return { email: normalized, name: displayName,...(intent?{enquiry:intent}:{}),...(ownerCountry?{ownerCountry}:{}) };
+  // New public registrations use the active market. Previously issued links
+  // and existing workspace sessions retain their original country.
+  if(intent?.country==='BN'||(ownerCountry!==undefined&&(ownerCountry!=='LK'||enquiry!==undefined))){return null;}
+  if(broker!==undefined&&(!isBrokerTask(broker)||ownerCountry!==undefined||enquiry!==undefined)){return null;}
+  return { email: normalized, name: displayName,...(broker?{broker}:{}),...(intent?{enquiry:intent}:{}),...(ownerCountry?{ownerCountry}:{}) };
 };
 
 // Caller must return a uniform public response regardless of whether this

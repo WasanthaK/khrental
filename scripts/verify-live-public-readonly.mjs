@@ -23,16 +23,17 @@ const get=async(path,{json=false,allowError=false}={})=>{
   } finally {clearTimeout(timeout);}
 };
 const home=await get('/');
-assert.match(home,/href="lk\/"/,'Root has Sri Lanka entry');
-assert.match(home,/href="bn\/"/,'Root has Brunei entry');
+assert.match(home,/href="\/lk\/"/,'Root has Sri Lanka entry');
+assert.doesNotMatch(home,/Brunei|\/bn\//i);
+for(const task of ['find','join']){assert.ok(home.includes('/login?broker='+task));}
 const build=await get('/build-info.json',{json:true});
 assert.match(build.buildSha,/^[a-f0-9]{40}$/,'Serving app build has commit identity');
 const health=await get('/api/mssql/health',{json:true,allowError:true});
 const healthReady=health.connection==='ready';
 console.log('APP_MSSQL_HEALTH='+ (healthReady?'PASS':'BLOCKED')+' http='+(health.http||200));
-for(const [country,code] of [['lk','LK'],['bn','BN']]){
+for(const [country,code] of [['lk','LK']]){
   const market=await get('/'+country+'/');
-  assert.ok(market.includes('href="./search/"'),'Country homepage has rental search');
+  assert.ok(market.includes('href="/lk/search/"'),'Country homepage has rental search');
   assert.ok(market.includes('href="./owners/"'),'Country homepage has owner journey');
   for(const type of ['residential','commercial','retail','office']){
     const html=await get('/'+country+'/search/?type='+type);

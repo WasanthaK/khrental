@@ -74,7 +74,9 @@ test('owner handler passes only persisted actor and validated input; no active w
 test('owner intent survives a new-browser verification link but never grants organization authority',()=>{
   for(const country of ['LK','BN']){
     const details=normalizePublicSignupDetails({name:'Example owner',email:'owner@example.test',ownerCountry:country});
-    assert.equal(details.ownerCountry,country);
+    if(country==='BN'){assert.equal(details,null,'No new registrations for a hidden market');}
+    else {assert.equal(details.ownerCountry,country);}
+    // Legacy verification fragments must still route to the original country.
     const url=new URL(createPublicSignupVerificationLink({token:'a'.repeat(43),baseUrl:'https://app.quixo.homes',production:true,ownerCountry:country}));
     let scrubbed;
     const context=consumeSeekerVerificationContext({location:{pathname:url.pathname,hash:url.hash,search:''},history:{replaceState(_s,_t,path){scrubbed=path;}}});
