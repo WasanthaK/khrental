@@ -24,7 +24,10 @@ export default function OwnerSetup(){
   const continuingAccount=isAuthenticated&&!createAnotherWorkspace;
   const selectedCountry=continuingAccount&&selected.get('country')==='BN'?'BN':'LK';
   const hydratedDraftKey=useRef(null);
-  const [country,setCountry]=useState(selectedCountry);
+  const [draftCountry,setCountry]=useState(selectedCountry);
+  // A route transition can run before the current workspace's state is
+  // cleared. Never render or submit its market for a new workspace.
+  const country=createAnotherWorkspace?'LK':draftCountry;
   const [name,setName]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -146,7 +149,7 @@ export default function OwnerSetup(){
       <Link className="block rounded-lg bg-blue-700 p-3 text-center text-white" to={getOwnerContinuationPath({user,membership:existingMembership})||existingProperties}>{user?.ownerOnboarding?.step==='property'?'Continue to first property':'Open my properties'}</Link>
       {String(existingMembership?.role).toLowerCase()==='admin'&&<Link className="block underline" to={'/dashboard/properties/new?country='+country}>Add a property</Link>}
       <p className="text-sm text-slate-600">For a separately managed business, <Link className="underline" to={'/owner-start?country='+country+'&newWorkspace=1'}>set up another workspace</Link>.</p>
-    </section>:<form onSubmit={submit} className="space-y-4">
+    </section>:draftIdentity!==identity?<p role="status">{si?'රැඳී සිටින්න…':'Preparing your workspace…'}</p>:<form onSubmit={submit} className="space-y-4">
       <p className="text-sm font-medium text-blue-700">{si?'ගිණුම ✓ → ඊමේල් තහවුරු කිරීම → දේපළ විස්තර → තැරැව්කරුවෙකු සොයන්න':<>Account ✓ → Email verification → Workspace → {find?'Find a Broker':'First property'}</>}</p>
       <h2 className="text-xl font-semibold">{si?'පියවර 3/4 · ඔබේ දේපළ කළමනාකරණ ගිණුම සකසන්න':'Step 3 of 4 · Set up your workspace'}</h2>
       <p className="text-sm text-slate-600">{si?'මේ ගිණුමෙන් ඔබේ සියලු දේපළ, ගිවිසුම් සහ බිල්පත් එක තැනක තබාගත හැකියි.':'A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.'}</p>
