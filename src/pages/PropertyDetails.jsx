@@ -583,7 +583,7 @@ const PropertyDetails = () => {
           </div>
 
           {/* Public marketplace opt-out and market metadata; hidden until backend release gate is enabled. */}
-          <PropertyPublicVisibility propertyId={id} />
+          <PropertyPublicVisibility propertyId={id} monthlyRent={property.rentalvalues?.rent??property.rentalvalues?.monthlyRent} />
 
           {/* Terms */}
           <div className="bg-white rounded-lg shadow p-6 mt-6">

@@ -29,8 +29,8 @@
 .localized-market .search-tabs { flex-wrap:wrap; width:fit-content; }
 .localized-market .search-tabs a { white-space:normal; min-width:0; }
 .locale-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-block:20px; }
-.locale-filters label { display:grid; gap:6px; }
-.locale-filters input { padding:10px; max-width:100%; min-height:44px; border:1px solid #9eafb9; border-radius:6px; font:inherit; }
+.locale-filters label { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:6px; }
+.locale-filters input { box-sizing:border-box; width:100%; min-width:0; padding:10px; max-width:100%; min-height:44px; border:1px solid #9eafb9; border-radius:6px; font:inherit; }
 .localized-market .footer-flex { flex-wrap:wrap; }
 :lang(si) { font-family:"Quixo Sinhala","Noto Sans Sinhala","Nirmala UI","Iskoola Pota",sans-serif; }
 :lang(ta) { font-family:"Quixo Tamil","Noto Sans Tamil","Nirmala UI","Tamil Sangam MN","Latha",sans-serif; }
@@ -61,3 +61,7 @@
   .broker-entry a { flex:1; min-width:0; padding:10px 5px; font-size:.94rem; }
   .broker-entry:lang(si), .broker-entry:lang(ta) { flex-direction:column; }
 }
+.catalog-more { display:block; margin:1.5rem auto; padding:.8rem 1.4rem; max-width:100%; min-height:46px; border:1px solid #17634c; border-radius:8px; background:#fff; color:#12523f; font:inherit; font-weight:650; cursor:pointer; }
+.catalog-more:hover { background:#edf7f2; }
+.catalog-more:disabled { cursor:wait; opacity:.7; }
+.catalog-more:focus-visible, .listing[tabindex="-1"]:focus-visible { outline:3px solid #12644c; outline-offset:4px; }

@@ -54,7 +54,7 @@ try{
             images:[{url:fixtureImage.replace('country=LK','country='+liveMarket),alt:'Synthetic exterior'}]}]})});
       }
       if(liveMarket&&r.url()===apiOrigin+fixtureImage.replace('country=LK','country='+liveMarket))
-        {return void r.respond({status:200,contentType:'image/webp',body:fs.readFileSync(path.join(base,'assets/hero-house.webp'))});}
+        {return void r.respond({status:200,headers:{'Access-Control-Allow-Origin':origin},contentType:'image/webp',body:fs.readFileSync(path.join(base,'assets/hero-house.webp'))});}
       remote.push(r.url());return void r.abort();
     });
     page.on('response',r=>{if(r.url().startsWith(origin+'/')&&r.status()>=400){failedResources.push(r.url()+' '+r.status())}});
@@ -238,7 +238,7 @@ try{
     await tab.setRequestInterception(true);
     tab.on('request',request=>{
       if (request.url().startsWith(origin+'/')) {return void request.continue();}
-      if (request.url()===apiOrigin+'/api/public-listings?country='+region) {
+      if ([apiOrigin+'/api/public-listings?country='+region,apiOrigin+'/api/public-listings?country='+region+'&type=residential&maxRent=500'].includes(request.url())) {
         return void request.respond({status:200,contentType:'application/json',
           headers:{'Access-Control-Allow-Origin':origin},body:JSON.stringify({country:region,data:[{
             id:fixtureId,country:region,title:'Original owner title',category:'residential',monthlyRent:100
@@ -318,7 +318,7 @@ try{
     await tab.setRequestInterception(true);
     tab.on('request',r=>{
       if(r.url().startsWith(origin+'/')){return void r.continue();}
-      if(r.url()!==apiOrigin+'/api/public-listings?country='+country){return void r.abort();}
+      if(r.url()!==apiOrigin+'/api/public-listings?country='+country+'&type=commercial'){return void r.abort();}
       feedCalls++;
       const ready=feedCalls>failuresBeforeRecovery;
       const row={id:fixtureId,country,category:'office',title:'Available office',monthlyRent:100,images:[]};
@@ -338,11 +338,15 @@ try{
         assert.match(await tab.$eval('[data-public-listing-cards]',n=>n.textContent),/Rental listings are temporarily unavailable/);
         assert.ok(feedCalls<=8,'A persistent outage has a bounded request count');
         failuresBeforeRecovery=0;
+        await tab.type('[name=location]','Galle');
         await tab.focus('[data-catalog-retry]');
-        await Promise.all([tab.waitForNavigation(),tab.keyboard.press('Enter')]);
+        await tab.keyboard.press('Enter');
       }
       await tab.waitForSelector('[data-public-listing-cards] h3',{timeout:30000});
       assert.equal(await tab.$eval('[data-public-listing-cards] h3',n=>n.textContent),'Available office');
+      if(sustained){
+        assert.equal(await tab.$eval('[name=location]',el=>el.value),'Galle','Retry preserves an unsent location');
+      }
       if(!sustained){assert.equal(feedCalls,4,'Recover after three fast failures without manual retry');}
       assert.equal(new URL(tab.url()).searchParams.get('type'),'commercial','Recovery preserves the category');
     }
@@ -361,7 +365,10 @@ try{
     let requests=0;
     tab.on('request',request=>{
       if(request.url().startsWith(origin+'/')){return void request.continue();}
-      if(request.url()===apiOrigin+'/api/public-listings?country='+market){
+      const url=new URL(request.url());
+      if(url.origin===apiOrigin&&url.pathname==='/api/public-listings'&&url.searchParams.get('country')===market&&
+          [...url.searchParams.keys()].every(k=>['country','type','location','maxRent'].includes(k))){
+        if(!requests){assert.equal(url.search,'?country='+market+'&type=commercial&location=Kandy&maxRent=200000');}
         requests++;
         return void request.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin},
           body:JSON.stringify({country:market,data:categoryRows})});
@@ -407,7 +414,8 @@ try{
     await tab.setRequestInterception(true);
     tab.on('request',r=>{
       if(r.url().startsWith(origin+'/')){return void r.continue();}
-      const response=r.url()===apiOrigin+'/api/public-listings?country=LK'?{country:'LK',data:rows}:
+      const catalog=apiOrigin+'/api/public-listings?country=LK';
+      const response=[catalog,catalog+'&type='+kind].includes(r.url())?{country:'LK',data:rows}:
         r.url()===apiOrigin+'/api/public-listings/'+fixtureId+'?country=LK'?{data:rows[0]}:
         r.url()===apiOrigin+'/api/public-listings/'+fixtureId+'/enquiry-status?country=LK'?{data:{enquiriesOpen:kind==='residential'}}:null;
       if(response){return void r.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin},body:JSON.stringify(response)});}

@@ -5,7 +5,7 @@ import {buildPilotConfiguration} from '../../utils/publicListingPilotConfigurati
 // Mounted only inside the active administrator's property settings. The parent
 // keys this component by tenant/property so previews and attestations never carry
 // over when context changes. Nothing is prepared or approved on mount.
-export default function PropertyPhotoReview({propertyId,publicPreview=null,request=requestMssqlApi}){
+export default function PropertyPhotoReview({propertyId,publicPreview=null,request=requestMssqlApi,onPhotoStatus}){
   const base='/api/public-listing-preferences/'+encodeURIComponent(propertyId)+'/media';
   const [model,setModel]=useState(null);
   const [selection,setSelection]=useState('');
@@ -35,10 +35,17 @@ export default function PropertyPhotoReview({propertyId,publicPreview=null,reque
     reload().catch(e=>{if(alive.current&&e.status!==404){setError(e.message||'Unable to load photo reviews.');}});
     return()=>{alive.current=false;if(objectUrl.current){URL.revokeObjectURL(objectUrl.current);}};
   },[base, reload]);
+  useEffect(()=>{
+    if(!onPhotoStatus||!model){return;}
+    if(model.prepared.some(photo=>photo.status==='ready')){onPhotoStatus('approved');}
+    else if(model.prepared.length){onPhotoStatus(model.canReview?'review':'unavailable');}
+    else if(!model.photos.length){onPhotoStatus('missing');}
+    else{onPhotoStatus(model.canPrepare?'prepare':'unavailable');}
+  },[model,onPhotoStatus]);
   const act=async action=>{
     setBusy(true);setError('');setMessage('');
     try{await action();}
-    catch(e){if(alive.current){clearPreview();setError(e.message||'Photo action failed. Reload before retrying.');}}
+    catch(e){if(alive.current){onPhotoStatus?.('unknown');clearPreview();setError(e.message||'Photo action failed. Reload before retrying.');}}
     finally{if(alive.current){setBusy(false);}}
   };
   const prepare=()=>act(async()=>{

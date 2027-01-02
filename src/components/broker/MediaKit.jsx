@@ -174,6 +174,10 @@ export default function MediaKit({call,owner=false,entry,storageKey}){
         <h3>{k.home?.title||t('Home unavailable|නිවස ලබාගත නොහැක')}</h3>
         {k.home&&<p>{k.home.location} · {rentText(k.home,language() in languages?language():'en')}</p>}
         <p>{k.broker} · {t('Until|අවසන් වන දිනය')} {sriTime(new Date(k.expires))}</p>
+        {k.status==='ready'&&k.home?.images?.length===0&&<p className="text-sm" data-ad-photo-help>
+          {t(owner?'No public photo is showing. Check photo approval in the property details.|පොදු ඡායාරූපයක් නොපෙනේ. දේපළ විස්තරවල ඡායාරූප අනුමැතිය බලන්න.':
+            'No public photo is showing. Ask the owner to check photo approval before sharing.|පොදු ඡායාරූපයක් නොපෙනේ. බෙදා ගැනීමට පෙර ඡායාරූප අනුමැතිය පරීක්ෂා කරන්නැයි හිමිකරුගෙන් ඉල්ලන්න.')}
+        </p>}
         {k.status==='ready'&&!owner&&<Share key={k.home.version} kit={k} check={expected=>load(null,expected)}/>}
         {k.status==='ready'&&owner&&<a className="ad-preview" href={publicLink(k.code,window.location.origin)} target="_blank" rel="noreferrer">{t('View advert|දැන්වීම බලන්න')} ↗</a>}
         {k.status==='invited'&&(owner?<p>{t('Waiting for the broker|තැරැව්කරුගේ වාරයයි')}</p>:

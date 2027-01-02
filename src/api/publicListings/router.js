@@ -3,9 +3,9 @@ import express from 'express';
 import {createTenantContextMiddleware} from '../tenant/context.js';
 import {hasActiveTenantMembership,isAdminRole} from '../platform/permissionEngine.js';
 import {PUBLIC_LISTING_ENABLED,parseCountry} from './eligibility.js';
-import {isId,parsePreferenceInput,toPublicDTO} from './contract.js';
+import {isId,parseListingSearch,parsePreferenceInput,toPublicDTO} from './contract.js';
 import * as store from './store.js';
-import {consumeReadBudget} from './rateLimit.js';
+import {consumeReadBudget,PHOTO_LIMIT} from './rateLimit.js';
 import * as media from './media.js';
 import {preparePropertyPhoto,imagePreparationEnabled} from './processor.js';
 import {photoReviewEnabled,reviewPreparedPhoto,withdrawPreparedPhoto} from './review.js';
@@ -58,11 +58,15 @@ export const createPublicListingsRouter=({
   router.get('/',asyncRoute(async(req,res)=>{
     const country=parseCountry(req.query?.country);
     if(!country){return res.status(400).json({code:'PUBLIC_COUNTRY_REQUIRED',error:'Choose LK or BN.'});}
-    if(!await rateLimit(country)){return res.status(429).json({code:'PUBLIC_RATE_LIMIT',error:'Please try again later.'});}
-    const rows=await list(country);
+    if(!await rateLimit(country)){return res.set('Retry-After','60').status(429).json({code:'PUBLIC_RATE_LIMIT',error:'Please try again later.'});}
+    const filters=parseListingSearch(req.query);
+    if(!filters){return res.status(400).json({code:'INVALID_LISTING_SEARCH',error:'Check your search filters.'});}
+    const rows=await list(country,{...filters,pilotId:pilotConfigured?pilotId:''});
     // Defense in depth: a storage/query regression must never mix markets.
     const data=rows.map(toPublicDTO).filter(item=>item&&item.country===country&&allowedInPilot(item.id));
-    return res.json({country,data:await attachPublicImages(data)});
+    const page=data.slice(0,store.LISTING_PAGE_SIZE);
+    const next=data.length>page.length?page.at(-1).id:null;
+    return res.json({country,data:await attachPublicImages(page),...(next?{next}:{})});
   }));
   router.get('/ad/:code',asyncRoute(advertHandler({env,rateLimit})));
   router.get('/:publicId/media/:mediaId',asyncRoute(async(req,res)=>{
@@ -73,7 +77,7 @@ export const createPublicListingsRouter=({
     if(!country){return res.status(400).json({code:'PUBLIC_COUNTRY_REQUIRED'});}
     const {publicId,mediaId}=req.params;
     if(!isId(publicId)||!isId(mediaId)||!allowedInPilot(publicId)){return res.status(404).json({code:'PUBLIC_IMAGE_NOT_FOUND'});}
-    if(!await rateLimit('DETAIL')){return res.status(429).json({code:'PUBLIC_RATE_LIMIT'});}
+    if(!await rateLimit('DETAIL',PHOTO_LIMIT)){return res.set('Retry-After','60').status(429).json({code:'PUBLIC_RATE_LIMIT'});}
     const meta=await findMedia({listingId:publicId,mediaId,country});
     if(!meta){return res.status(404).json({code:'PUBLIC_IMAGE_NOT_FOUND'});}
     let bytes;
@@ -99,7 +103,7 @@ export const createPublicListingsRouter=({
     if(!isId(req.params.publicId)||!allowedInPilot(req.params.publicId)){
       return res.status(404).json({code:'PUBLIC_LISTING_NOT_FOUND'});
     }
-    if(!await rateLimit('DETAIL')){return res.status(429).json({code:'PUBLIC_RATE_LIMIT'});}
+    if(!await rateLimit('DETAIL')){return res.set('Retry-After','60').status(429).json({code:'PUBLIC_RATE_LIMIT'});}
     const item=toPublicDTO(await find(req.params.publicId));
     if(!item||item.country!==country){return res.status(404).json({code:'PUBLIC_LISTING_NOT_FOUND'});}
     const signup=resolvePublicSignupRelease(env);
@@ -111,7 +115,7 @@ export const createPublicListingsRouter=({
     const country=parseCountry(req.query?.country);
     if(!country){return res.status(400).json({code:'PUBLIC_COUNTRY_REQUIRED',error:'Choose LK or BN.'});}
     if(!isId(req.params.publicId)||!allowedInPilot(req.params.publicId)){return res.status(404).json({code:'PUBLIC_LISTING_NOT_FOUND'});}
-    if(!await rateLimit('DETAIL')){return res.status(429).json({code:'PUBLIC_RATE_LIMIT'});}
+    if(!await rateLimit('DETAIL')){return res.set('Retry-After','60').status(429).json({code:'PUBLIC_RATE_LIMIT'});}
     const item=toPublicDTO(await find(req.params.publicId));
     // A direct link cannot bypass the selected country even if an ID is known.
     if(!item||item.country!==country||!allowedInPilot(item.id)){return res.status(404).json({code:'PUBLIC_LISTING_NOT_FOUND'});}

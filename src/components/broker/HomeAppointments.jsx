@@ -1,3 +1,4 @@
+import {cleanListingText,hasListingArea,hasListingTitle} from '../../utils/listingCopy.js';
 import {resumeSelection,saveSelection} from '../../utils/brokerSelection.js';
 import {filterBrokers} from '../../utils/brokerEntry.js';
 import {useState} from 'react';
@@ -105,13 +106,26 @@ export default function HomeAppointments({owner,placements,brokers,submit,busy,n
           {!owner&&row.status==='invited'&&<p>{t('Owner rating|හිමිකරුගේ ඇගයීම')} · {row.ownerRating?Number(row.ownerRating).toFixed(1)+'/5':t('Too few reviews|ඇගයීම් ප්‍රමාණවත් නැත')}</p>}
           {row.status==='invited'&&(owner?<p>{row.broker} {t('must accept next. You have not yet approved advertising.|ඇරයුම පිළිගත යුතුයි. දැන්වීම පළ කිරීමට ඔබ තවම අනුමැතිය දී නැහැ.')}</p>:<>
             <p>{t('You handle new enquiries through signing. The owner approves publication, chooses the renter and pays your fee at key handover.|ගිවිසුම අත්සන් කරන තෙක් නව විමසීම් ඔබ භාර ගන්න. හිමිකරු දැන්වීම අනුමත කර කුලී නිවැසියා තෝරා යතුරු භාර දෙන විට ගාස්තුව ගෙවයි.')}</p>
-            <form className="ad-actions" data-prepare-home onSubmit={event=>{
+            <form className="ad-actions" data-prepare-home onInput={e=>e.target.setCustomValidity('')} onSubmit={event=>{
               event.preventDefault();
               const form=new FormData(event.currentTarget);
-              act('acceptHome',{headline:form.get('headline'),locationLabel:form.get('area')});
+              const {headline,area}=event.currentTarget.elements;
+              if(!practice){
+                if(!hasListingTitle(headline.value)){
+                  headline.setCustomValidity(t('Describe the home in the title.|මාතෘකාවෙන් නිවස විස්තර කරන්න.'));
+                  headline.reportValidity();return;
+                }
+                if(!hasListingArea(area.value)){
+                  area.setCustomValidity(t('Enter a town or neighbourhood.|නගරය හෝ ප්‍රදේශය ඇතුළත් කරන්න.'));
+                  area.reportValidity();return;
+                }
+              }
+              act('acceptHome',{headline:cleanListingText(form.get('headline')),locationLabel:cleanListingText(form.get('area'))});
             }}>
-              <label>{t('Advert title|දැන්වීමේ මාතෘකාව')}<input name="headline" readOnly={practice} required maxLength="150" defaultValue={row.title}/></label>
-              <label>{t('Town or area|නගරය හෝ ප්‍රදේශය')}<input name="area" readOnly={practice} required={!!row.area} maxLength="120" defaultValue={row.area}/></label>
+              <label>{t('Advert title|දැන්වීමේ මාතෘකාව')}<input name="headline" readOnly={practice} required maxLength="150" placeholder={t('Two-bedroom flat with parking|වාහන නැවතුම් සහිත නිදන කාමර දෙකක මහල් නිවසක්')}
+                defaultValue={!practice&&!hasListingTitle(row.title)?'':row.title}/></label>
+              <label>{t('Town or area|නගරය හෝ ප්‍රදේශය')}<input name="area" readOnly={practice} required={!practice||!!row.area} maxLength="120" placeholder={t('Town or neighbourhood|නගරය හෝ ප්‍රදේශය')}
+                defaultValue={!practice&&!hasListingArea(row.area)?'':row.area}/></label>
               <p>{t('Keep the exact address and personal details private.|නිශ්චිත ලිපිනය හා පෞද්ගලික විස්තර ඇතුළත් නොකරන්න.')}</p>
               <button disabled={busy} className="lk-primary" data-accept-home>{t('Accept and send advert for review|පිළිගෙන දැන්වීම අනුමැතියට යවන්න')}</button>
             </form>
