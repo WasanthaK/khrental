@@ -284,6 +284,7 @@ try{
       await page.setViewport({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.screenshot({path:'enquiry-browser-proof/returning-owner-mobile.png',fullPage:true});
       await page.click('a[href="/owner-start?country=BN&newWorkspace=1"]');await page.waitForSelector('#owner-workspace');
+      assert.deepEqual(await page.$$eval('#owner-country option',rows=>rows.map(row=>row.value)),['LK'],'A new workspace only offers the active market');
       assert.equal(ownerWrites,0,'An additional workspace remains an explicit optional setup');
       await page.click('a[href="/owner-start?country=BN"]');await page.waitForSelector('section[aria-label="Your existing workspace"]');
       await page.goto(origin+'/seeker',{waitUntil:'networkidle0'});

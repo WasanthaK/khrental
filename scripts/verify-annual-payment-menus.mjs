@@ -107,6 +107,8 @@ try {
         await page.locator('::-p-text(Edit annual price)').click();
         await page.locator(panel+' input').fill('130');
         await page.locator('::-p-text(Publish price for enrollment)').click();await waitText('BND 130 per dwelling per year');
+        // The administrator can still check prices for an existing saved market.
+        choice={market:'BN',plan:'annual_transfer',version:1};
         await page.goto(origin+'/dashboard/subscription?enroll=annual');
         await page.waitForSelector('section[aria-labelledby="enrollment-title"] select');
         await page.select('section[aria-labelledby="enrollment-title"] select','BN');await waitText('BND 130 per dwelling per year');
@@ -128,9 +130,9 @@ try {
         await waitText('Payment preference');
         assert.equal(await page.$eval('input[value="annual_transfer"]',r=>r.checked),true);
         await waitText('Estimated annual fee for this workspace · LKR 19,200');
-        await page.select('section[aria-labelledby="enrollment-title"] select','BN');await waitText('BND 120 per dwelling per year');
-        await waitText('above BND 500');await waitText('all managed dwellings are in the selected billing country');
-        await page.select('section[aria-labelledby="enrollment-title"] select','LK');
+        const billingCountry='section[aria-labelledby="enrollment-title"] select';
+        assert.equal(await page.$(billingCountry+' option[value="BN"]'),null,'New owners only see the active market');
+        assert.equal(await page.$eval(billingCountry,el=>el.value),'LK');
         assert.equal(preferenceWrites,0,'Following the link only selects an option for review');
         await page.locator('::-p-text(Save preference)').click();
         await waitText('Pending activation');
@@ -138,9 +140,7 @@ try {
         assert.equal(choice.plan,'annual_transfer');assert.equal(preferenceWrites,1);
         await page.locator('::-p-text(Change preference)').click();
         await page.locator('input[value="monthly_card"]').click();
-        await page.select('section[aria-labelledby="enrollment-title"] select','BN');
-        await waitText('monthly price in BND');
-        await page.select('section[aria-labelledby="enrollment-title"] select','LK');
+        assert.equal(await page.$(billingCountry+' option[value="BN"]'),null,'Saving an LK plan does not expose other markets');
         await waitText('Monthly base for this workspace');
         assert.match(await page.$eval('section[aria-labelledby="enrollment-title"]',el=>el.innerText),/LKR\s*1,500/);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
@@ -153,6 +153,19 @@ try {
         await openMenu();await clickLink('payment-proofs');await waitText('No annual bank-transfer invoice');
         await page.locator('::-p-text(View management subscription)').click();await waitText('Your enrollment preference');
         assert.match(await page.$eval('section[aria-labelledby="enrollment-title"]',el=>el.innerText),/Monthly by card/);
+        // A workspace with a pre-existing BN choice retains its currency and
+        // rate review. Switching fixtures here makes no enrollment writes.
+        const currentChoice=choice;
+        choice={market:'BN',plan:'annual_transfer',version:1};
+        await page.goto(origin+'/dashboard/subscription?enroll=annual');
+        await waitText('BND 120 per dwelling per year');
+        assert.equal(await page.$eval(billingCountry,el=>el.value),'BN');
+        await waitText('above BND 500');await waitText('all managed dwellings are in the selected billing country');
+        await page.locator('input[value="monthly_card"]').click();
+        await waitText('monthly price in BND');
+        await page.select(billingCountry,'LK');await waitText('Monthly base for this workspace');
+        assert.equal(preferenceWrites,2);
+        choice=currentChoice;
         assert.deepEqual(unexpectedWrites,[]);
         await page.goto(origin+'/dashboard/payment-methods');await waitText('Platform administrator access is required.');
         assert.equal(await page.$('input[type=file]'),null);

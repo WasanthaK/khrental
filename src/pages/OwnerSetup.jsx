@@ -151,7 +151,7 @@ export default function OwnerSetup(){
       <h2 className="text-xl font-semibold">{si?'පියවර 3/4 · ඔබේ දේපළ කළමනාකරණ ගිණුම සකසන්න':'Step 3 of 4 · Set up your workspace'}</h2>
       <p className="text-sm text-slate-600">{si?'මේ ගිණුමෙන් ඔබේ සියලු දේපළ, ගිවිසුම් සහ බිල්පත් එක තැනක තබාගත හැකියි.':'A workspace is your account for managing properties. It keeps your properties, team, agreements and invoices together. One workspace can manage many properties.'}</p>
       <p className="text-sm text-slate-600">{si?'ඔබේ නම හෝ ව්‍යාපාරයේ නම ඇතුළත් කරන්න. ඊළඟට නම හෝ දිස්ත්‍රික්කය අනුව තැරැව්කරුවෙකු සොයන්න.':<>Use your name or business name. {find?'Next, search for a broker by name or district.':'Next, add your first property and photos (step 4 of 4).'}</>}</p>
-      {existingProperties&&<Link className="block underline" to={'/owner-start?country='+country}>Back to my current workspace</Link>}
+      {existingProperties&&<Link className="block underline" to={'/owner-start?country='+(selected.get('country')==='BN'?'BN':'LK')}>Back to my current workspace</Link>}
       <label className="block" htmlFor="owner-workspace">{si?'ඔබේ නම හෝ ව්‍යාපාරයේ නම':'Workspace name'}</label>
       <input id="owner-workspace" className="w-full rounded-lg border p-3" required disabled={busy} maxLength={200} value={name} onChange={e=>setName(e.target.value)} placeholder={si?'නම ඇතුළත් කරන්න':'Your name or property business'}/>
       <label className="block" htmlFor="owner-country">{si?'දේපළ පිහිටි රට':'Property country'}</label>

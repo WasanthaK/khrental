@@ -1,6 +1,7 @@
 // Read-only serving-site smoke probe: no sessions, credentials, or mutations.
 // Run from CI with outbound network access. Never print private listing data.
 import assert from 'node:assert/strict';
+import {createDatabaseReadiness} from '../src/utils/databaseReadiness.js';
 
 const app='https://app.quixo.homes';
 const site='https://quixo.homes';
@@ -46,9 +47,15 @@ if(!priorSite){
 console.log('SERVING_PUBLIC_NAVIGATION='+(priorSite?'previous-markets':'sri-lanka-broker-entry'));
 const build=await get('/build-info.json',{json:true});
 assert.match(build.buildSha,/^[a-f0-9]{40}$/,'Serving app build has commit identity');
-const health=await get('/api/mssql/health',{json:true,allowError:true});
-const healthReady=health.connection==='ready';
-console.log('APP_MSSQL_HEALTH='+ (healthReady?'PASS':'BLOCKED')+' http='+(health.http||200));
+// Match a customer's bounded database wake-up. Do not retry business
+// operations or let an unavailable database count as a successful check.
+const ready=createDatabaseReadiness({probe:async()=>{
+  const health=await get('/api/mssql/health',{json:true,allowError:true});
+  const ok=health.connection==='ready'&&health.ok===true;
+  console.log('APP_MSSQL_HEALTH='+(ok?'PASS':'BLOCKED')+' http='+(health.http||200));
+  return ok;
+}});
+await ready();
 for(const [country,code] of (priorSite?[['lk','LK'],['bn','BN']]:[['lk','LK']])){
   const market=await get('/'+country+'/');
   if(!priorSite){checkEntry(market);}
@@ -89,5 +96,4 @@ for(const [country,code] of (priorSite?[['lk','LK'],['bn','BN']]:[['lk','LK']]))
   console.log('PUBLIC_MARKET_READONLY=PASS country='+code+' inventoryCount='+catalog.data.length+' detailsChecked='+detailsChecked+' enquiryOpenAmongChecked='+enquiryEligible);
 }
 console.log('PUBLIC_ROUTE_PROBES=PASS servingBuild='+build.buildSha+' checks='+requests.length);
-assert.ok(healthReady,'LIVE_PUBLIC_READONLY=BLOCKED: app database health is not ready');
 console.log('LIVE_PUBLIC_READONLY=PASS');
